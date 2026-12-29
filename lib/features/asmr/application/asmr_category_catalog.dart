@@ -109,6 +109,35 @@ final class AsmrCategoryCatalog {
   Expando<_VisibleCategoryWorks> _visibleCache = Expando();
   final Map<_CategoryKey, _CategoryState> _categories = {};
   int _activeSearchSessionCount = 0;
+  final _ascending = <AsmrCategoryType>{};
+  bool ascending(AsmrCategoryType category) => _ascending.contains(category);
+  void toggleDirection(AsmrCategoryType category) {
+    if (!_ascending.remove(category)) _ascending.add(category);
+    for (final entry in _categories.entries) {
+      if (entry.key.category != category) continue;
+      final state = entry.value;
+      state.invalidateRequest();
+      state.works = null;
+      state.query = null;
+      state.error = null;
+      state.workIndices.clear();
+      state.totalCount = null;
+      state.hasMore = false;
+      state.revision++;
+    }
+    _onChanged();
+  }
+
+  bool _subtitleOnly = false;
+  bool _searchAscending = false;
+  void setSearchOptions({required bool subtitleOnly, required bool ascending}) {
+    if (_subtitleOnly == subtitleOnly && _searchAscending == ascending) return;
+    clearSearchQueries();
+    _subtitleOnly = subtitleOnly;
+    _searchAscending = ascending;
+    _onChanged();
+  }
+
   int _searchEpoch = 1;
   int get searchEpoch => _searchEpoch;
   String _searchQuery = '';
@@ -126,8 +155,12 @@ final class AsmrCategoryCatalog {
     scope: (context ?? _currentContext()).scope,
     category: category,
     query: canonicalElementQuery(query),
-    // Empty category queries retain the root catalog identity.
-    searchEpoch: searchSession && canonicalElementQuery(query).isNotEmpty
+    // Subtitle-only searches must never publish into the unfiltered browse cache.
+    searchEpoch:
+        searchSession &&
+            (_subtitleOnly ||
+                _searchAscending != ascending(category) ||
+                canonicalElementQuery(query).isNotEmpty)
         ? _searchEpoch
         : 0,
   );
@@ -639,6 +672,8 @@ final class AsmrCategoryCatalog {
       return;
     }
     if (--_activeSearchSessionCount == 0) {
+      _subtitleOnly = false;
+      _searchAscending = false;
       clearSearchQueries();
     }
   }
@@ -758,6 +793,7 @@ final class AsmrCategoryCatalog {
         favoriteWorks: _localWorks(AsmrCategoryType.favorites),
         historyWorks: _localWorks(AsmrCategoryType.history),
         refreshSeed: serial,
+        hasSubtitle: cursor.hasSubtitle,
         cancellationToken: cancellationToken,
         onPartialError: (error) => partialError = error,
         onSourceTotalCount: (count) => sourceTotalCount = count,
@@ -825,7 +861,12 @@ final class AsmrCategoryCatalog {
         state.revision++;
         return;
       }
-      final cursor = AsmrCatalogCursor();
+      final cursor = AsmrCatalogCursor(
+        ascending: cacheKey.searchEpoch != 0
+            ? _searchAscending
+            : ascending(cacheKey.category),
+        hasSubtitle: cacheKey.searchEpoch != 0 && _subtitleOnly,
+      );
       final result = await _fetch(
         cacheKey,
         request.context,

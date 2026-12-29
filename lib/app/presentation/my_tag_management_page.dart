@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import 'listening_time_chart.dart' show compactListeningTime;
 import '../state/app_runtime_providers.dart';
 import '../theme/app_styles.dart';
 import '../theme/app_design_tokens.dart';
@@ -116,6 +117,52 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   final _draftRevision = ValueNotifier(0);
   final _catalogRevision = ValueNotifier(0);
   bool _saving = false;
+  bool _selectedOnly = false;
+
+  Future<void> _resetLearning(
+    AsmrLibraryController controller,
+    String key,
+    String name,
+  ) async {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final confirmed = await showConfirmActionDialog(
+      context: context,
+      title: i18n.tr('my_reset_learning'),
+      message: i18n.tr('my_reset_learning_prompt', {'name': name}),
+      cancelLabel: i18n.tr('cancel'),
+      confirmLabel: i18n.tr('confirm'),
+    );
+    if (!mounted || !confirmed || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await controller.resetInterestLearning(switch (widget.type) {
+        MyInterestType.tags => AsmrInterestKind.tag,
+        MyInterestType.voiceActors => AsmrInterestKind.voiceActor,
+        MyInterestType.circles => AsmrInterestKind.circle,
+      }, key);
+    } catch (error, stack) {
+      AppLogService.error(
+        'interest_reset_failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          i18n.tr('operation_failed_retry'),
+          tone: AppFeedbackTone.destructive,
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _refreshCatalog(notify: false);
+        });
+      }
+    }
+  }
+
   bool _confirmingDiscard = false;
   bool _discardConfirmed = false;
   AsmrLibraryController? _catalogController;
@@ -318,6 +365,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
             for (final interest in inputs.automatic)
               if (interest.weight > 0) interest.tag.key: interest.weight,
           };
+    final ranks = {for (final (rank, key) in weights.keys.indexed) key: rank};
     final tags = inputs.tags
         .where((tag) => widget.excluded || !inputs.excluded.contains(tag.key))
         .toList();
@@ -326,14 +374,15 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
         weights.containsKey(a.key) ? 1 : 0,
       );
       if (automatic != 0) return automatic;
-      final weight = (weights[b.key] ?? 0).compareTo(weights[a.key] ?? 0);
-      if (weight != 0) return weight;
+      if (ranks.containsKey(a.key)) {
+        return ranks[a.key]!.compareTo(ranks[b.key]!);
+      }
       // The saved selection sets the order for this editor. Drafts only
       // affect the highlight, so a tap never moves the target.
       final selected = (inputs.selected.contains(b.key) ? 1 : 0).compareTo(
         inputs.selected.contains(a.key) ? 1 : 0,
       );
-      if (!weights.containsKey(a.key) && selected != 0) return selected;
+      if (selected != 0) return selected;
       final name = a.name.compareTo(b.name);
       return name != 0 ? name : a.key.compareTo(b.key);
     });
@@ -415,7 +464,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
       MobileOverlayInset.of(context),
     );
     const searchHeight = 38.0;
-    const searchPadding = EdgeInsets.fromLTRB(16, 6, 16, 0);
+    const searchPadding = AppPageHeaderMetrics.padding;
     final headerTopInset = AppPageHeaderMetrics.contentTopInset(
       context,
       additionalHeight: searchHeight + searchPadding.top,
@@ -431,13 +480,24 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
             listenable: _catalogRevision,
             builder: (context, _) {
               final view = _catalogView ??= _buildCatalogView(controller);
-              final items = _visibleItems(view);
+              final matches = _visibleItems(view);
+              final automatic = matches
+                  .takeWhile(view.automatic.containsKey)
+                  .toList();
+              final items = !_selectedOnly && automatic.isEmpty
+                  ? matches
+                  : [
+                      for (final key in matches.skip(automatic.length))
+                        if (!_selectedOnly ||
+                            (_changes[key] ?? view.selected.contains(key)))
+                          key,
+                    ];
               final (loading, complete, error) = _catalogStatus ??=
                   _readCatalogStatus(controller);
               return LayoutBuilder(
                 builder: (context, constraints) {
                   final horizontalInset = math.max(
-                    16.0,
+                    AppSpacing.md,
                     (constraints.maxWidth - tokens.readableContentMaxWidth) / 2,
                   );
                   return CustomScrollView(
@@ -446,19 +506,60 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                       SliverToBoxAdapter(
                         child: SizedBox(height: headerTopInset),
                       ),
+                      SliverPadding(
+                        padding: EdgeInsets.symmetric(
+                          horizontal: horizontalInset,
+                          vertical: AppSpacing.xs,
+                        ),
+                        sliver: SliverToBoxAdapter(
+                          child: Align(
+                            alignment: AlignmentDirectional.centerStart,
+                            child: appNoPointerInkTheme(
+                              context: context,
+                              androidPressHighlight: true,
+                              child: FilterChip(
+                                materialTapTargetSize:
+                                    AppControlMetrics.compactTapTargetSize(
+                                      theme.platform,
+                                    ),
+                                selected: _selectedOnly,
+                                avatar: _selectedOnly
+                                    ? Icon(
+                                        Icons.check_rounded,
+                                        size: AppControlMetrics.chipIconSize,
+                                        color: cs.primary,
+                                      )
+                                    : null,
+                                label: Text(
+                                  i18n.tr(
+                                    widget.excluded
+                                        ? 'my_only_excluded'
+                                        : 'my_only_selected',
+                                  ),
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                onSelected: (_) {
+                                  _selectedOnly = !_selectedOnly;
+                                  _catalogRevision.value++;
+                                },
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
                       if (!complete)
                         SliverToBoxAdapter(
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
                               horizontalInset,
-                              8,
+                              AppSpacing.xs,
                               horizontalInset,
-                              12,
+                              AppSpacing.sm,
                             ),
                             child: Container(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 6,
+                                horizontal: AppSpacing.sm,
+                                vertical: AppSpacing.xs,
                               ),
                               decoration: BoxDecoration(
                                 color: error == null
@@ -479,7 +580,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                         : cs.onErrorContainer,
                                     size: 20,
                                   ),
-                                  const SizedBox(width: 8),
+                                  const SizedBox(width: AppSpacing.xs),
                                   Expanded(
                                     child: Text(
                                       i18n.tr(
@@ -495,6 +596,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                   ),
                                   TextButton(
                                     style: appCompactTextButtonStyle(
+                                      platform: theme.platform,
                                       foregroundColor: error == null
                                           ? tokens.onWarningContainer
                                           : cs.onErrorContainer,
@@ -509,7 +611,71 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                             ),
                           ),
                         ),
-                      if (items.isEmpty)
+                      if (automatic.isNotEmpty)
+                        SliverPadding(
+                          padding: EdgeInsets.symmetric(
+                            horizontal: horizontalInset,
+                          ),
+                          sliver: SliverList.builder(
+                            itemCount: automatic.length,
+                            itemBuilder: (context, index) {
+                              final key = automatic[index];
+                              final name = view.labels[key]!;
+                              return Row(
+                                spacing: AppSpacing.sm,
+                                children: [
+                                  Expanded(
+                                    child: Align(
+                                      alignment:
+                                          AlignmentDirectional.centerStart,
+                                      child: AppElementChip(
+                                        key: ValueKey(key),
+                                        label: name,
+                                        maxWidth: double.infinity,
+                                        accentColor: cs.primary,
+                                        selected: true,
+                                        muted: true,
+                                        mutedHint: i18n.tr(
+                                          widget.type.listenedKey,
+                                        ),
+                                        onPressed: null,
+                                      ),
+                                    ),
+                                  ),
+                                  Text(
+                                    compactListeningTime(
+                                      i18n,
+                                      view.automatic[key]!,
+                                    ),
+                                    style: theme.textTheme.labelMedium
+                                        ?.copyWith(
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                        ),
+                                  ),
+                                  IconButton(
+                                    style: appCompactIconButtonStyle(
+                                      size: AppControlMetrics
+                                          .compactIconButtonSize,
+                                      platform: theme.platform,
+                                    ),
+                                    tooltip: i18n.tr('my_reset_learning'),
+                                    onPressed: _saving
+                                        ? null
+                                        : () => _resetLearning(
+                                            controller,
+                                            key,
+                                            name,
+                                          ),
+                                    icon: const Icon(Icons.restart_alt_rounded),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      if (items.isEmpty && automatic.isEmpty)
                         SliverFillRemaining(
                           hasScrollBody: false,
                           child: Center(
@@ -544,12 +710,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                               labels: view.labels,
                               resolveRowCount: true,
                               isSelected: (key) =>
-                                  (view.automatic[key] ?? 0) > 0 ||
-                                  (_changes[key] ?? view.selected.contains(key)),
-                              isEnabled: (key) =>
-                                  (view.automatic[key] ?? 0) <= 0,
-                              isMuted: view.automatic.containsKey,
-                              mutedHint: i18n.tr(widget.type.listenedKey),
+                                  _changes[key] ?? view.selected.contains(key),
                               readOnly: _saving,
                               onToggle: (key) {
                                 final value =
@@ -561,6 +722,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                   _changes[key] = value;
                                 }
                                 _draftRevision.value++;
+                                if (_selectedOnly) _catalogRevision.value++;
                               },
                             ),
                           ),
@@ -598,20 +760,22 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                         alignment: Alignment.topCenter,
                         child: ConstrainedBox(
                           constraints: BoxConstraints(
-                            maxWidth: tokens.readableContentMaxWidth + 32,
+                            maxWidth:
+                                tokens.readableContentMaxWidth +
+                                2 * AppSpacing.md,
                           ),
                           child: Padding(
                             padding: EdgeInsets.fromLTRB(
-                              16,
+                              AppSpacing.md,
                               headerTopInset,
-                              16,
+                              AppSpacing.md,
                               0,
                             ),
                             child: Align(
                               alignment: AlignmentDirectional.topStart,
                               child: Wrap(
-                                spacing: 8,
-                                runSpacing: 8,
+                                spacing: AppSpacing.xs,
+                                runSpacing: AppSpacing.xs,
                                 children: [
                                   for (final width in const [
                                     72.0,
@@ -623,7 +787,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                     ShimmerContainer(
                                       width: width,
                                       height: 28,
-                                      borderRadius: 8,
+                                      borderRadius: AppRadius.small,
                                     ),
                                 ],
                               ),
@@ -639,12 +803,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                   ),
                   Positioned(
                     right: math.max(
-                      16.0,
+                      AppSpacing.md,
                       (MediaQuery.sizeOf(context).width -
                               tokens.readableContentMaxWidth) /
                           2,
                     ),
-                    bottom: 16 + safeBottom,
+                    bottom: AppSpacing.md + safeBottom,
                     child: AppPageContentTransition(
                       child: ListenableBuilder(
                         listenable: _draftRevision,
@@ -725,7 +889,9 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                               enabledBorder: InputBorder.none,
                               focusedBorder: InputBorder.none,
                               isDense: true,
-                              contentPadding: const EdgeInsets.only(right: 10),
+                              contentPadding: const EdgeInsets.only(
+                                right: AppSpacing.xs,
+                              ),
                               prefixIcon: Icon(
                                 Icons.search_rounded,
                                 color: cs.onSurfaceVariant,

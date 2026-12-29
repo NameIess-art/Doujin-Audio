@@ -669,22 +669,22 @@ void main() {
           )
           .controller!;
       await tester.tap(
-        find.descendant(of: wheel, matching: find.text(formatSpeedValue(1.25))),
+        find.descendant(of: wheel, matching: find.text(formatSpeedValue(1.05))),
       );
       await tester.pump();
-      expect(controller.position.pixels, 4 * 52);
+      expect(controller.position.pixels, 7 * 52);
       await tester.pumpAndSettle();
-      expect(result.session.speed, 1.25);
+      expect(result.session.speed, 1.05);
       await tester.tap(find.byKey(const ValueKey('restore_playback_speed')));
       await tester.pump();
-      expect(controller.position.pixels, 3 * 52);
+      expect(controller.position.pixels, 6 * 52);
       await tester.pumpAndSettle();
       expect(result.session.speed, 1.0);
       tester.binding.platformDispatcher.clearAccessibilityFeaturesTestValue();
       await tester.pump();
       await tester.pump();
       await tester.tap(
-        find.descendant(of: wheel, matching: find.text(formatSpeedValue(1.5))),
+        find.descendant(of: wheel, matching: find.text(formatSpeedValue(1.1))),
       );
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 30));
@@ -693,10 +693,10 @@ void main() {
           const FakeAccessibilityFeatures(disableAnimations: true);
       await tester.pump();
       await tester.pump();
-      expect(controller.position.pixels, 5 * 52);
+      expect(controller.position.pixels, 8 * 52);
       expect(controller.position.isScrollingNotifier.value, isFalse);
       await tester.pumpAndSettle();
-      expect(result.session.speed, 1.5);
+      expect(result.session.speed, 1.1);
       expect(tester.takeException(), isNull);
     },
     variant: kBothPlatforms,
@@ -2767,6 +2767,83 @@ void main() {
     },
   );
 
+  testWidgets(
+    'temporary A-B segment shares progress markers without becoming a saved label',
+    (tester) async {
+      final harness = await _pumpSubtitleDetail(
+        tester: tester,
+        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
+        initialPosition: const Duration(seconds: 15),
+        overrides: [segmentStorageOnly],
+        detailBuilder: (session) => SessionDetailContent(
+          session: session,
+          artworkWidget: const SizedBox.shrink(),
+        ),
+      );
+      final session = harness.session;
+      session.setOptimisticDuration(const Duration(minutes: 1));
+      final detail = find.byType(SessionDetailContent);
+      final service = ProviderScope.containerOf(
+        tester.element(detail),
+        listen: false,
+      ).read(playbackTimeSegmentServiceProvider);
+      SessionProgressBar progress() => tester.widget<SessionProgressBar>(
+        find.byKey(ValueKey('progress_${session.id}')),
+      );
+      service.setTempLoopPointA(
+        session.id,
+        position: const Duration(seconds: 10),
+      );
+      await tester.pumpAndSettle();
+      expect(progress().timeSegmentLabels, isEmpty);
+      service.setTempLoopPointB(
+        session.id,
+        position: const Duration(seconds: 20),
+      );
+      await tester.pumpAndSettle();
+      final loop = progress().timeSegmentLabels.single;
+      expect(loop.start, const Duration(seconds: 10));
+      expect(loop.end, const Duration(seconds: 20));
+      expect(
+        loop.name,
+        harness.fixture.languageProvider.tr('ab_loop_quick_title'),
+      );
+      expect(progress().selectedSegmentId, loop.id);
+      final paint = find.descendant(
+        of: find.byType(SessionProgressBar),
+        matching: find.byWidgetPredicate(
+          (widget) =>
+              widget is CustomPaint &&
+              widget.painter.runtimeType.toString() ==
+                  '_TimeSegmentProgressPainter',
+        ),
+      );
+      final dynamic painter = tester
+          .renderObject<RenderCustomPaint>(paint)
+          .painter;
+      expect(painter.debugMarkers, hasLength(2));
+      tester.state<SessionDetailContentState>(detail).expandSegmentPanel();
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<TimeSegmentPanel>(find.byType(TimeSegmentPanel)).labels,
+        isEmpty,
+      );
+      service.setTempLoopPointA(
+        session.id,
+        position: const Duration(seconds: 12),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        progress().timeSegmentLabels.single.start,
+        const Duration(seconds: 12),
+      );
+      service.clearTempLoop(session.id);
+      await tester.pumpAndSettle();
+      expect(progress().timeSegmentLabels, isEmpty);
+    },
+    variant: kBothPlatforms,
+  );
+
   testWidgets('segment markers preserve overlap parity and clamped geometry', (
     tester,
   ) async {
@@ -3502,24 +3579,6 @@ void main() {
       },
     );
   }
-
-  test('equalizer badge only appears while equalizer is enabled', () {
-    final disabledIcons = sessionFeatureBadgeIcons(
-      showSubtitles: false,
-      channelSwapEnabled: false,
-      audioEffects: AudioEffectsState(eqPresetId: 'voice_clear'),
-      speed: 1,
-    );
-    final enabledIcons = sessionFeatureBadgeIcons(
-      showSubtitles: false,
-      channelSwapEnabled: false,
-      audioEffects: AudioEffectsState(eqEnabled: true),
-      speed: 1,
-    );
-
-    expect(disabledIcons, isNot(contains(Icons.equalizer_rounded)));
-    expect(enabledIcons, contains(Icons.equalizer_rounded));
-  });
 
   test('fullscreen video follows adjacent video tracks', () {
     expect(
@@ -4859,9 +4918,9 @@ void main() {
     final resetRect = tester.getRect(equalizerResetButton);
     final saveRect = tester.getRect(saveEqualizerPresetButton);
     expect(resetRect.width, closeTo(saveRect.width, 1));
-    expect(saveRect.left - resetRect.right, closeTo(10, 1));
+    expect(saveRect.left - resetRect.right, closeTo(AppSpacing.xs, 1));
     expect(
-      resetRect.width + saveRect.width + 10,
+      resetRect.width + saveRect.width + AppSpacing.xs,
       closeTo(tester.getSize(find.byKey(expandedPanel)).width - 32, 1),
     );
     expect(tester.widget<FilledButton>(equalizerResetButton).onPressed, isNull);
@@ -6288,7 +6347,10 @@ void main() {
         ).first;
         expect(tester.widget<Opacity>(primaryFade).opacity, 0);
         expect(nameRect.center.dy, lessThan(size.height / 2));
-        expect(inputRect.top, closeTo(tester.getRect(header).bottom + 16, 0.5));
+        expect(
+          inputRect.top - tester.getRect(header).bottom,
+          closeTo(AppControlMetrics.dialogSectionGap, 0.5),
+        );
         expect(tester.getRect(save).right, originalButtonRect.right);
         expect(tester.getRect(save).height, greaterThanOrEqualTo(40));
         expect(tester.getCenter(save).dy, tester.getCenter(cancel).dy);
@@ -7542,6 +7604,8 @@ void main() {
         .read(subtitleSettingsProvider.notifier)
         .setGlobalEnabled(queueSession.id, true);
     queueSession.speed = 1.25;
+    queueSession.channelSwapEnabled = true;
+    queueSession.audioEffects = AudioEffectsState(eqEnabled: true);
     playbackService.markActiveSessionsDirty();
     _syncSessions(playbackService, <PlaybackSession>[queueSession], focusedSessionId: queueSession.id, playingSessionCount: 1);
     await pumpFiniteTransitions(tester);
@@ -7553,13 +7617,19 @@ void main() {
       ),
       findsOneWidget,
     );
-    expect(
-      find.descendant(
-        of: find.byType(PlaybackQueueCard),
-        matching: find.byIcon(Icons.speed_rounded),
-      ),
-      findsOneWidget,
-    );
+    for (final icon in [
+      Icons.speed_rounded,
+      Icons.swap_horiz_rounded,
+      Icons.equalizer_rounded,
+    ]) {
+      expect(
+        find.descendant(
+          of: find.byType(PlaybackQueueCard),
+          matching: find.byIcon(icon),
+        ),
+        findsNothing,
+      );
+    }
 
     final playlistTheme = Theme.of(tester.element(find.byType(PlaylistTab)));
     unawaited(
@@ -7793,8 +7863,8 @@ void main() {
     final rCenterY = tester.getCenter(find.text('R')).dy;
     final gCenterY = tester.getCenter(find.text('G')).dy;
     final bCenterY = tester.getCenter(find.text('B')).dy;
-    expect(gCenterY - rCenterY, closeTo(50.0, 0.5));
-    expect(bCenterY - gCenterY, closeTo(50.0, 0.5));
+    expect(gCenterY - rCenterY, closeTo(38.0, 0.5));
+    expect(bCenterY - gCenterY, closeTo(38.0, 0.5));
     final colorPanelThemeCs = Theme.of(
       tester.element(colorPanelFinder),
     ).colorScheme;
@@ -7832,7 +7902,7 @@ void main() {
     expect(
       tester.getTopLeft(presetColorButtons.first).dy -
           colorHeaderIconRect.bottom,
-      closeTo(61, 1.0),
+      closeTo(53, 1.0),
     );
     final row1Y = tester.getCenter(presetColorButtons.at(0)).dy;
     for (var i = 1; i < 5; i++) {
@@ -12521,10 +12591,10 @@ void main() {
 
       final timeline = find.byType(TimelineSubtitleView);
       final state = tester.state(timeline);
-      final fade = find.byWidgetPredicate(
-        (widget) =>
-            widget is FadeTransition && widget.child is TimelineSubtitleView,
-      );
+      final fade = find.ancestor(
+        of: timeline,
+        matching: find.byType(FadeTransition),
+      ).first;
       void expectVisibleSubtitle() {
         expect(find.byKey(const ValueKey('subtitle_loading')), findsNothing);
         expect(tester.state(timeline), same(state));
@@ -12976,8 +13046,16 @@ void main() {
       );
       expect(coverRect.contains(headingRect.topLeft), isTrue);
       expect(coverRect.contains(headingRect.bottomRight), isTrue);
-      expect(viewportRect.top, coverRect.bottom);
+      expect(panelRect.top, coverRect.bottom);
+      final searchButton = find.descendant(
+        of: find.byType(SessionSubtitlePanel),
+        matching: find.widgetWithIcon(IconButton, Icons.search_rounded),
+      );
+      final searchRect = tester.getRect(searchButton);
       expect(viewportRect, panelRect);
+      expect(viewportRect.contains(searchRect.center), isTrue);
+      expect(searchRect.center.dx, greaterThan(viewportRect.center.dx));
+      expect(searchRect.center.dy, lessThan(viewportRect.center.dy));
       final edgeFade = find.byKey(
         const ValueKey('subtitle_timeline_edge_fade'),
       );
@@ -15056,64 +15134,34 @@ void main() {
     },
   );
 
-  for (final reducedMotion in [false, true]) {
-    testWidgets(
-      'detail feature indicators fade independently (reduced: $reducedMotion)',
-      (tester) async {
-        _setReducedMotion(tester, reducedMotion);
-        final result = await _pumpSubtitleDetail(
-          tester: tester,
-          subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
-          initialPosition: Duration.zero,
-          physicalSize: defaultTargetPlatform == TargetPlatform.windows
-              ? const Size(3840, 2400)
-              : const Size(1080, 2400),
-        );
-        final playback = result.fixture.playback;
-        final sessionId = result.session.id;
-        await playback.setSessionChannelSwap(sessionId, true);
-        await tester.pumpAndSettle();
+  testWidgets(
+    'detail title stays unchanged when console options are enabled',
+    (tester) async {
+      final result = await _pumpSubtitleDetail(
+        tester: tester,
+        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
+        initialPosition: Duration.zero,
+        physicalSize: defaultTargetPlatform == TargetPlatform.windows
+            ? const Size(3840, 2400)
+            : const Size(1080, 2400),
+      );
+      final title = find.byKey(const ValueKey('title_marquee_subtitle-session'));
+      final bounds = tester.getRect(title);
+      final playback = result.fixture.playback;
+      final id = result.session.id;
+      await playback.setSessionChannelSwap(id, true);
+      await playback.setSessionSpeed(id, 0.75, persist: false);
+      await playback.setSessionSkipSilence(id, true);
+      await tester.pumpAndSettle();
 
-        final speed = find.byIcon(Icons.speed_rounded);
-        final swap = find.byIcon(Icons.swap_horiz_rounded);
-        final swapBounds = tester.getRect(swap);
-        double opacity(IconData icon) =>
-            tester.widget<Icon>(find.byIcon(icon)).color!.a /
-            tester.widget<Icon>(swap).color!.a;
-        expect(speed, findsNothing);
-        await playback.setSessionSpeed(sessionId, 0.75, persist: false);
-        await tester.pump();
-        if (!reducedMotion) {
-          await tester.pump(kAppFadeDuration ~/ 2);
-          expect(opacity(Icons.speed_rounded), inExclusiveRange(0, 1));
-          expect(opacity(Icons.swap_horiz_rounded), 1);
-        }
-        expect(speed, findsOneWidget);
-        expect(tester.getRect(swap), swapBounds);
-        await tester.pumpAndSettle();
-
-        await playback.setSessionSpeed(sessionId, 1, persist: false);
-        await tester.pump();
-        if (!reducedMotion) {
-          await tester.pump(kAppFadeDuration ~/ 2);
-          final fadeOut = opacity(Icons.speed_rounded);
-          expect(fadeOut, inExclusiveRange(0, 1));
-          await playback.setSessionSpeed(sessionId, 0.75, persist: false);
-          await tester.pump();
-          expect(opacity(Icons.speed_rounded), closeTo(fadeOut, 0.001));
-          await tester.pumpAndSettle();
-          expect(opacity(Icons.speed_rounded), 1);
-          await playback.setSessionSpeed(sessionId, 1, persist: false);
-          await tester.pumpAndSettle();
-        }
-        expect(speed, findsNothing);
-        expect(tester.getRect(swap), swapBounds);
-        // Let the debounced playback notification finish in reduced motion.
-        await tester.pump(kAppFadeDuration);
-      },
-      variant: kBothPlatforms,
-    );
-  }
+      expect(find.byIcon(Icons.swap_horiz_rounded), findsNothing);
+      expect(find.byIcon(Icons.speed_rounded), findsNothing);
+      expect(find.byIcon(Icons.keyboard_double_arrow_right_rounded), findsNothing);
+      expect(tester.getRect(title), bounds);
+      await tester.pump(kAppFadeDuration);
+    },
+    variant: kBothPlatforms,
+  );
 
   for (final (platform, screenSize, isPortrait, isTabletLandscape) in [
     (TargetPlatform.android, const Size(1080, 2400), true, false),
@@ -15143,18 +15191,23 @@ void main() {
           addTearDown(tester.view.resetViewPadding);
           final result = await _pumpSubtitleDetail(
             tester: tester,
+            preloadSubtitle: true,
             subtitleTrack: SubtitleTrack(
-              sourcePath: 'empty.srt',
-              cues: const [],
+              sourcePath: 'test.srt',
+              cues: const [
+                SubtitleCue(
+                  start: Duration.zero,
+                  end: Duration(seconds: 5),
+                  text: 'Subtitle',
+                ),
+              ],
             ),
             initialPosition: Duration.zero,
             physicalSize: screenSize,
           );
-          await result.fixture.playback.setSessionSpeed(
-            result.session.id,
-            1.25,
-            persist: false,
-          );
+          ProviderScope.containerOf(tester.element(find.byType(SessionDetailPage)))
+              .read(subtitleSettingsProvider.notifier)
+              .setGlobalEnabled(result.session.id, true);
           await tester.pumpAndSettle();
 
           final button = find.byKey(
@@ -15204,7 +15257,10 @@ void main() {
             const ValueKey('title_marquee_subtitle-session'),
           );
           final titleRect = tester.getRect(title);
-          final status = find.byIcon(Icons.speed_rounded);
+          final status = find.descendant(
+            of: find.ancestor(of: title, matching: find.byType(Row)).first,
+            matching: find.byIcon(Icons.subtitles_rounded),
+          );
           final compactStatus =
               isPortrait ||
               (platform == TargetPlatform.android && !isTabletLandscape);
@@ -15972,7 +16028,17 @@ void main() {
     (tester) async {
       await _pumpSubtitleDetail(
         tester: tester,
-        subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
+        preloadSubtitle: true,
+        subtitleTrack: SubtitleTrack(
+          sourcePath: 'layout.srt',
+          cues: const [
+            SubtitleCue(
+              start: Duration.zero,
+              end: Duration(minutes: 1),
+              text: 'Subtitle alignment',
+            ),
+          ],
+        ),
         initialPosition: Duration.zero,
         physicalSize: defaultTargetPlatform == TargetPlatform.windows
             ? const Size(2880, 1800)
@@ -16105,6 +16171,12 @@ void main() {
       await tester.tap(toggleButton);
       await tester.pumpAndSettle();
       final collapsedCapsuleRect = tester.getRect(secondaryControlsFinder);
+      final toolbar = find.descendant(
+        of: find.byType(TimelineSubtitleView),
+        matching: find.byType(HeaderActionPill),
+      );
+      expect(tester.getRect(toolbar).right, closeTo(collapsedCapsuleRect.right, 0.5));
+      expect(find.byIcon(Icons.search_rounded).hitTestable(), findsOneWidget);
       expect(
         collapsedCapsuleRect.size,
         const Size.square(PlaybackSecondaryControlSurface.height),
@@ -16131,6 +16203,7 @@ void main() {
         tester.getRect(secondaryControlsFinder),
         expandedCapsuleRect,
       );
+      expect(tester.getRect(toolbar).right, lessThan(expandedCapsuleRect.left));
       expect(
         find.byKey(const ValueKey('session_volume_button_anchor')),
         findsOneWidget,

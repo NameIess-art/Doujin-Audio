@@ -143,9 +143,15 @@ class _PermissionSettingsControlsState
     final status = _status;
     final hasSleepStandbyRisk =
         status?.sleepStandbyOptimizationEnabled == true;
-    final backgroundDescription = hasSleepStandbyRisk
-        ? '${i18n.tr('permission_background_description')}\n\n${i18n.tr('permission_sleep_standby_warning')}'
-        : i18n.tr('permission_background_description');
+    final oemGuidanceKey = PermissionStatusService.oemBackgroundGuidanceKey(
+      status?.manufacturer,
+    );
+    final backgroundDescriptionParts = <String>[
+      i18n.tr('permission_background_description'),
+      if (oemGuidanceKey != null) i18n.tr(oemGuidanceKey),
+      if (hasSleepStandbyRisk) i18n.tr('permission_sleep_standby_warning'),
+    ];
+    final backgroundDescription = backgroundDescriptionParts.join('\n\n');
     final content = AppSettingsGroupCard(
       children: [
         _PermissionActionTile(
@@ -174,6 +180,18 @@ class _PermissionSettingsControlsState
             title: i18n.tr('notification_permission_title'),
             description: i18n.tr('permission_notification_description'),
             capability: PermissionCapability.notifications,
+          ),
+        ),
+        _PermissionActionTile(
+          title: i18n.tr('exact_alarm_permission_title'),
+          icon: Icons.alarm_rounded,
+          enabled: status?.exactAlarmsAllowed,
+          enabledLabel: i18n.tr('permission_enabled'),
+          disabledLabel: i18n.tr('permission_not_enabled'),
+          onTap: () => _open(
+            title: i18n.tr('exact_alarm_permission_title'),
+            description: i18n.tr('permission_exact_alarms_description'),
+            capability: PermissionCapability.exactAlarms,
           ),
         ),
         _PermissionActionTile(
@@ -271,7 +289,12 @@ class _PermissionActionTile extends StatelessWidget {
       children: [
         tile,
         Padding(
-          padding: const EdgeInsets.fromLTRB(16, 0, 16, 12),
+          padding: const EdgeInsets.fromLTRB(
+            AppSpacing.md,
+            0,
+            AppSpacing.md,
+            AppSpacing.sm,
+          ),
           child: Material(
             key: const ValueKey('permission_sleep_standby_inline_warning'),
             color: tokens.warningContainer,
@@ -286,21 +309,21 @@ class _PermissionActionTile extends StatelessWidget {
               onTap: onTap,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 12,
-                  vertical: 8,
+                  horizontal: AppSpacing.sm,
+                  vertical: AppSpacing.xs,
                 ),
                 child: Row(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Padding(
-                      padding: const EdgeInsets.only(top: 1),
+                      padding: const EdgeInsets.only(top: AppSpacing.micro),
                       child: Icon(
                         Icons.warning_amber_rounded,
                         size: 16,
                         color: tokens.onWarningContainer,
                       ),
                     ),
-                    const SizedBox(width: 8),
+                    const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       child: Text(
                         warningText!,

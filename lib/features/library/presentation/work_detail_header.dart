@@ -117,7 +117,12 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
       final digits = AudioDetail.rjCodeDigits(code);
       final span = digits == null
           ? TextSpan(text: code, style: codeStyle)
-          : TextSpan(style: codeStyle, children: [rjCodeSpan(digits)]);
+          : TextSpan(
+              style: codeStyle,
+              children: [
+                rjCodeSpan(digits, prefix: AudioDetail.workCodePrefix(code)),
+              ],
+            );
       rjWidth = math.min(
         rjMaxWidth,
         measureWidth(span) + _linkHorizontalPadding * 2,
@@ -334,7 +339,9 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
       return Text.rich(rjCodeSpan(''), style: codeStyle);
     }
     final digits = AudioDetail.rjCodeDigits(code);
-    final displayCode = digits == null ? code : 'RJ$digits';
+    final displayCode = digits == null
+        ? code
+        : '${AudioDetail.workCodePrefix(code)}$digits';
     final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     return ConstrainedBox(
       constraints: BoxConstraints(maxWidth: rjMaxWidth),
@@ -349,7 +356,9 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
             onTap: isWindows ? null : () => onCopyMetadata(displayCode),
             onHover: isWindows ? (_) {} : null,
             label: displayCode,
-            labelSpan: digits == null ? null : rjCodeSpan(digits),
+            labelSpan: digits == null
+                ? null
+                : rjCodeSpan(digits, prefix: AudioDetail.workCodePrefix(code)),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             padding: const EdgeInsets.symmetric(

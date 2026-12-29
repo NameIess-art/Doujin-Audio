@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/app_styles.dart';
 import 'app_entry_ink_well.dart';
 import 'app_transitions.dart';
 import 'search_highlight.dart';
@@ -40,8 +41,8 @@ class FileTreeRow extends StatelessWidget {
     this.titleMaxLines = 1,
     this.subtitleMaxLines = 1,
     this.reserveSubtitleSpace = false,
-    this.horizontalPadding = 10,
-    this.verticalPadding = 6,
+    this.horizontalPadding = AppSpacing.sm,
+    this.verticalPadding = AppSpacing.tight,
     this.isFolder = false,
     this.compactTitle,
     this.emphasized = false,
@@ -52,8 +53,8 @@ class FileTreeRow extends StatelessWidget {
     this.lightweightInk = false,
   }) : assert(subtitle == null || subtitleWidget == null);
 
-  static const borderRadius = BorderRadius.all(Radius.circular(12));
-  static const indentWidth = 16.0;
+  static const borderRadius = AppRadius.borderCard;
+  static const indentWidth = AppSpacing.md;
 
   final String title;
   final String? subtitle;
@@ -141,13 +142,10 @@ class FileTreeRow extends StatelessWidget {
     final textSafetyMargin = textScaler.scale(14) > 14.0 ? 2.0 : 0.0;
     final height = math.max(
       minHeight,
-      math.max(
-        titleHeight * titleMaxLines +
-            subtitleHeight +
-            verticalPadding * 2 +
-            textSafetyMargin,
-        titleHeight + 16 + verticalPadding * 2 + textSafetyMargin,
-      ),
+      titleHeight * titleMaxLines +
+          subtitleHeight +
+          verticalPadding * 2 +
+          textSafetyMargin,
     );
     if (_layoutHeightCache.length >= _maxCachedHeights) {
       _layoutHeightCache.remove(_layoutHeightCache.keys.first);
@@ -210,11 +208,11 @@ class FileTreeRow extends StatelessWidget {
                 children: [
                   if (selectionControl != null) ...[
                     selectionControl!,
-                    if (isWindows) const SizedBox(width: 4),
+                    if (isWindows) const SizedBox(width: AppSpacing.xxs),
                   ],
                   if (leading != null) ...[
                     leading!,
-                    const SizedBox(width: 10),
+                    const SizedBox(width: AppSpacing.xs),
                   ],
                   Expanded(
                     child: Column(
@@ -242,7 +240,7 @@ class FileTreeRow extends StatelessWidget {
                                   ),
                         ),
                         if (subtitle != null || subtitleWidget != null) ...[
-                          const SizedBox(height: 2),
+                          const SizedBox(height: AppSpacing.micro),
                           subtitleWidget ??
                               SearchHighlightedText(
                                 text: subtitle!,

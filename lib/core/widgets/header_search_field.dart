@@ -139,7 +139,7 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
-                contentPadding: const EdgeInsets.only(right: 10),
+                contentPadding: const EdgeInsets.only(right: AppSpacing.xs),
                 isDense: true,
               ),
                 onSubmitted: (value) {

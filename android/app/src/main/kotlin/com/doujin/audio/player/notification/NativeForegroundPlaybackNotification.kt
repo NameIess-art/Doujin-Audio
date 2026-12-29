@@ -21,6 +21,8 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_NEXT
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD
 import com.doujin.audio.player.session.NativePlaybackSession
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicLong
@@ -51,6 +53,8 @@ internal class NativeForegroundPlaybackNotification(
         const val REQUEST_CODE_PLAY_PAUSE = 11072
         const val REQUEST_CODE_NEXT = 11073
         const val REQUEST_CODE_DISMISS = 11074
+        const val REQUEST_CODE_SEEK_BACKWARD = 11075
+        const val REQUEST_CODE_SEEK_FORWARD = 11076
 
         private val notifyExecutor = Executors.newSingleThreadExecutor { runnable ->
             Thread(runnable, "doujin-notification-notify").apply { isDaemon = true }
@@ -174,10 +178,12 @@ internal class NativeForegroundPlaybackNotification(
             hasPrevious = session?.hasPreviousMediaItem() == true,
             hasNext = session?.hasNextMediaItem() == true,
             previousIntent = sessionId?.let { transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, it, REQUEST_CODE_PREVIOUS) },
+            seekBackwardIntent = sessionId?.let { transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD, it, REQUEST_CODE_SEEK_BACKWARD) },
             playPauseIntent = sessionId?.let {
                 val command = if (isPlaying) NATIVE_PLAYBACK_TRANSPORT_PAUSE else NATIVE_PLAYBACK_TRANSPORT_PLAY
                 transportPendingIntent(command, it, REQUEST_CODE_PLAY_PAUSE)
             },
+            seekForwardIntent = sessionId?.let { transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD, it, REQUEST_CODE_SEEK_FORWARD) },
             nextIntent = sessionId?.let { transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, it, REQUEST_CODE_NEXT) },
             deleteIntent = null,
             artwork = artwork
@@ -208,7 +214,9 @@ internal class NativeForegroundPlaybackNotification(
                 hasPrevious = paused.hasPrevious,
                 hasNext = paused.hasNext,
                 previousIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PREVIOUS, paused.sessionId, REQUEST_CODE_PREVIOUS),
+                seekBackwardIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD, paused.sessionId, REQUEST_CODE_SEEK_BACKWARD),
                 playPauseIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_PLAY, paused.sessionId, REQUEST_CODE_PLAY_PAUSE),
+                seekForwardIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD, paused.sessionId, REQUEST_CODE_SEEK_FORWARD),
                 nextIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_NEXT, paused.sessionId, REQUEST_CODE_NEXT),
                 deleteIntent = transportPendingIntent(NATIVE_PLAYBACK_TRANSPORT_DISMISS, paused.sessionId, REQUEST_CODE_DISMISS),
                 artwork = artwork
@@ -344,7 +352,9 @@ internal class NativeForegroundPlaybackNotification(
         hasPrevious: Boolean = false,
         hasNext: Boolean = false,
         previousIntent: PendingIntent? = null,
+        seekBackwardIntent: PendingIntent? = null,
         playPauseIntent: PendingIntent? = null,
+        seekForwardIntent: PendingIntent? = null,
         nextIntent: PendingIntent? = null,
         deleteIntent: PendingIntent? = null,
         artwork: Bitmap? = null
@@ -364,7 +374,10 @@ internal class NativeForegroundPlaybackNotification(
             .setOnlyAlertOnce(true)
             .setSilent(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
-            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setVisibility(
+                if (hideMetadata) NotificationCompat.VISIBILITY_PRIVATE
+                else NotificationCompat.VISIBILITY_PUBLIC
+            )
             .setForegroundServiceBehavior(NotificationCompat.FOREGROUND_SERVICE_IMMEDIATE)
         // Always attach the resolved cover bitmap to the notification in addition
         // to MediaSession metadata so Android 13+ OEM SystemUIs and fallback paths
@@ -386,6 +399,14 @@ internal class NativeForegroundPlaybackNotification(
             )
             compactActionIndices += actionIndex++
         }
+        if (seekBackwardIntent != null) {
+            builder.addAction(
+                R.drawable.ic_notification_replay_10,
+                resolveString(R.string.playback_action_seek_backward, "Rewind 10s"),
+                seekBackwardIntent
+            )
+            actionIndex++
+        }
         if (playPauseIntent != null) {
             builder.addAction(
                 if (isPlaying) R.drawable.ic_notification_pause else R.drawable.ic_notification_play,
@@ -396,6 +417,14 @@ internal class NativeForegroundPlaybackNotification(
                 playPauseIntent
             )
             compactActionIndices += actionIndex++
+        }
+        if (seekForwardIntent != null) {
+            builder.addAction(
+                R.drawable.ic_notification_forward_10,
+                resolveString(R.string.playback_action_seek_forward, "Forward 10s"),
+                seekForwardIntent
+            )
+            actionIndex++
         }
         if (hasNext && nextIntent != null) {
             builder.addAction(

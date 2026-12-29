@@ -67,15 +67,7 @@ class DestinationPicker extends StatelessWidget {
               child: AppBottomSheetHeader(icon: icon, title: title),
             ),
           if (emptyLabel case final label?)
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                AppSpacing.lg,
-                0,
-                AppSpacing.lg,
-                AppSpacing.xs,
-              ),
-              child: Text(label),
-            ),
+            Padding(padding: AppBottomSheet.headerPadding, child: Text(label)),
           Padding(
             padding: AppBottomSheet.horizontalPadding,
             child: Align(
@@ -93,7 +85,7 @@ class DestinationPicker extends StatelessWidget {
           if (!inDialog)
             Padding(
               padding: AppBottomSheet.horizontalPadding.copyWith(
-                top: AppSpacing.sm,
+                top: AppControlMetrics.dialogSectionGap,
               ),
               child: actions,
             ),

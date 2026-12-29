@@ -22,7 +22,8 @@ import 'sliding_selection_indicator.dart';
 import 'unified_popup_menu.dart';
 import 'windows_horizontal_wheel_scroll.dart';
 
-const _titleCapsulePadding = EdgeInsets.symmetric(horizontal: 14);
+const _titleInset = 14.0;
+const _titleCapsulePadding = EdgeInsets.symmetric(horizontal: _titleInset);
 
 class TopPageHeader extends StatefulWidget {
   static const buttonGap = SizedBox(width: AppPageHeaderMetrics.buttonSpacing);
@@ -97,10 +98,8 @@ class _TopPageHeaderState extends State<TopPageHeader> {
   late final Animation<double> _trailingOpacity =
       Animation<double>.fromValueListenable(
         _collapseProgress,
-        transformer: (t) => (1 - Curves.easeOutCubic.transform(t)).clamp(
-          0.0,
-          1.0,
-        ),
+        transformer: (t) =>
+            (1 - Curves.easeOutCubic.transform(t)).clamp(0.0, 1.0),
       );
   late final Animation<double> _topCapsuleOpacity =
       Animation<double>.fromValueListenable(
@@ -295,14 +294,19 @@ class _TopPageHeaderState extends State<TopPageHeader> {
               ),
             ),
           ),
-          if (suffix != null) ...[const SizedBox(width: 6), suffix],
+          if (suffix != null) ...[
+            const SizedBox(width: AppSpacing.tight),
+            suffix,
+          ],
         ],
       );
       return HeaderFloatingSurface(
         height: null,
         padding: _titleCapsulePadding,
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 38),
+          constraints: const BoxConstraints(
+            minHeight: AppPageHeaderMetrics.contentHeight,
+          ),
           child: widget.titleSuffix == null
               ? titleRow()
               : LayoutBuilder(
@@ -645,8 +649,8 @@ class HeaderFloatingSurface extends StatelessWidget {
   const HeaderFloatingSurface({
     super.key,
     required this.child,
-    this.radius = 19,
-    this.height = 38,
+    this.radius = AppPageHeaderMetrics.buttonSize / 2,
+    this.height = AppPageHeaderMetrics.contentHeight,
     this.width,
     this.padding,
     this.backgroundOpacity = 1,
@@ -709,9 +713,7 @@ class HeaderFloatingSurface extends StatelessWidget {
         focused && Theme.of(context).platform == TargetPlatform.windows;
     final border = showFocusRing
         ? Border.all(color: cs.primary, width: 2)
-        : Border.all(
-            color: appOverlayBorderColor(cs, tokens, elevated: true),
-          );
+        : Border.all(color: appOverlayBorderColor(cs, tokens, elevated: true));
     final innerChild = padding != null
         ? Padding(padding: padding!, child: child)
         : child;
@@ -919,7 +921,7 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
                 child: Padding(
                   padding: EdgeInsets.symmetric(
                     horizontal: widget.horizontalPadding,
-                    vertical: 8,
+                    vertical: AppSpacing.xs,
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
@@ -931,7 +933,7 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
                           size: 18,
                           color: contentColor,
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: AppSpacing.tight),
                       ],
                       Flexible(
                         child: Text(
@@ -945,7 +947,7 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
                         ),
                       ),
                       if (widget.loading) ...[
-                        const SizedBox(width: 6),
+                        const SizedBox(width: AppSpacing.tight),
                         SizedBox.square(
                           dimension: 18,
                           child: CircularProgressIndicator(
@@ -1006,18 +1008,15 @@ IconButtonThemeData _headerIconButtonTheme(
         ).buttonDuration(AppButtonFeedbackKind.icon, pressed: false);
   return IconButtonThemeData(
     style: appButtonPressInk(
-      appIconButtonStyle(
-        IconButton.styleFrom(
-          foregroundColor: foregroundColor,
-          fixedSize: fixedSize ? size : null,
-          minimumSize: size,
-          maximumSize: size,
-          padding: EdgeInsets.zero,
-          iconSize: 20,
-          visualDensity: VisualDensity.standard,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          shape: shape ?? HeaderFloatingButton.highlightShape,
-        ).copyWith(animationDuration: animationDuration),
+      appCompactIconButtonStyle(
+        size: size.height,
+        foregroundColor: foregroundColor,
+        shape: shape ?? HeaderFloatingButton.highlightShape,
+      ).copyWith(
+        fixedSize: WidgetStatePropertyAll<Size?>(fixedSize ? size : null),
+        minimumSize: WidgetStatePropertyAll(size),
+        maximumSize: WidgetStatePropertyAll(size),
+        animationDuration: animationDuration,
       ),
       appPressedTint(theme.colorScheme),
     ),
@@ -1152,7 +1151,7 @@ class HeaderActionPill extends StatelessWidget {
   static const double _buttonHeight = AppPageHeaderMetrics.buttonSize;
   static const double highlightInset = HeaderFloatingButton.highlightInset;
   static const double _labeledIconSize = 18;
-  static const double _labeledIconGap = 6;
+  static const double _labeledIconGap = AppSpacing.tight;
   static const double _labeledInnerHorizontalPadding = 10;
   static const double _labeledHorizontalChrome =
       highlightInset * 2 +
@@ -1241,13 +1240,16 @@ class HeaderActionPill extends StatelessWidget {
     final showLabels = List<bool>.filled(count, false);
     var remaining = availableWidth - count * _buttonWidth;
 
-    final candidates = <int>[
-      for (var i = 0; i < count; i++)
-        if (requiredLabelWidths[i] != null) i,
-    ]..sort((a, b) {
-        final cmp = requiredLabelWidths[a]!.compareTo(requiredLabelWidths[b]!);
-        return cmp != 0 ? cmp : a.compareTo(b);
-      });
+    final candidates =
+        <int>[
+          for (var i = 0; i < count; i++)
+            if (requiredLabelWidths[i] != null) i,
+        ]..sort((a, b) {
+          final cmp = requiredLabelWidths[a]!.compareTo(
+            requiredLabelWidths[b]!,
+          );
+          return cmp != 0 ? cmp : a.compareTo(b);
+        });
 
     for (final index in candidates) {
       final needed = requiredLabelWidths[index]! - _buttonWidth;
@@ -1277,8 +1279,9 @@ class HeaderActionPill extends StatelessWidget {
     FocusNode? focusNode,
     ButtonStyle? style,
   }) {
-    final effectiveIcon =
-        isSelected == true && selectedIcon != null ? selectedIcon : icon;
+    final effectiveIcon = isSelected == true && selectedIcon != null
+        ? selectedIcon
+        : icon;
     final content = showLabel
         ? Padding(
             padding: const EdgeInsets.symmetric(
@@ -1408,7 +1411,8 @@ class HeaderActionPill extends StatelessWidget {
         }
         final scroll =
             constraints.hasBoundedWidth &&
-            (availableForButtons < children.length * uniformButtonWidth - 0.01 ||
+            (availableForButtons <
+                    children.length * uniformButtonWidth - 0.01 ||
                 !allStandardButtons);
         final fillExpanded = canExpand && !scroll;
         final adaptiveLayout = fillExpanded
@@ -1897,7 +1901,7 @@ class _SegmentedCategoryPillStripState<T>
     final row = Row(
       key: _rowKey,
       mainAxisSize: MainAxisSize.min,
-      spacing: 2,
+      spacing: AppSpacing.micro,
       children: [
         for (var i = 0; i < widget.items.length; i++)
           _HeaderCategorySegmentItem(
@@ -2100,7 +2104,7 @@ class AppLoadingTitle extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       children: [
         Flexible(child: child),
-        const SizedBox(width: 6),
+        const SizedBox(width: AppSpacing.tight),
         const SizedBox.square(
           dimension: 18,
           child: CircularProgressIndicator(strokeWidth: 2.2),
@@ -2167,7 +2171,7 @@ class HeaderTopCapsule extends StatelessWidget {
       radius: height / 2,
       padding: trailing == null
           ? _titleCapsulePadding
-          : const EdgeInsetsDirectional.only(start: 14),
+          : const EdgeInsetsDirectional.only(start: _titleInset),
       child: Row(
         children: [
           if (leading != null) _HeaderTitleIcon(child: leading!),
@@ -2230,7 +2234,10 @@ class HeaderTopCapsule extends StatelessWidget {
               },
             ),
           ),
-          if (trailing != null) ...[const SizedBox(width: 4), trailing!],
+          if (trailing != null) ...[
+            const SizedBox(width: AppSpacing.xxs),
+            trailing!,
+          ],
         ],
       ),
     );

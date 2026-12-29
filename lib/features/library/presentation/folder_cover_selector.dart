@@ -30,6 +30,7 @@ class FolderCoverSelector extends ConsumerStatefulWidget {
     this.onCoverSelected,
     this.compactNavigation = false,
     this.showLabel = true,
+    this.bottomSpacing = 0,
   });
 
   final String folderPath;
@@ -37,6 +38,7 @@ class FolderCoverSelector extends ConsumerStatefulWidget {
   final ValueChanged<String>? onCoverSelected;
   final bool compactNavigation;
   final bool showLabel;
+  final double bottomSpacing;
 
   @override
   ConsumerState<FolderCoverSelector> createState() =>
@@ -462,7 +464,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                     size: 18,
                     color: foregroundColor,
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppSpacing.tight),
                 ],
                 Flexible(
                   child: Text(
@@ -481,7 +483,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                   ),
                 ),
                 if (_saving) ...[
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppSpacing.tight),
                   const SizedBox.square(
                     dimension: 16,
                     child: CircularProgressIndicator(
@@ -506,11 +508,12 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final labelStyle = Theme.of(
-      context,
-    ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w700);
+    final labelStyle = theme.textTheme.bodyMedium?.copyWith(
+      fontWeight: FontWeight.w700,
+    );
 
     if (!_loading && (_images.isEmpty || _pageController == null)) {
       return const SizedBox.shrink();
@@ -538,7 +541,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
       children: [
         if (widget.showLabel) ...[
           Text(i18n.tr('audio_detail_cover_image'), style: labelStyle),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.xs),
         ],
         CoverArtworkFrame(
           key: _loading
@@ -697,18 +700,23 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
             child: _sameOptionalPath(_currentCoverPath, _images[_currentIndex])
                 ? AppLabelledButton(
                     TextButton.icon,
+                    style: appCompactTextButtonStyle(platform: theme.platform),
                     onPressed: null,
-                    icon: const Icon(Icons.check_circle_rounded),
+                    icon: const Icon(
+                      Icons.check_circle_rounded,
+                      size: AppControlMetrics.buttonIconSize,
+                    ),
                     label: Text(i18n.tr('audio_detail_current_cover')),
                   )
-                : AppLabelledButton(
-                    FilledButton.icon,
+                : AppPrimaryButton(
+                    expanded: false,
                     onPressed: _saving ? null : _commitSelection,
-                    icon: const Icon(Icons.image_rounded),
-                    label: Text(i18n.tr('audio_detail_set_cover')),
+                    icon: Icons.image_rounded,
+                    label: i18n.tr('audio_detail_set_cover'),
                   ),
           ),
         ],
+        if (widget.bottomSpacing > 0) SizedBox(height: widget.bottomSpacing),
       ],
     );
   }
@@ -729,7 +737,10 @@ class _CoverCaption extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.tight,
+        ),
         child: Text(
           text,
           maxLines: 1,

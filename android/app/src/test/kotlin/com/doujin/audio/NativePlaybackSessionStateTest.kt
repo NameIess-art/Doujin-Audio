@@ -502,9 +502,10 @@ class NativePlaybackSessionStateTest {
     }
 
     @Test
-    fun `volume balance processor supports stereo and bypasses mono`() {
+    fun `volume balance processor supports stereo and mono and bypasses unsupported channel layouts`() {
         val stereo16Bit = AudioProcessor.AudioFormat(48000, 2, C.ENCODING_PCM_16BIT)
         val mono16Bit = AudioProcessor.AudioFormat(48000, 1, C.ENCODING_PCM_16BIT)
+        val surround16Bit = AudioProcessor.AudioFormat(48000, 6, C.ENCODING_PCM_16BIT)
 
         assertEquals(false, shouldProcessVolumeBalance(0f))
         assertEquals(false, shouldProcessVolumeBalance(0.0005f))
@@ -513,7 +514,16 @@ class NativePlaybackSessionStateTest {
         val monoChannelSwapProcessor = VolumeBalanceAudioProcessor().apply {
             controls = VolumeBalanceAudioProcessor.Controls(channelSwapEnabled = true)
         }
-        assertEquals(AudioProcessor.AudioFormat.NOT_SET, monoChannelSwapProcessor.configure(mono16Bit))
+        assertEquals(mono16Bit, monoChannelSwapProcessor.configure(mono16Bit))
+        monoChannelSwapProcessor.flush(AudioProcessor.StreamMetadata.DEFAULT)
+        val monoInput = ByteBuffer.allocateDirect(4).order(ByteOrder.nativeOrder())
+        monoInput.putShort(1234).putShort(-5678).flip()
+        monoChannelSwapProcessor.queueInput(monoInput)
+        val monoOutput = monoChannelSwapProcessor.output.order(ByteOrder.nativeOrder())
+        assertEquals(1234.toShort(), monoOutput.short)
+        assertEquals((-5678).toShort(), monoOutput.short)
+
+        assertEquals(AudioProcessor.AudioFormat.NOT_SET, monoChannelSwapProcessor.configure(surround16Bit))
 
         val stereoChannelSwapProcessor = VolumeBalanceAudioProcessor().apply {
             controls = VolumeBalanceAudioProcessor.Controls(channelSwapEnabled = true)

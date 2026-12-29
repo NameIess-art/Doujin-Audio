@@ -122,10 +122,12 @@ class DlsiteMetadataService implements LibraryMetadataSource {
     bool forceRefresh = false,
   }) async {
     cancellation?.throwIfCancelled();
-    final normalized = AudioDetail.findRjCodeInText(rjCode);
+    final normalized =
+        AudioDetail.parseWorkCode(rjCode) ??
+        AudioDetail.findRjCodeInText(rjCode);
     if (normalized == null) {
       throw const DlsiteMetadataException(
-        'Invalid RJ code',
+        'Invalid DLsite work code',
         kind: DlsiteMetadataFailureKind.invalidQuery,
       );
     }
@@ -145,13 +147,15 @@ class DlsiteMetadataService implements LibraryMetadataSource {
       language,
       if (language != AppLanguage.ja) AppLanguage.ja,
     ];
-    final primarySite = _productSites.first;
-    final secondarySites = _productSites.sublist(1);
+    final primarySite = AudioDetail.dlsiteSite(normalized);
+    final secondarySites = _productSites
+        .where((site) => site != primarySite)
+        .toList();
     Object? lastError;
 
     for (final candidateLanguage in languages) {
       cancellation?.throwIfCancelled();
-      // Probe maniax first since most doujin audio works live there, then race
+      // Probe the likely storefront first, then race
       // the remaining sites with bounded concurrency.
       try {
         final primaryResult = await _probeProductJsonSite(
@@ -192,7 +196,7 @@ class DlsiteMetadataService implements LibraryMetadataSource {
       }
       lastError = secondaryJson.lastError ?? lastError;
 
-      // HTML fallback: probe maniax first, then race remaining sites.
+      // HTML fallback: probe the likely storefront first, then race remaining sites.
       try {
         final primaryHtml = await _probeProductHtmlSite(
           primarySite,
@@ -1191,7 +1195,10 @@ String dlsiteAcceptLanguageForLanguage(AppLanguage language) {
 List<String> extractDlsiteProductIdsFromSearchHtml(String html) {
   final seen = <String>{};
   final results = <String>[];
-  final pattern = RegExp(r'product_id/(RJ\d{6,})', caseSensitive: false);
+  final pattern = RegExp(
+    r'product_id/((?:RJ|VJ|BJ)\d{6,})(?![A-Za-z0-9])',
+    caseSensitive: false,
+  );
   for (final match in pattern.allMatches(html)) {
     final rjCode = match.group(1)?.toUpperCase();
     if (rjCode == null || !seen.add(rjCode)) continue;

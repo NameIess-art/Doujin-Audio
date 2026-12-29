@@ -281,12 +281,16 @@ class _PageTranslationScopeState
     }
     _busy = true;
     _status.value++;
+    final contextBefore = widget.scene == TextTranslationScene.script
+        ? _translations.keys.toList(growable: false).reversed.take(4).toList().reversed.toList(growable: false)
+        : const <String>[];
     final TextTranslationResult result;
     try {
       result = await service.translateInScene(
         missing,
         target: _target,
         scene: widget.scene,
+        contextBefore: contextBefore,
         request: request,
       );
     } finally {
@@ -311,7 +315,18 @@ class _PageTranslationScopeState
         TextTranslationFailure.misconfigured =>
           'work_translation_misconfigured',
       };
-      showAppSnackBar(context, _i18n.tr(key), tone: AppFeedbackTone.warning);
+      showAppSnackBar(
+        context,
+        _i18n.tr(key),
+        tone: AppFeedbackTone.warning,
+        actionLabel: _i18n.tr('retry'),
+        onAction: () {
+          if (!mounted || !_active) return;
+          _failed = false;
+          _status.value++;
+          _schedule();
+        },
+      );
     }
     _status.value++;
     _schedule();

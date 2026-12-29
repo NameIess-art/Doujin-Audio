@@ -292,6 +292,11 @@ void main() {
             }),
           ],
         );
+        final disc = find.widgetWithText(AsmrDownloadNodeTile, 'Disc');
+        await tester.tap(
+          find.descendant(of: disc, matching: find.byType(Checkbox)),
+        );
+        await tester.pumpAndSettle();
         Finder group(String name) =>
             find.byKey(ValueKey('asmr_download_file_group_$name'));
         FilterChip chip(String name) => tester.widget<FilterChip>(group(name));
@@ -778,7 +783,37 @@ void main() {
     );
 
     testWidgets(
-      'sticky bottom bar toggles select all, disables empty start, hides virtual root and shows partial unknown size on $platform',
+      'last download row scrolls above the button on $platform',
+      (tester) async {
+        await _openReadyDownload(
+          tester,
+          additionalTracks: [
+            for (var i = 1; i <= 30; i++)
+              AsmrTrackFile.fromJson({
+                'title': 'Part $i.mp3',
+                'type': 'audio',
+                'size': 1024,
+              }),
+          ],
+        );
+        final position = Scrollable.of(
+          tester.element(find.byType(AsmrDownloadNodeTile).first),
+        ).position;
+        position.jumpTo(position.maxScrollExtent);
+        await tester.pumpAndSettle();
+        expect(
+          tester.getBottomLeft(find.byType(AsmrDownloadNodeTile).last).dy,
+          lessThanOrEqualTo(tester.getTopLeft(_downloadStartButton()).dy),
+        );
+        expect(find.text('Part 30.mp3'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
+        interaction.resetForTest();
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
+      'download floats at bottom right and disables with no files on $platform',
       (tester) async {
         await _openReadyDownload(
           tester,
@@ -797,23 +832,24 @@ void main() {
         expect(firstTile.depth, 0);
         expect(firstTile.node.track.title, 'Track.mp3');
 
-        final selectAll = find.byKey(
-          const ValueKey('asmr_download_select_all_checkbox'),
+        expect(
+          find.byKey(const ValueKey('asmr_download_bottom_bar')),
+          findsNothing,
         );
-        expect(selectAll, findsOneWidget);
-        // Track.mp3 (1 KB) is selected; Unknown.flac (0 B) is not -> indeterminate.
-        expect(tester.widget<Checkbox>(selectAll).value, isNull);
+        expect(find.byType(Checkbox), findsNWidgets(2));
+        expect(find.textContaining('≥ 1.0 KB'), findsOneWidget);
+        final page = tester.getRect(find.byType(AsmrDownloadPage));
+        final button = tester.getRect(
+          find.byKey(const ValueKey('asmr_download_start_button')),
+        );
+        expect(page.right - button.right, closeTo(16, 1));
+        expect(page.bottom - button.bottom, closeTo(16, 1));
+        expect(tester.widget<InkWell>(_downloadStartButton()).onTap, isNotNull);
 
-        // Select all -> includes both 1 KB + unknown size => shows "≥ 1.0 KB".
-        await tester.tap(selectAll);
+        await tester.tap(find.text('Unknown.flac'));
         await tester.pumpAndSettle();
-        expect(tester.widget<Checkbox>(selectAll).value, isTrue);
-        expect(find.textContaining('≥ 1.0 KB'), findsWidgets);
-
-        // Deselect all -> start button disabled.
-        await tester.tap(selectAll);
+        await tester.tap(find.text('Track.mp3'));
         await tester.pumpAndSettle();
-        expect(tester.widget<Checkbox>(selectAll).value, isFalse);
         expect(tester.widget<InkWell>(_downloadStartButton()).onTap, isNull);
 
         await tester.pumpWidget(const SizedBox.shrink());
@@ -922,8 +958,6 @@ Future<_StartDownloadManager> _openReadyDownload(
     ),
   );
   await tester.tap(find.text('Open download'));
-  await tester.pumpAndSettle();
-  await tester.tap(find.text('Track.mp3'));
   await tester.pumpAndSettle();
   manager.holdDestinationCheck = true;
   return manager;

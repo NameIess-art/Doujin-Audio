@@ -12,8 +12,11 @@ import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PLAY
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PAUSE
 import com.doujin.audio.player.service.NativePlaybackForegroundHost
 import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_PREVIOUS
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD
+import com.doujin.audio.player.service.NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD
 import com.doujin.audio.player.session.NativeMediaSessionHost
 import com.doujin.audio.player.session.NativePlaybackSession
+import com.doujin.audio.player.tile.PlaybackQuickSettingsTileService
 import com.doujin.audio.player.widget.PlaybackWidget
 import com.doujin.audio.player.widget.PlaybackWidgetController
 import com.doujin.audio.player.widget.PlaybackWidgetState
@@ -113,6 +116,8 @@ internal class NativePlaybackNotificationHost(
             previous.coverColors == visible.coverColors
         widgetState = visible
         PlaybackWidget.refresh(context, visible, controlsOnly = controlsOnly)
+        com.doujin.audio.player.service.NativePlaybackService.notifyQuickSettingsListeners()
+        PlaybackQuickSettingsTileService.requestSync(context)
         if (previous?.sessionId != visible?.sessionId || previous?.path != visible?.path) syncSubtitleTarget()
     }
 
@@ -333,6 +338,24 @@ internal class NativePlaybackNotificationHost(
             NATIVE_PLAYBACK_TRANSPORT_NEXT -> skip(target, true)
             NATIVE_PLAYBACK_TRANSPORT_PLAY -> play(sessionId)
             NATIVE_PLAYBACK_TRANSPORT_PAUSE -> pause(sessionId)
+            NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD,
+            NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD -> {
+                val deltaMs = if (command == NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD) 10_000L else -10_000L
+                val player = target.playerOrNull()
+                val currentPos = player?.currentPosition?.takeIf { it >= 0L }
+                    ?: pausedSession?.takeIf { it.sessionId == sessionId }?.positionMs
+                    ?: 0L
+                val durationMs = player?.duration?.takeIf { it > 0L }
+                    ?: pausedSession?.takeIf { it.sessionId == sessionId }?.durationMs?.takeIf { it > 0L }
+                val nextPos = (currentPos + deltaMs).let { candidate ->
+                    if (durationMs != null) candidate.coerceIn(0L, durationMs)
+                    else candidate.coerceAtLeast(0L)
+                }
+                val updated = seek(sessionId, nextPos)
+                if (isPausedTarget && updated != null) {
+                    updatePausedSession(updated)
+                }
+            }
         }
     }
 

@@ -11,7 +11,6 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/presentation/windows_window_title_bar.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
@@ -92,7 +91,6 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
   bool _dragDismissCanStart = false;
   bool _dragDismissInteractionActive = false;
   bool _wasAllowVerticalDismiss = false;
-  final Set<IconData> _mountedStatusBadges = <IconData>{};
   SessionDetailControls? _detailRoute;
   @override
   void didChangeDependencies() {
@@ -466,112 +464,37 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     } else {
       _wasAllowVerticalDismiss = allowVerticalDismiss;
     }
-    final statusIndicators = Consumer(
-      builder: (context, ref, child) {
-        final settings = ref.watch(
-          subtitleSettingsProvider.select(
-            (state) => (
-              state.isShowEnabled(session.id),
-              state.isGlobalEnabled(session.id),
-            ),
+    Widget subtitleIndicator(bool visible) {
+      final icon = Padding(
+        padding: EdgeInsets.only(left: isLandscape ? 8 : 6),
+        child: Tooltip(
+          message: i18n.tr('subtitles'),
+          child: Icon(
+            Icons.subtitles_rounded,
+            size: isLandscape && !compactLandscape ? 20 : 18,
           ),
-        );
-        final transport = ref.watch(
-          sessionDetailTransportProvider(session.id).select(
-            (state) => state == null
-                ? null
-                : (
-                    channelSwapEnabled: state.channelSwapEnabled,
-                    audioEffects: state.audioEffects,
-                    speed: state.speed,
-                  ),
-          ),
-        );
-        final badges = sessionFeatureBadgeVisibility(
-          showSubtitles: _hasSubtitle && settings.$1 && settings.$2,
-          channelSwapEnabled:
-              transport?.channelSwapEnabled ?? session.channelSwapEnabled,
-          audioEffects: transport?.audioEffects ?? session.audioEffects,
-          speed: transport?.speed ?? session.speed,
-        );
-        final reducedMotion = MediaQuery.disableAnimationsOf(context);
-        final iconSize = isLandscape && !compactLandscape ? 20.0 : 18.0;
-        final spacing = isLandscape ? 8.0 : 6.0;
-        final iconColor = IconTheme.of(context).color;
-        final active = badges.keys.where((key) => badges[key]!).toList();
-        final visible = active.take(4).toSet();
-        String label(IconData icon) => i18n.tr(switch (icon) {
-          Icons.subtitles_rounded => 'subtitles',
-          Icons.speed_rounded => 'playback_speed',
-          Icons.equalizer_rounded => 'equalizer',
-          Icons.keyboard_double_arrow_right_rounded => 'skip_silence',
-          Icons.noise_control_off_rounded => 'noise_reduction',
-          Icons.compress_rounded => 'volume_normalization',
-          Icons.surround_sound_rounded => 'volume_balance',
-          _ => 'channel_swap',
-        });
-        Widget badgeIcon(IconData icon, {double opacity = 1.0}) => Tooltip(
-          message: label(icon),
-          child: Padding(
-            padding: EdgeInsets.only(left: spacing),
-            child: Icon(
-              icon,
-              size: iconSize,
-              color: opacity >= 1.0
-                  ? iconColor
-                  : iconColor?.withValues(alpha: iconColor.a * opacity),
-            ),
-          ),
-        );
-
-        for (final badge in badges.entries) {
-          if (badge.value) _mountedStatusBadges.add(badge.key);
-        }
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            for (final badge in badges.keys.map(
-              (key) => MapEntry(key, visible.contains(key)),
-            ))
-              if (reducedMotion) ...[
-                if (badge.value) badgeIcon(badge.key),
-              ] else if (_mountedStatusBadges.contains(badge.key))
-                TweenAnimationBuilder<double>(
-                  key: ValueKey(badge.key),
-                  tween: Tween(begin: 0.0, end: badge.value ? 1.0 : 0.0),
-                  duration: kAppFadeDuration,
-                  curve: kAppFadeCurve,
-                  builder: (context, progress, _) {
-                    if (progress == 0) {
-                      return const SizedBox.shrink();
-                    }
-                    final badgeWidth = iconSize + spacing;
-                    return ClipRect(
-                      child: SizedBox(
-                        width: (badgeWidth * progress).roundToDouble(),
-                        height: iconSize,
-                        child: OverflowBox(
-                          alignment: Alignment.centerRight,
-                          minWidth: badgeWidth,
-                          maxWidth: badgeWidth,
-                          child: badgeIcon(badge.key, opacity: progress),
-                        ),
-                      ),
-                    );
-                  },
-                ),
-            if (active.length > 4)
-              Tooltip(
-                message: active.skip(4).map(label).join(', '),
-                child: Text(
-                  ' +${active.length - 4}',
-                  style: TextStyle(color: iconColor, fontSize: 13),
+        ),
+      );
+      if (MediaQuery.disableAnimationsOf(context)) {
+        return visible ? icon : const SizedBox.shrink();
+      }
+      return TweenAnimationBuilder<double>(
+        tween: Tween(begin: 0, end: visible ? 1 : 0),
+        duration: kAppFadeDuration,
+        curve: kAppFadeCurve,
+        child: icon,
+        builder: (context, progress, child) => progress == 0
+            ? const SizedBox.shrink()
+            : ClipRect(
+                child: Align(
+                  alignment: Alignment.centerRight,
+                  widthFactor: progress,
+                  heightFactor: 1,
+                  child: Opacity(opacity: progress, child: child),
                 ),
               ),
-          ],
-        );
-      },
-    );
+      );
+    }
     final content = Material(
       color: cs.surface,
       animationDuration: Duration.zero,
@@ -660,7 +583,11 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
                                   isLandscape: isLandscape,
                                   compactLandscape: compactLandscape,
                                   artworkWidget: artworkWidget,
-                                  statusIndicators: statusIndicators,
+                                  statusIndicators: subtitleIndicator(
+                                    _hasSubtitle &&
+                                        subtitleSettings.$1 &&
+                                        subtitleSettings.$2,
+                                  ),
                                   detailPadding: detailPadding,
                                   hasSubtitle: _hasSubtitle,
                                   subtitleEnabled: subtitleSettings.$1,

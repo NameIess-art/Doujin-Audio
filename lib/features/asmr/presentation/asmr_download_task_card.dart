@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 
 import '../../../app/localization/app_language_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -25,6 +26,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
     required this.onRemove,
     this.workNameDisplay = WorkNameDisplay.workTitle,
     this.progressSection,
+    this.onOpenLocal,
   });
 
   final AsmrDownloadTaskSnapshot task;
@@ -34,6 +36,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
   final VoidCallback? onRemove;
   final WorkNameDisplay workNameDisplay;
   final Widget? progressSection;
+  final VoidCallback? onOpenLocal;
 
   static int? highestRetryAttempt(AsmrDownloadTaskSnapshot task) {
     if (!task.isActive) return null;
@@ -59,16 +62,15 @@ class AsmrDownloadTaskCard extends StatelessWidget {
         color: cs.outlineVariant.withValues(alpha: tokens.standardBorderAlpha),
       ),
     );
-    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    final actionSize = isWindows ? 36.0 : tokens.minimumTapTarget;
-    ButtonStyle actionStyle(Color foregroundColor) => appIconButtonStyle(
-      IconButton.styleFrom(
-        foregroundColor: foregroundColor,
-        fixedSize: Size.square(actionSize),
-        minimumSize: Size.square(actionSize),
-        padding: EdgeInsets.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
+    final platform = Theme.of(context).platform;
+    final isWindows = platform == TargetPlatform.windows;
+    final actionSize = isWindows
+        ? AppControlMetrics.compactIconButtonSize
+        : tokens.minimumTapTarget;
+    ButtonStyle actionStyle(Color foregroundColor) => appCompactIconButtonStyle(
+      size: actionSize,
+      foregroundColor: foregroundColor,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
     );
     final card = Card(
       margin: EdgeInsets.zero,
@@ -80,7 +82,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
         customBorder: shape,
         onTap: onOpen,
         child: Padding(
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 16),
+          padding: AppControlMetrics.cardContentPadding,
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -99,7 +101,17 @@ class AsmrDownloadTaskCard extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(width: 8),
-                  if (task.status != AsmrDownloadTaskStatus.completed)
+                  if (task.status == AsmrDownloadTaskStatus.completed &&
+                      onOpenLocal != null) ...[
+                    IconButton(
+                      style: actionStyle(cs.primary),
+                      icon: const Icon(Icons.folder_open_rounded),
+                      tooltip: i18n.tr('asmr_open_local'),
+                      onPressed: onOpenLocal,
+                    ),
+                    const SizedBox(width: 4),
+                  ],
+                  if (task.status != AsmrDownloadTaskStatus.completed) ...[
                     IconButton(
                       style: actionStyle(
                         task.status == AsmrDownloadTaskStatus.failed
@@ -116,7 +128,6 @@ class AsmrDownloadTaskCard extends StatelessWidget {
                           key: ValueKey<AsmrDownloadTaskStatus>(task.status),
                         ),
                       ),
-                      iconSize: 22,
                       tooltip: task.status == AsmrDownloadTaskStatus.failed
                           ? i18n.tr('retry')
                           : task.status == AsmrDownloadTaskStatus.paused
@@ -124,24 +135,26 @@ class AsmrDownloadTaskCard extends StatelessWidget {
                           : i18n.tr('pause'),
                       onPressed: onTogglePause,
                     ),
-                  const SizedBox(width: 4),
+                    const SizedBox(width: 4),
+                  ],
                   IconButton(
                     key: ValueKey<String>(
                       'asmr_download_remove_task_${task.work.workKey}',
                     ),
                     style: actionStyle(cs.error),
                     icon: const Icon(Icons.delete_outline_rounded),
-                    iconSize: 22,
                     tooltip: i18n.tr('asmr_download_remove_task'),
                     onPressed: onRemove,
                   ),
                 ],
               ),
-              const SizedBox(height: 12),
+              SizedBox(height: isWindows ? AppSpacing.sm : AppSpacing.xs),
               progressSection ??
                   AsmrDownloadTaskProgressSection(
                     status: task.status,
                     progress: task.progress,
+                    bytesPerSecond: task.bytesPerSecond,
+                    estimatedRemaining: task.estimatedRemaining,
                     downloadedBytes: task.downloadedBytes,
                     totalBytes: task.totalBytes,
                     hasUnknownFileSizes: task.hasUnknownFileSizes,
@@ -161,7 +174,7 @@ class AsmrDownloadTaskCard extends StatelessWidget {
     );
 
     return Padding(
-      padding: const EdgeInsets.only(bottom: 12),
+      padding: const EdgeInsets.only(bottom: AppSpacing.xs),
       child: isWindows
           ? UnifiedContextMenuRegion(
               buildEntries: _buildContextMenuEntries,
@@ -211,6 +224,8 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
     super.key,
     required this.status,
     required this.progress,
+    this.bytesPerSecond = 0,
+    this.estimatedRemaining,
     required this.downloadedBytes,
     required this.totalBytes,
     required this.hasUnknownFileSizes,
@@ -226,6 +241,8 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
 
   final AsmrDownloadTaskStatus status;
   final double? progress;
+  final int bytesPerSecond;
+  final Duration? estimatedRemaining;
   final int downloadedBytes;
   final int totalBytes;
   final bool hasUnknownFileSizes;
@@ -305,20 +322,30 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisSize: MainAxisSize.min,
         children: [
-          if (progress != null) ...[progressBar, const SizedBox(height: 12)],
+          if (progress != null) ...[
+            progressBar,
+            const SizedBox(height: AppSpacing.xs),
+          ],
+          if (status == AsmrDownloadTaskStatus.downloading && bytesPerSecond > 0)
+            Text(
+              formatDownloadRate(i18n, bytesPerSecond, estimatedRemaining),
+              style: progressStyle?.copyWith(
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
           SizedBox(
             width: double.infinity,
             child: Wrap(
               alignment: WrapAlignment.spaceBetween,
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 12,
-              runSpacing: 4,
+              spacing: AppSpacing.sm,
+              runSpacing: AppSpacing.xxs,
               children: [
                 Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.circle, size: 7, color: indicatorColor),
-                    const SizedBox(width: 6),
+                    const SizedBox(width: AppSpacing.tight),
                     Flexible(
                       child: Text(
                         retryAttempt == null
@@ -333,14 +360,14 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
                     if (progress == null &&
                         (status == AsmrDownloadTaskStatus.preparing ||
                             status == AsmrDownloadTaskStatus.downloading)) ...[
-                      const SizedBox(width: 6),
+                      const SizedBox(width: AppSpacing.tight),
                       progressBar,
                     ],
                   ],
                 ),
                 Wrap(
-                  spacing: 10,
-                  runSpacing: 2,
+                  spacing: AppSpacing.xs,
+                  runSpacing: AppSpacing.micro,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     if (progress case final fraction?)
@@ -373,7 +400,7 @@ class AsmrDownloadTaskProgressSection extends StatelessWidget {
           AnimatedSectionReveal(
             visible: failedSummary.isNotEmpty,
             builder: (context) => Padding(
-              padding: const EdgeInsets.only(top: 6),
+              padding: const EdgeInsets.only(top: AppSpacing.tight),
               child: Text(
                 failedSummary,
                 key: const ValueKey<String>('asmr_download_task_error_summary'),

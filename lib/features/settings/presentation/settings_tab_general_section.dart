@@ -80,6 +80,29 @@ List<_SettingsSectionCard> _buildSettingsGeneralSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_startup_behavior'),
       children: [
+        if (Theme.of(context).platform == TargetPlatform.windows) ...[
+          _SettingsDropdownTile<WindowsCloseBehavior>(
+            title: i18n.tr('windows_close_behavior'),
+            icon: Icons.close_rounded,
+            iconColor: cs.primary,
+            select: (s) =>
+                s?.windowsCloseBehavior ?? WindowsCloseBehavior.minimizeToTray,
+            values: WindowsCloseBehavior.values,
+            labelFor: (value) => i18n.tr(
+              value == WindowsCloseBehavior.exitApp
+                  ? 'windows_exit_app'
+                  : 'windows_minimize_to_tray',
+            ),
+            onSave: settings.setWindowsCloseBehavior,
+          ),
+          _SettingsSwitchTile(
+            title: i18n.tr('windows_launch_at_startup'),
+            icon: Icons.power_settings_new_rounded,
+            iconColor: cs.primary,
+            select: (s) => s?.windowsLaunchAtStartup ?? false,
+            onSave: settings.setWindowsLaunchAtStartup,
+          ),
+        ],
         Consumer(
           builder: (context, ref, _) {
             final (showLocal, showAsmr, showMyPage, startupPage) = ref.watch(

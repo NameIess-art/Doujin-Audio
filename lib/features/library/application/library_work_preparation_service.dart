@@ -26,7 +26,7 @@ final class LibraryWorkPreparationService {
 
   final WorkTextService _files;
   final CoverArtworkCacheService _covers;
-  static const preparationVersion = 1;
+  static const preparationVersion = libraryWorkPreparationVersion;
 
   static List<MusicTrack> _tracks(LibraryNode work) => switch (work) {
     FolderNode() => work.allTracks,
@@ -352,7 +352,6 @@ final class LibraryWorkPreparationService {
       );
     }
     for (final text in texts) {
-      if (text.isSubtitle) continue;
       final rel = text.relativePath.replaceAll(r'\', '/');
       add(
         LibraryWorkEntry(

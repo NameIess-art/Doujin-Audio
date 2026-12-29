@@ -125,8 +125,9 @@ class _SubtitleWindowSettingsSheetState
       sampleText: i18n.tr('subtitle_preview_sample'),
     );
     final tokens = AppDesignTokens.of(context);
+    final isWindows = platform == TargetPlatform.windows;
     Widget section(List<Widget> children) => Container(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: AppControlMetrics.cardContentPadding,
       decoration: BoxDecoration(
         color: cs.surfaceContainerLow,
         borderRadius: BorderRadius.circular(tokens.radiusCard),
@@ -134,7 +135,10 @@ class _SubtitleWindowSettingsSheetState
       ),
       child: SliderTheme(
         data: appCompactSliderTheme(context),
-        child: Column(spacing: AppSpacing.xs, children: children),
+        child: Column(
+          spacing: isWindows ? AppSpacing.xs : AppSpacing.xxs,
+          children: children,
+        ),
       ),
     );
     Widget appearanceSlider(
@@ -166,14 +170,17 @@ class _SubtitleWindowSettingsSheetState
                 ),
               ],
             ),
-            Slider(
-              value: value,
-              min: min,
-              max: max,
-              divisions: divisions,
-              onChangeStart: (_) => notifier.beginAppearanceEdit(),
-              onChanged: onChanged,
-              onChangeEnd: (_) => _endAppearanceEdit(),
+            SizedBox(
+              height: isWindows ? 28 : 38,
+              child: Slider(
+                value: value,
+                min: min,
+                max: max,
+                divisions: divisions,
+                onChangeStart: (_) => notifier.beginAppearanceEdit(),
+                onChanged: onChanged,
+                onChangeEnd: (_) => _endAppearanceEdit(),
+              ),
             ),
           ],
         );
@@ -322,7 +329,7 @@ class _SubtitleWindowSettingsSheetState
                 _previewSideInset,
                 0,
                 _previewSideInset,
-                20,
+                AppControlMetrics.dialogContentInset,
               ),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -331,7 +338,7 @@ class _SubtitleWindowSettingsSheetState
                     width: sidePreviewWidth,
                     child: buildPreviewCard(maxHeight: sidePreviewMaxHeight),
                   ),
-                  const SizedBox(width: 16),
+                  const SizedBox(width: AppSpacing.md),
                   Expanded(
                     child: SingleChildScrollView(
                       child: Column(
@@ -359,7 +366,7 @@ class _SubtitleWindowSettingsSheetState
                     _previewSideInset,
                     0,
                     _previewSideInset,
-                    12,
+                    AppControlMetrics.dialogSectionGap,
                   ),
                   child: SizedBox(
                     height: compactPreviewHeight,
@@ -372,7 +379,12 @@ class _SubtitleWindowSettingsSheetState
                 ),
                 Flexible(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                    padding: const EdgeInsets.fromLTRB(
+                      AppControlMetrics.dialogContentInset,
+                      AppSpacing.xxs,
+                      AppControlMetrics.dialogContentInset,
+                      AppControlMetrics.dialogContentInset,
+                    ),
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -384,7 +396,12 @@ class _SubtitleWindowSettingsSheetState
             );
           }
           return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+            padding: const EdgeInsets.fromLTRB(
+              AppControlMetrics.dialogContentInset,
+              0,
+              AppControlMetrics.dialogContentInset,
+              AppControlMetrics.dialogContentInset,
+            ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -408,7 +425,7 @@ class _SubtitleWindowSettingsSheetState
                 _previewSideInset,
                 0,
                 _previewSideInset,
-                16,
+                AppControlMetrics.dialogSectionGap,
               ),
               // Keep the pinned preview card at a fixed height so font-size and
               // border-depth slider drags never push controls away from the pointer.
@@ -422,7 +439,12 @@ class _SubtitleWindowSettingsSheetState
             ),
             Flexible(
               child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 20),
+                padding: const EdgeInsets.fromLTRB(
+                  AppControlMetrics.dialogContentInset,
+                  AppSpacing.xxs,
+                  AppControlMetrics.dialogContentInset,
+                  AppControlMetrics.dialogContentInset,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -460,8 +482,14 @@ class _SubtitleWindowSettingsSheetState
                   return AppLabelledButton(
                     TextButton.icon,
                     key: const ValueKey('subtitle_reset_all_button'),
+                    style: appCompactTextButtonStyle(
+                      platform: Theme.of(context).platform,
+                    ),
                     onPressed: hasCustomStyle ? _resetAllAppearance : null,
-                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                    icon: const Icon(
+                      Icons.restart_alt_rounded,
+                      size: AppControlMetrics.buttonIconSize,
+                    ),
                     label: Text(i18n.tr('subtitle_reset')),
                   );
                 },

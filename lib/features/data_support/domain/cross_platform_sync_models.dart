@@ -308,6 +308,8 @@ class CrossPlatformSyncBundle {
     required this.interests,
     this.collections = const [],
     this.workStates = const <SyncWorkStateEntry>[],
+    this.customEqPresets = const <Map<String, Object?>>[],
+    this.subtitleOffsetsMs = const <String, int>{},
   });
 
   static const String formatMagic = 'doujin_audio_sync';
@@ -328,6 +330,8 @@ class CrossPlatformSyncBundle {
   final Map<String, Map<String, Object?>> interests;
   final List<SyncCollectionEntry> collections;
   final List<SyncWorkStateEntry> workStates;
+  final List<Map<String, Object?>> customEqPresets;
+  final Map<String, int> subtitleOffsetsMs;
 
   Map<String, Object?> toPayloadJson() => <String, Object?>{
     'format': formatMagic,
@@ -357,6 +361,8 @@ class CrossPlatformSyncBundle {
       ],
     if (workStates.isNotEmpty)
       'workStates': workStates.map((e) => e.toJson()).toList(growable: false),
+    if (customEqPresets.isNotEmpty) 'customEqPresets': customEqPresets,
+    if (subtitleOffsetsMs.isNotEmpty) 'subtitleOffsetsMs': subtitleOffsetsMs,
   };
 
   factory CrossPlatformSyncBundle.fromPayloadJson(Map<String, Object?> json) {
@@ -422,6 +428,23 @@ class CrossPlatformSyncBundle {
         .map((row) => SyncWorkStateEntry.fromJson(_object(row)))
         .toList(growable: false);
 
+    final customEqPresets = <Map<String, Object?>>[
+      for (final row in _list(json['customEqPresets']))
+        if (row is Map) _object(row),
+    ];
+
+    final subtitleOffsetsMs = <String, int>{};
+    if (json['subtitleOffsetsMs'] is Map) {
+      for (final entry in (json['subtitleOffsetsMs'] as Map).entries) {
+        if (entry.key is String && entry.value is num) {
+          final key = (entry.key as String).trim();
+          if (key.isNotEmpty) {
+            subtitleOffsetsMs[key] = (entry.value as num).toInt();
+          }
+        }
+      }
+    }
+
     return CrossPlatformSyncBundle(
       formatVersion: version,
       deviceId: deviceId,
@@ -441,6 +464,8 @@ class CrossPlatformSyncBundle {
           _decodeCollection(row),
       ],
       workStates: workStates,
+      customEqPresets: customEqPresets,
+      subtitleOffsetsMs: subtitleOffsetsMs,
     );
   }
 }
@@ -503,6 +528,7 @@ class CrossPlatformSyncSummary {
     this.failures = 0,
     this.collectionsMerged = 0,
     this.workStatesMerged = 0,
+    this.presetsMerged = 0,
   });
 
   final int trackStatesMerged;
@@ -514,6 +540,7 @@ class CrossPlatformSyncSummary {
   final int failures;
   final int collectionsMerged;
   final int workStatesMerged;
+  final int presetsMerged;
 
   bool get hasChanges =>
       historyChanged ||
@@ -522,7 +549,8 @@ class CrossPlatformSyncSummary {
       timeSegmentsMerged > 0 ||
       interestsChanged ||
       collectionsMerged > 0 ||
-      workStatesMerged > 0;
+      workStatesMerged > 0 ||
+      presetsMerged > 0;
 }
 
 class CrossPlatformSyncApplyOutcome {

@@ -21,6 +21,7 @@ import 'settings_state.dart';
 
 class SettingsRepository {
   SettingsRepository({
+    this.onWindowsLaunchAtStartupChanged,
     this.onNetworkRouteChanged,
     this.onTranslationSettingsChanged,
     Future<String?> Function()? readProxyPassword,
@@ -61,6 +62,24 @@ class SettingsRepository {
   String selectedAsrModelId = SubtitleModelStore.defaultAsrModelId;
   String asmrApiDomain = asmrApiDomains.first;
 
+  static Map<String, String> windowsDiagnosticSettings() {
+    final saved = AppPreferences.readJsonSync<Map<String, dynamic>>(
+      _playbackSettingsKey, _decodePlayback,
+    );
+    final route = saved?['networkRouteSettings'];
+    final mode = route is Map ? route['proxyMode'] : null;
+    return {
+      'networkRouteMode': AppProxyMode.values.firstWhere(
+        (value) => value.name == mode,
+        orElse: () => AppProxyMode.system,
+      ).name,
+      'closeBehavior': WindowsCloseBehavior.values.firstWhere(
+        (value) => value.name == saved?['windowsCloseBehavior'],
+        orElse: () => WindowsCloseBehavior.minimizeToTray,
+      ).name,
+    };
+  }
+
   static const _playbackSettingsKey = 'playback_settings_v1';
   bool autoCheckUpdates = false;
   ContentLanguagePreference dlsiteMetadataLanguage =
@@ -79,6 +98,9 @@ class SettingsRepository {
   int maxCacheBytes = AppCacheService.defaultMaxCacheBytes;
   bool asmrPlaybackCacheEnabled = true;
   bool recordPlaybackProgress = true;
+  final Future<void> Function(bool)? onWindowsLaunchAtStartupChanged;
+  WindowsCloseBehavior windowsCloseBehavior = WindowsCloseBehavior.minimizeToTray;
+  bool windowsLaunchAtStartup = false;
   bool privatePlayback = false;
   bool headphonesOnly = false;
   bool allowVideoPlayback = true;
@@ -99,6 +121,8 @@ class SettingsRepository {
   int asmrDownloadRetryCount = kDefaultAsmrDownloadRetryCount;
   int asmrDownloadThreadCount = kDefaultAsmrDownloadThreadCount;
   bool asmrDownloadSaveMetadata = true;
+  int asmrDownloadSpeedLimitMB = 0;
+  String asmrDownloadGroups = 'all';
   bool asmrDownloadSaveCover = true;
   List<AsmrDownloadFolderNameField> asmrDownloadFolderNameFields =
       kDefaultAsmrDownloadFolderNameFields;
@@ -110,6 +134,10 @@ class SettingsRepository {
   InterruptionResumeBehavior interruptionResumeBehavior =
       InterruptionResumeBehavior.resume;
   SleepModeAutoTrigger sleepModeAutoTrigger = SleepModeAutoTrigger.manual;
+  int timerFadeOutDurationSeconds = 30;
+  bool softTransitionFadeEnabled = false;
+  bool resumeOnHeadphoneReconnect = false;
+  bool rememberWorkEffectsEnabled = false;
   bool reduceAnimations = false;
   final AudioStateSlice<SettingsState> slice = AudioStateSlice<SettingsState>(
     SettingsState(),
@@ -214,6 +242,11 @@ class SettingsRepository {
       startupPage = StartupPage.settings;
     }
     autoCheckUpdates = readBool('autoCheckUpdates', false);
+    if (defaultTargetPlatform == TargetPlatform.windows) {
+      windowsCloseBehavior = readEnum('windowsCloseBehavior',
+          WindowsCloseBehavior.values, WindowsCloseBehavior.minimizeToTray);
+      windowsLaunchAtStartup = readBool('windowsLaunchAtStartup', false);
+    }
     privatePlayback = readBool('privatePlayback', false);
     headphonesOnly = readBool('headphonesOnly', false);
     recordPlaybackProgress = readBool('recordPlaybackProgress', true);
@@ -266,6 +299,13 @@ class SettingsRepository {
       asmrDownloadConflictPolicy,
     );
     asmrDownloadSaveMetadata = readBool('asmrDownloadSaveMetadata', true);
+    final speed = readInt('asmrDownloadSpeedLimitMB');
+    asmrDownloadSpeedLimitMB = asmrDownloadSpeedLimits.contains(speed)
+        ? speed!
+        : 0;
+    asmrDownloadGroups = normalizeDownloadGroups(
+      readString('asmrDownloadGroups'),
+    );
     asmrDownloadSaveCover = readBool('asmrDownloadSaveCover', true);
     asmrDownloadRetryCount = normalizeAsmrDownloadRetryCount(
       readInt('asmrDownloadRetryCount') ?? kDefaultAsmrDownloadRetryCount,
@@ -301,6 +341,11 @@ class SettingsRepository {
       SleepModeAutoTrigger.values,
       sleepModeAutoTrigger,
     );
+    timerFadeOutDurationSeconds =
+        (readInt('timerFadeOutDurationSeconds') ?? 30).clamp(10, 600);
+    softTransitionFadeEnabled = readBool('softTransitionFadeEnabled', false);
+    resumeOnHeadphoneReconnect = readBool('resumeOnHeadphoneReconnect', false);
+    rememberWorkEffectsEnabled = readBool('rememberWorkEffectsEnabled', false);
     reduceAnimations = readBool('reduceAnimations', false);
     dlsiteMetadataLanguage = ContentLanguagePreference.fromName(
       playback['dlsiteMetadataLanguage'],
@@ -356,6 +401,10 @@ class SettingsRepository {
         'startupPage': startupPage.name,
         'autoCheckUpdates': autoCheckUpdates,
         'recordPlaybackProgress': recordPlaybackProgress,
+        if (defaultTargetPlatform == TargetPlatform.windows) ...{
+          'windowsCloseBehavior': windowsCloseBehavior.name,
+          'windowsLaunchAtStartup': windowsLaunchAtStartup,
+        },
         'privatePlayback': privatePlayback,
         'headphonesOnly': headphonesOnly,
         'allowVideoPlayback': allowVideoPlayback,
@@ -375,6 +424,8 @@ class SettingsRepository {
         'asmrDownloadRetryCount': asmrDownloadRetryCount,
         'asmrDownloadThreadCount': asmrDownloadThreadCount,
         'asmrDownloadSaveMetadata': asmrDownloadSaveMetadata,
+        'asmrDownloadSpeedLimitMB': asmrDownloadSpeedLimitMB,
+        'asmrDownloadGroups': asmrDownloadGroups,
         'asmrDownloadSaveCover': asmrDownloadSaveCover,
         'asmrDownloadFolderNameFields': asmrDownloadFolderNameFields
             .map((field) => field.name)
@@ -401,6 +452,10 @@ class SettingsRepository {
         'interruptionResumeBehavior': interruptionResumeBehavior.name,
         'reduceAnimations': reduceAnimations,
         'sleepModeAutoTrigger': sleepModeAutoTrigger.name,
+        'timerFadeOutDurationSeconds': timerFadeOutDurationSeconds,
+        'softTransitionFadeEnabled': softTransitionFadeEnabled,
+        'resumeOnHeadphoneReconnect': resumeOnHeadphoneReconnect,
+        'rememberWorkEffectsEnabled': rememberWorkEffectsEnabled,
       },
     );
     if (!saved) throw StateError('settings_write_failed');
@@ -819,6 +874,26 @@ class SettingsRepository {
   Future<void> setAsmrPlaybackCacheEnabled(bool enabled) =>
       _setValue(() => asmrPlaybackCacheEnabled = enabled);
 
+  Future<void> setWindowsCloseBehavior(WindowsCloseBehavior value) =>
+      _setValue(() => windowsCloseBehavior = value);
+
+  Future<void> reconcileWindowsLaunchAtStartup(bool enabled) =>
+      _setValue(() => windowsLaunchAtStartup = enabled);
+
+  Future<void> setWindowsLaunchAtStartup(bool enabled) {
+    final apply = onWindowsLaunchAtStartupChanged;
+    if (apply == null) throw UnsupportedError('Windows startup unavailable');
+    bool? previous;
+    return _change(() async {
+      if (enabled == windowsLaunchAtStartup) return;
+      await apply(enabled);
+      previous = windowsLaunchAtStartup;
+      windowsLaunchAtStartup = enabled;
+    }, onFailure: () async {
+      if (previous != null) await apply(previous!);
+    });
+  }
+
   Future<void> setPrivatePlayback(
     bool enabled, {
     Future<void> Function()? afterSave,
@@ -911,6 +986,15 @@ class SettingsRepository {
     return _setValue(() => asmrDownloadRetryCount = normalized);
   }
 
+  Future<void> setAsmrDownloadSpeedLimitMB(int value) => _setValue(
+    () => asmrDownloadSpeedLimitMB = asmrDownloadSpeedLimits.contains(value)
+        ? value
+        : 0,
+  );
+
+  Future<void> setAsmrDownloadGroups(String groups) =>
+      _setValue(() => asmrDownloadGroups = normalizeDownloadGroups(groups));
+
   Future<void> setAsmrDownloadThreadCount(int count) {
     final normalized = normalizeAsmrDownloadThreadCount(count);
     return _setValue(() => asmrDownloadThreadCount = normalized);
@@ -969,6 +1053,30 @@ class SettingsRepository {
 
   Future<void> setSleepModeAutoTrigger(SleepModeAutoTrigger trigger) =>
       _setValue(() => sleepModeAutoTrigger = trigger);
+
+  Future<void> setTimerFadeOutDurationSeconds(int seconds) =>
+      _setValue(() => timerFadeOutDurationSeconds = seconds.clamp(10, 600));
+
+  Future<void> setSoftTransitionFadeEnabled(
+    bool enabled, {
+    Future<void> Function()? afterSave,
+  }) => _setValue(
+    () => softTransitionFadeEnabled = enabled,
+    afterSave: afterSave,
+    applyWhenUnchanged: true,
+  );
+
+  Future<void> setResumeOnHeadphoneReconnect(
+    bool enabled, {
+    Future<void> Function()? afterSave,
+  }) => _setValue(
+    () => resumeOnHeadphoneReconnect = enabled,
+    afterSave: afterSave,
+    applyWhenUnchanged: true,
+  );
+
+  Future<void> setRememberWorkEffectsEnabled(bool enabled) =>
+      _setValue(() => rememberWorkEffectsEnabled = enabled);
 
   Future<void> _setValue(
     void Function() update, {
@@ -1056,6 +1164,8 @@ class SettingsRepository {
     maxCacheBytes = snapshot.maxCacheBytes;
     asmrPlaybackCacheEnabled = snapshot.asmrPlaybackCacheEnabled;
     recordPlaybackProgress = snapshot.recordPlaybackProgress;
+    windowsCloseBehavior = snapshot.windowsCloseBehavior;
+    windowsLaunchAtStartup = snapshot.windowsLaunchAtStartup;
     privatePlayback = snapshot.privatePlayback;
     headphonesOnly = snapshot.headphonesOnly;
     allowVideoPlayback = snapshot.allowVideoPlayback;
@@ -1075,6 +1185,8 @@ class SettingsRepository {
     asmrDownloadRetryCount = snapshot.asmrDownloadRetryCount;
     asmrDownloadThreadCount = snapshot.asmrDownloadThreadCount;
     asmrDownloadSaveMetadata = snapshot.asmrDownloadSaveMetadata;
+    asmrDownloadGroups = snapshot.asmrDownloadGroups;
+    asmrDownloadSpeedLimitMB = snapshot.asmrDownloadSpeedLimitMB;
     asmrDownloadSaveCover = snapshot.asmrDownloadSaveCover;
     asmrDownloadFolderNameFields = snapshot.asmrDownloadFolderNameFields;
     audioDeviceDisconnectBehavior = snapshot.audioDeviceDisconnectBehavior;
@@ -1082,6 +1194,10 @@ class SettingsRepository {
     transientAudioFocusLossBehavior = snapshot.transientAudioFocusLossBehavior;
     interruptionResumeBehavior = snapshot.interruptionResumeBehavior;
     sleepModeAutoTrigger = snapshot.sleepModeAutoTrigger;
+    timerFadeOutDurationSeconds = snapshot.timerFadeOutDurationSeconds;
+    softTransitionFadeEnabled = snapshot.softTransitionFadeEnabled;
+    resumeOnHeadphoneReconnect = snapshot.resumeOnHeadphoneReconnect;
+    rememberWorkEffectsEnabled = snapshot.rememberWorkEffectsEnabled;
     reduceAnimations = snapshot.reduceAnimations;
     AppInteractionFeedbackSettings.hapticFeedbackEnabled =
         hapticFeedbackEnabled;
@@ -1093,6 +1209,31 @@ class SettingsRepository {
     if (value is! String) return null;
     final trimmed = value.trim();
     return trimmed.isEmpty ? null : trimmed;
+  }
+
+  Future<int> mergeCustomEqPresets(
+    List<Map<String, Object?>> incomingPresets,
+  ) async {
+    if (incomingPresets.isEmpty) return 0;
+    var merged = 0;
+    await _change(() async {
+      final decoded = _decodeEqPresets(incomingPresets);
+      if (decoded.isEmpty) return;
+      final existingIds = customEqPresets.map((p) => p.id).toSet();
+      final added = <EqPreset>[];
+      for (final preset in decoded) {
+        if (existingIds.add(preset.id)) {
+          added.add(preset);
+        }
+      }
+      if (added.isEmpty) return;
+      customEqPresets = List<EqPreset>.unmodifiable([
+        ...customEqPresets,
+        ...added,
+      ]);
+      merged = added.length;
+    });
+    return merged;
   }
 
   List<EqPreset> _decodeEqPresets(Object? value) {
@@ -1157,6 +1298,8 @@ class SettingsRepository {
       maxCacheBytes: maxCacheBytes,
       asmrPlaybackCacheEnabled: asmrPlaybackCacheEnabled,
       recordPlaybackProgress: recordPlaybackProgress,
+      windowsCloseBehavior: windowsCloseBehavior,
+      windowsLaunchAtStartup: windowsLaunchAtStartup,
       privatePlayback: privatePlayback,
       headphonesOnly: headphonesOnly,
       allowVideoPlayback: allowVideoPlayback,
@@ -1176,6 +1319,8 @@ class SettingsRepository {
       asmrDownloadRetryCount: asmrDownloadRetryCount,
       asmrDownloadThreadCount: asmrDownloadThreadCount,
       asmrDownloadSaveMetadata: asmrDownloadSaveMetadata,
+      asmrDownloadGroups: asmrDownloadGroups,
+      asmrDownloadSpeedLimitMB: asmrDownloadSpeedLimitMB,
       asmrDownloadSaveCover: asmrDownloadSaveCover,
       asmrDownloadFolderNameFields: reuse(
         previous.asmrDownloadFolderNameFields,
@@ -1187,6 +1332,10 @@ class SettingsRepository {
       interruptionResumeBehavior: interruptionResumeBehavior,
       reduceAnimations: reduceAnimations,
       sleepModeAutoTrigger: sleepModeAutoTrigger,
+      timerFadeOutDurationSeconds: timerFadeOutDurationSeconds,
+      softTransitionFadeEnabled: softTransitionFadeEnabled,
+      resumeOnHeadphoneReconnect: resumeOnHeadphoneReconnect,
+      rememberWorkEffectsEnabled: rememberWorkEffectsEnabled,
       isInitialized: isInitialized,
     );
   }

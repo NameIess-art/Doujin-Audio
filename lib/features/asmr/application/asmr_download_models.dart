@@ -101,6 +101,7 @@ class AsmrDownloadTaskSnapshot {
     required this.failedFiles,
     required this.totalBytes,
     required this.downloadedBytes,
+    this.bytesPerSecond = 0,
     required this.startedAt,
     this.currentItemPath,
     this.coverOutputPath,
@@ -149,6 +150,16 @@ class AsmrDownloadTaskSnapshot {
   final int failedFiles;
   final int totalBytes;
   final int downloadedBytes;
+  final int bytesPerSecond;
+  Duration? get estimatedRemaining {
+    if (bytesPerSecond <= 0) return null;
+    final total = estimatedTotalBytes;
+    if (total == null || total <= downloadedBytes) return null;
+    return Duration(
+      seconds: ((total - downloadedBytes) / bytesPerSecond).ceil(),
+    );
+  }
+
   // Undo callbacks live only in this process. Progress updates retain identity.
   final Object instanceId;
   final DateTime startedAt;
@@ -276,6 +287,7 @@ class AsmrDownloadTaskSnapshot {
     int? failedFiles,
     int? totalBytes,
     int? downloadedBytes,
+    int? bytesPerSecond,
     String? currentItemPath,
     String? coverOutputPath,
     String? message,
@@ -309,6 +321,10 @@ class AsmrDownloadTaskSnapshot {
       failedFiles: failedFiles ?? this.failedFiles,
       totalBytes: totalBytes ?? this.totalBytes,
       downloadedBytes: downloadedBytes ?? this.downloadedBytes,
+      bytesPerSecond:
+          (status ?? this.status) == AsmrDownloadTaskStatus.downloading
+          ? bytesPerSecond ?? this.bytesPerSecond
+          : 0,
       startedAt: startedAt,
       currentItemPath: currentItemPath ?? this.currentItemPath,
       coverOutputPath: coverOutputPath ?? this.coverOutputPath,

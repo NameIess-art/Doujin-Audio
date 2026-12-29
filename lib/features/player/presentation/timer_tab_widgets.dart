@@ -41,74 +41,65 @@ class _ModeSelector extends ConsumerWidget {
           ? cs.primary
           : cs.primary.withValues(alpha: 0.12);
 
-      return Padding(
-        padding: EdgeInsets.only(bottom: compact ? 6 : 8),
-        child: Material(
-          color: restColor,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: selected
-                ? BorderSide(color: cs.primary, width: 1.5)
-                : BorderSide(color: appOverlayBorderColor(cs, tokens)),
-          ),
-          clipBehavior: Clip.antiAlias,
-          child: AppEntryInkWell(
-            borderRadius: radius,
-            onTap: () => onChanged(mode),
-            child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: compact ? 12 : 14,
-                vertical: compact ? 10 : 12,
-              ),
-              child: Row(
-                children: [
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      color: iconBoxColor,
-                      borderRadius: BorderRadius.circular(tokens.radiusSmall),
-                    ),
-                    child: Icon(
-                      icon,
-                      size: 20,
-                      color: selected ? cs.onPrimary : cs.primary,
-                    ),
+      return Material(
+        color: restColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: selected
+              ? BorderSide(color: cs.primary, width: 1.5)
+              : BorderSide(color: appOverlayBorderColor(cs, tokens)),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: AppEntryInkWell(
+          borderRadius: radius,
+          onTap: () => onChanged(mode),
+          child: Padding(
+            padding: EdgeInsets.symmetric(
+              horizontal: compact ? AppSpacing.sm : AppSpacing.md,
+              vertical: compact ? AppSpacing.xs : AppSpacing.sm,
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 36,
+                  height: 36,
+                  decoration: BoxDecoration(
+                    color: iconBoxColor,
+                    borderRadius: BorderRadius.circular(tokens.radiusSmall),
                   ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
+                  child: Icon(
+                    icon,
+                    size: 20,
+                    color: selected ? cs.onPrimary : cs.primary,
+                  ),
+                ),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: compact ? 13 : 14,
+                          fontWeight: FontWeight.w700,
+                          color: titleColor,
+                        ),
+                      ),
+                      if (showSubtitle)
                         Text(
-                          title,
+                          subtitle,
                           style: TextStyle(
-                            fontSize: compact ? 13 : 14,
-                            fontWeight: FontWeight.w700,
-                            color: titleColor,
+                            fontSize: 12,
+                            color: selected ? titleColor : cs.onSurfaceVariant,
                           ),
                         ),
-                        if (showSubtitle)
-                          Text(
-                            subtitle,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: selected
-                                  ? titleColor
-                                  : cs.onSurfaceVariant,
-                            ),
-                          ),
-                      ],
-                    ),
+                    ],
                   ),
-                  if (selected)
-                    Icon(
-                      Icons.check_circle_rounded,
-                      color: cs.primary,
-                      size: 20,
-                    ),
-                ],
-              ),
+                ),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, color: cs.primary, size: 20),
+              ],
             ),
           ),
         ),
@@ -116,6 +107,7 @@ class _ModeSelector extends ConsumerWidget {
     }
 
     return Column(
+      spacing: compact ? AppSpacing.tight : AppSpacing.xs,
       children: [
         modeCard(
           TimerMode.manual,
@@ -211,13 +203,13 @@ class _TimerSummaryChip extends StatelessWidget {
 
     return Container(
       padding: EdgeInsets.symmetric(
-        horizontal: compact ? 9 : 10,
-        vertical: compact ? 5 : 6,
+        horizontal: compact ? AppSpacing.xs : AppSpacing.sm,
+        vertical: compact ? AppSpacing.xxs : AppSpacing.tight,
       ),
       decoration: BoxDecoration(
         color: bg,
         borderRadius: allowWrap
-            ? BorderRadius.circular(18)
+            ? AppRadius.borderSection
             : AppRadius.borderCapsule,
         border: Border.all(color: cs.outlineVariant),
       ),
@@ -225,11 +217,9 @@ class _TimerSummaryChip extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           Icon(icon, size: compact ? 13 : 14, color: fg),
-          SizedBox(width: compact ? 5 : 6),
+          SizedBox(width: compact ? AppSpacing.xxs : AppSpacing.tight),
           if (allowWrap)
-            Flexible(
-              child: Text(text, softWrap: true, style: textStyle),
-            )
+            Flexible(child: Text(text, softWrap: true, style: textStyle))
           else
             ConstrainedBox(
               constraints: BoxConstraints(maxWidth: compact ? 180 : 220),

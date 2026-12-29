@@ -16,10 +16,12 @@ import '../../../app/state/listening_activity_provider.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart'
-    show AppControlMetrics, appFloatingSurfaceColor;
+    show AppControlMetrics, AppRadius, AppSpacing, appFloatingSurfaceColor;
 import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/logging/app_log_service.dart';
+import '../application/cross_platform_sync_service.dart';
 import '../application/data_backup_service.dart';
+import '../../../core/media/time_text_formatters.dart';
 import '../application/data_support_file_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/ui/ui_operation_service.dart';
@@ -27,8 +29,8 @@ import '../../../core/media/path_display.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../app/presentation/onboarding_page.dart';
-import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/app_dialog.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/top_page_header.dart' show AppLoadingTitle;
 import '../../../core/widgets/app_settings_action_tile.dart';
@@ -53,6 +55,9 @@ class _DataSupportSettingsControlsState
       ref.read(uiOperationServiceProvider);
   late final DataSupportFileService _fileService;
   ({bool lan, String? sourceId})? _changingSync;
+  bool _startingSync = false;
+  bool _exportingSyncFile = false;
+  bool _importingSyncFile = false;
 
   @override
   void initState() {
@@ -115,6 +120,88 @@ class _DataSupportSettingsControlsState
     return '$account${uri.scheme}://${uri.host}${uri.hasPort ? ':${uri.port}' : ''}${uri.path}';
   }
 
+  String _channelName(SyncChannel channel) {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    return channel == SyncChannel.lan
+        ? i18n.tr('cross_platform_sync_lan_name')
+        : i18n.tr('cross_platform_sync_webdav_name');
+  }
+
+  String _syncSummary(SyncChannelResult result) {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final remote = ref.read(remoteLibraryControllerProvider);
+    final channel = _channelName(result.channel);
+    final failures = result.failedSources
+        .map((id) => remote.sourceById(id)?.name ?? channel)
+        .toSet();
+    return [
+      if (result.summaries.isNotEmpty)
+        i18n.tr('cross_platform_sync_count', {
+          'count': '${result.mergedCount}',
+        }),
+      if (failures.isNotEmpty)
+        i18n.tr('cross_platform_sync_failed_sources', {
+          'sources': failures.join(', '),
+        }),
+    ].join(' · ');
+  }
+
+  Future<void> _syncNow() async {
+    if (_startingSync || ref.read(crossPlatformSyncServiceProvider).isSyncing) {
+      return;
+    }
+    setState(() => _startingSync = true);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    try {
+      final results = await ref.read(remoteLibraryControllerProvider).syncNow();
+      if (!mounted) return;
+      final failed = results.any((r) => r.failedSources.isNotEmpty);
+      showAppSnackBar(
+        context,
+        results.isEmpty
+            ? i18n.tr('cross_platform_sync_no_sources')
+            : results
+                  .map((r) => '${_channelName(r.channel)} · ${_syncSummary(r)}')
+                  .join('\n'),
+        tone: failed || results.isEmpty
+            ? AppFeedbackTone.warning
+            : AppFeedbackTone.success,
+        duration: const Duration(seconds: 5),
+      );
+    } catch (error, stack) {
+      AppLogService.warning(
+        'manual_sync_failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          i18n.tr('operation_failed_retry'),
+          tone: AppFeedbackTone.warning,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _startingSync = false);
+    }
+  }
+
+  String _syncStatus(SyncChannelResult? result, {int? lastSuccessMs}) {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final localizations = MaterialLocalizations.of(context);
+    String stamp(DateTime date) =>
+        '${formatDateYmd(date)} ${localizations.formatTimeOfDay(TimeOfDay.fromDateTime(date), alwaysUse24HourFormat: true)}';
+    return [
+      if (lastSuccessMs != null &&
+          (result == null || result.failedSources.isNotEmpty))
+        i18n.tr('cross_platform_sync_last_success', {
+          'time': stamp(DateTime.fromMillisecondsSinceEpoch(lastSuccessMs)),
+        }),
+      if (result != null)
+        '${stamp(result.finishedAt.toLocal())} · ${_syncSummary(result)}',
+    ].join('\n');
+  }
+
   Future<void> _setSync(
     bool enabled, {
     bool lan = false,
@@ -139,24 +226,199 @@ class _DataSupportSettingsControlsState
     }
   }
 
+  Future<({bool confirmed, String? passphrase})?> _confirmBackupExport() async {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final passController = TextEditingController();
+    final confirmController = TextEditingController();
+    var obscure = true;
+    String? errorText;
+    try {
+      return await showAppDialog<({bool confirmed, String? passphrase})>(
+        context: context,
+        maxWidth: AppModalWidth.standard,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setModalState) => AppDialog(
+            title: i18n.tr('export_backup'),
+            icon: Icons.security_rounded,
+            scrollable: true,
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(i18n.tr('backup_sensitive_warning')),
+                const SizedBox(height: 12),
+                TextField(
+                  key: const ValueKey('backup-export-passphrase'),
+                  controller: passController,
+                  obscureText: obscure,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setModalState(() => errorText = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: i18n.tr('backup_passphrase_optional'),
+                    hintText: i18n.tr('backup_passphrase_optional_hint'),
+                    suffixIcon: IconButton(
+                      style: appCompactIconButtonStyle(
+                        size: AppControlMetrics.compactIconButtonSize,
+                        platform: Theme.of(context).platform,
+                      ),
+                      tooltip: i18n.tr(
+                        obscure ? 'show_password' : 'hide_password',
+                      ),
+                      icon: Icon(
+                        obscure
+                            ? Icons.visibility_rounded
+                            : Icons.visibility_off_rounded,
+                      ),
+                      onPressed: () => setModalState(() => obscure = !obscure),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 8),
+                TextField(
+                  key: const ValueKey('backup-export-passphrase-confirm'),
+                  controller: confirmController,
+                  obscureText: obscure,
+                  autocorrect: false,
+                  enableSuggestions: false,
+                  onChanged: (_) {
+                    if (errorText != null) {
+                      setModalState(() => errorText = null);
+                    }
+                  },
+                  decoration: InputDecoration(
+                    labelText: i18n.tr('backup_passphrase_confirm'),
+                    errorText: errorText,
+                  ),
+                ),
+              ],
+            ),
+            actions: AppDialogActions(
+              children: [
+                AppSecondaryButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  label: i18n.tr('cancel'),
+                ),
+                AppPrimaryButton(
+                  key: const ValueKey('backup-export-confirm'),
+                  onPressed: () {
+                    final rawPass = passController.text;
+                    final rawConfirm = confirmController.text;
+                    if (rawPass.isEmpty && rawConfirm.isEmpty) {
+                      Navigator.of(dialogContext).pop((
+                        confirmed: true,
+                        passphrase: null,
+                      ));
+                      return;
+                    }
+                    if (rawPass.trim().isEmpty || rawPass != rawConfirm) {
+                      setModalState(
+                        () => errorText = i18n.tr('backup_passphrase_mismatch'),
+                      );
+                      return;
+                    }
+                    Navigator.of(dialogContext).pop((
+                      confirmed: true,
+                      passphrase: rawPass,
+                    ));
+                  },
+                  label: i18n.tr('confirm'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      passController.dispose();
+      confirmController.dispose();
+    }
+  }
+
+  Future<String?> _promptBackupPassphrase({bool wrongPassphrase = false}) async {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final controller = TextEditingController();
+    var obscure = true;
+    try {
+      return await showAppDialog<String>(
+        context: context,
+        maxWidth: AppModalWidth.standard,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, setModalState) => AppDialog(
+            title: i18n.tr('backup_passphrase_prompt_title'),
+            icon: Icons.lock_outline_rounded,
+            content: TextField(
+              key: const ValueKey('backup-restore-passphrase'),
+              controller: controller,
+              obscureText: obscure,
+              autofocus: true,
+              autocorrect: false,
+              enableSuggestions: false,
+              decoration: InputDecoration(
+                labelText: i18n.tr('backup_passphrase_label'),
+                errorText: wrongPassphrase
+                    ? i18n.tr('backup_invalid_passphrase')
+                    : null,
+                suffixIcon: IconButton(
+                  style: appCompactIconButtonStyle(
+                    size: AppControlMetrics.compactIconButtonSize,
+                    platform: Theme.of(context).platform,
+                  ),
+                  tooltip: i18n.tr(obscure ? 'show_password' : 'hide_password'),
+                  icon: Icon(
+                    obscure
+                        ? Icons.visibility_rounded
+                        : Icons.visibility_off_rounded,
+                  ),
+                  onPressed: () => setModalState(() => obscure = !obscure),
+                ),
+              ),
+              onSubmitted: (_) {
+                final text = controller.text.trim();
+                if (text.isNotEmpty) Navigator.of(dialogContext).pop(text);
+              },
+            ),
+            actions: AppDialogActions(
+              children: [
+                AppSecondaryButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  label: i18n.tr('cancel'),
+                ),
+                AppPrimaryButton(
+                  onPressed: () {
+                    final text = controller.text.trim();
+                    if (text.isNotEmpty) {
+                      Navigator.of(dialogContext).pop(text);
+                    }
+                  },
+                  label: i18n.tr('confirm'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    } finally {
+      controller.dispose();
+    }
+  }
+
   Future<void> _exportBackup() async {
     if (!mounted) return;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final confirmed = await showConfirmActionDialog(
-      context: context,
-      title: i18n.tr('export_backup'),
-      message: i18n.tr('backup_sensitive_warning'),
-      cancelLabel: i18n.tr('cancel'),
-      confirmLabel: i18n.tr('confirm'),
-      icon: Icons.security_rounded,
-    );
-    if (!confirmed || !mounted) return;
+    final decision = await _confirmBackupExport();
+    if (decision == null || !decision.confirmed || !mounted) return;
     await _run(
       scope: UiOperationScope.dataSupportBackupExport,
       labelKey: 'export_backup',
       action: () async {
         final savedPath = await _fileService.exportBackup(
           dialogTitle: i18n.tr('export_backup'),
+          passphrase: decision.passphrase,
         );
         if (savedPath != null && mounted) {
           _showSuccess(
@@ -169,6 +431,73 @@ class _DataSupportSettingsControlsState
       },
       retry: _exportBackup,
     );
+  }
+
+  Future<void> _exportSyncFile() async {
+    if (!mounted || _exportingSyncFile) return;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    setState(() => _exportingSyncFile = true);
+    try {
+      await _run(
+        scope: UiOperationScope.dataSupportBackupExport,
+        labelKey: 'sync_export_file',
+        action: () async {
+          final bytes = await ref
+              .read(crossPlatformSyncServiceProvider)
+              .exportSyncBytes();
+          final savedPath = await _fileService.exportSyncFile(
+            bytes: bytes,
+            dialogTitle: i18n.tr('sync_export_file'),
+          );
+          if (savedPath != null && mounted) {
+            _showSuccess(
+              'sync_file_exported',
+              titleKey: 'operation_completed',
+              detail: savedPath,
+              duration: const Duration(seconds: 5),
+            );
+          }
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _exportingSyncFile = false);
+    }
+  }
+
+  Future<void> _importSyncFile() async {
+    if (!mounted || _importingSyncFile) return;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    setState(() => _importingSyncFile = true);
+    try {
+      await _run(
+        scope: UiOperationScope.dataSupportBackupRestore,
+        labelKey: 'sync_import_file',
+        action: () async {
+          final bytes = await _fileService.pickAndReadSyncFile(
+            dialogTitle: i18n.tr('sync_import_file'),
+          );
+          if (bytes == null || !mounted) return;
+          final summary = await ref
+              .read(crossPlatformSyncServiceProvider)
+              .importSyncBytes(bytes);
+          if (!mounted) return;
+          showAppSnackBar(
+            context,
+            i18n.tr('cross_platform_sync_completed', {
+              'tracks': '${summary.trackStatesMerged}',
+              'days': '${summary.listeningDaysUpdated}',
+              'segments': '${summary.timeSegmentsMerged}',
+            }),
+            tone: AppFeedbackTone.success,
+            title: i18n.tr('operation_completed'),
+            icon: Icons.check_circle_outline_rounded,
+            duration: const Duration(seconds: 5),
+          );
+        },
+      );
+    } finally {
+      if (mounted) setState(() => _importingSyncFile = false);
+    }
   }
 
   Future<void> _restoreBackup() async {
@@ -206,9 +535,36 @@ class _DataSupportSettingsControlsState
           await _fileService.withBackupFilePath<void>(selected, (
             resolvedPath,
           ) async {
-            final inspection = await _fileService.inspectBackupPath(
-              resolvedPath,
-            );
+            String? passphrase;
+            late BackupInspectionResult inspection;
+            while (true) {
+              try {
+                inspection = await _fileService.inspectBackupPath(
+                  resolvedPath,
+                  passphrase: passphrase,
+                );
+                break;
+              } on FormatException catch (error) {
+                if (error.message != 'backup_passphrase_required' &&
+                    error.message != 'backup_invalid_passphrase') {
+                  rethrow;
+                }
+                hideProgress();
+                if (!mounted) return;
+                final entered = await _promptBackupPassphrase(
+                  wrongPassphrase: error.message == 'backup_invalid_passphrase',
+                );
+                if (entered == null || !mounted) return;
+                passphrase = entered;
+                dismissProgress = showAppProgressFeedback(
+                  context,
+                  i18n.tr('loading_dot'),
+                  title: i18n.tr('restore_backup'),
+                  icon: Icons.restore_rounded,
+                );
+                progressVisible = true;
+              }
+            }
             prepared = inspection;
             hideProgress();
             if (!mounted) return;
@@ -237,6 +593,7 @@ class _DataSupportSettingsControlsState
               await _fileService.stageRestorePath(
                 resolvedPath,
                 inspection: inspection,
+                passphrase: passphrase,
               );
               staged = true;
               final cleared = await playback.clearAllSessions();
@@ -252,6 +609,7 @@ class _DataSupportSettingsControlsState
               resolvedPath,
               syncService: syncService,
               inspection: inspection,
+              passphrase: passphrase,
               syncAccountAndPortableSettings:
                   decision.syncAccountAndPortableSettings,
             );
@@ -373,6 +731,8 @@ class _DataSupportSettingsControlsState
         'incompatible_backup' ||
         'unsupported_database_schema' => 'backup_incompatible',
         'backup_checksum_mismatch' => 'backup_checksum_mismatch',
+        'backup_invalid_passphrase' => 'backup_invalid_passphrase',
+        'invalid_encrypted_backup' => 'backup_invalid_manifest',
         'backup_too_large' => 'backup_too_large',
         'invalid_backup_manifest' ||
         'backup_invalid_manifest' ||
@@ -449,6 +809,9 @@ class _DataSupportSettingsControlsState
           ),
         )
         .isBusy;
+    final (lastLan, lastWebDav) = ref.watch(
+      crossPlatformSyncServiceProvider.select((s) => (s.lastLan, s.lastWebDav)),
+    );
     final (isSyncing, lanBusy, webDavBusy) = ref.watch(
       crossPlatformSyncServiceProvider.select(
         (s) => (s.isSyncing, s.isLanSyncing, s.isWebDavSyncing),
@@ -469,7 +832,11 @@ class _DataSupportSettingsControlsState
       ),
     );
     final dataOperationBusy =
-        diagnosticsBusy || backupExportBusy || backupRestoreBusy || isSyncing;
+        diagnosticsBusy ||
+        backupExportBusy ||
+        backupRestoreBusy ||
+        isSyncing ||
+        _startingSync;
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
     final disabledColor = cs.onSurface.withValues(alpha: 0.38);
@@ -499,14 +866,14 @@ class _DataSupportSettingsControlsState
             key: const ValueKey('data-support-export-backup'),
             title: i18n.tr('export_backup'),
             icon: Icons.archive_outlined,
-            busy: backupExportBusy,
+            busy: backupExportBusy && !_exportingSyncFile,
             onTap: dataOperationBusy ? null : _exportBackup,
           ),
           AppSettingsActionTile(
             key: const ValueKey('data-support-restore-backup'),
             title: i18n.tr('restore_backup'),
             icon: Icons.settings_backup_restore_rounded,
-            busy: backupRestoreBusy,
+            busy: backupRestoreBusy && !_importingSyncFile,
             onTap: dataOperationBusy ? null : _restoreBackup,
           ),
           SwitchListTile(
@@ -527,6 +894,9 @@ class _DataSupportSettingsControlsState
               child: Text(i18n.tr('cross_platform_sync_lan')),
             ),
             contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+            subtitle: lanSyncEnabled && lastLan != null
+                ? Text(_syncStatus(lastLan))
+                : null,
             value: lanSyncEnabled,
             onChanged: canChangeLanSync
                 ? (value) => _setSync(value, lan: true)
@@ -555,7 +925,22 @@ class _DataSupportSettingsControlsState
                       _changingSync == (lan: false, sourceId: null),
                   child: Text(i18n.tr('cross_platform_sync_webdav')),
                 ),
-                subtitle: webDavSubtitle,
+                subtitle:
+                    webDavSyncEnabled &&
+                        (lastWebDav != null || webDav.lastSyncedAtMs != null)
+                    ? Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          webDavSubtitle,
+                          Text(
+                            _syncStatus(
+                              lastWebDav,
+                              lastSuccessMs: webDav.lastSyncedAtMs,
+                            ),
+                          ),
+                        ],
+                      )
+                    : webDavSubtitle,
                 contentPadding: const EdgeInsets.symmetric(horizontal: 16),
                 value: webDavSyncEnabled,
                 onChanged: canChangeWebDavSync
@@ -620,6 +1005,30 @@ class _DataSupportSettingsControlsState
                 ),
               ),
             ],
+          ),
+          if (lanSyncEnabled || webDavSyncEnabled)
+            AppSettingsActionTile(
+              key: const ValueKey('data-support-sync-now'),
+              title: i18n.tr('cross_platform_sync_now'),
+              icon: Icons.sync_rounded,
+              busy: _startingSync || isSyncing,
+              onTap: dataOperationBusy || _changingSync != null
+                  ? null
+                  : _syncNow,
+            ),
+          AppSettingsActionTile(
+            key: const ValueKey('data-support-export-sync-file'),
+            title: i18n.tr('sync_export_file'),
+            icon: Icons.file_upload_outlined,
+            busy: _exportingSyncFile,
+            onTap: dataOperationBusy ? null : _exportSyncFile,
+          ),
+          AppSettingsActionTile(
+            key: const ValueKey('data-support-import-sync-file'),
+            title: i18n.tr('sync_import_file'),
+            icon: Icons.file_download_outlined,
+            busy: _importingSyncFile,
+            onTap: dataOperationBusy ? null : _importSyncFile,
           ),
           AppSettingsActionTile(
             key: const ValueKey('data-support-export-diagnostics'),
@@ -726,6 +1135,53 @@ class _BackupImportConfirmDialogState
               color: cs.onSurfaceVariant,
             ),
           ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
+            decoration: BoxDecoration(
+              color: cs.surfaceContainerHighest.withValues(alpha: 0.45),
+              borderRadius: BorderRadius.circular(tokens.radiusControl),
+            ),
+            child: Wrap(
+              spacing: 12,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (widget.inspection.previewStats.encrypted)
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(Icons.lock_rounded, size: 14, color: cs.primary),
+                      const SizedBox(width: 4),
+                      Text(
+                        i18n.tr('backup_encrypted_badge'),
+                        style: theme.textTheme.labelSmall?.copyWith(
+                          color: cs.primary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                Text(
+                  i18n.tr('backup_preview_stats', {
+                    'works': '${widget.inspection.previewStats.workCount}',
+                    'reviews': '${widget.inspection.previewStats.reviewCount}',
+                    'days': '${widget.inspection.previewStats.listeningDays}',
+                    'hours': (widget.inspection.previewStats.totalListeningMs /
+                            3600000.0)
+                        .toStringAsFixed(1),
+                  }),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: cs.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 12),
           if (isSamePlatform) ...[
             RadioGroup<_BackupImportMode>(
@@ -733,35 +1189,41 @@ class _BackupImportConfirmDialogState
               onChanged: (next) {
                 if (next != null) setState(() => _mode = next);
               },
-              child: ListTileTheme.merge(
-                minTileHeight: AppControlMetrics.modalTileMinHeight(
-                  theme.platform,
-                ),
-                minVerticalPadding:
-                    AppControlMetrics.modalTileMinVerticalPadding,
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    RadioListTile<_BackupImportMode>(
-                      key: const ValueKey('backup-import-mode-full'),
-                      contentPadding: AppControlMetrics.modalTilePadding,
-                      value: _BackupImportMode.fullRestore,
-                      title: Text(i18n.tr('backup_import_mode_full')),
-                    ),
-                    RadioListTile<_BackupImportMode>(
-                      key: const ValueKey('backup-import-mode-merge'),
-                      contentPadding: AppControlMetrics.modalTilePadding,
-                      value: _BackupImportMode.mergeSync,
-                      title: Text(i18n.tr('backup_import_mode_merge')),
-                    ),
-                  ],
+              child: Theme(
+                data: AppEntryInkWell.entryTheme(context),
+                child: ListTileTheme.merge(
+                  minTileHeight: AppControlMetrics.modalTileMinHeight(
+                    theme.platform,
+                  ),
+                  minVerticalPadding:
+                      AppControlMetrics.modalTileMinVerticalPadding,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppRadius.borderCard,
+                  ),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      RadioListTile<_BackupImportMode>(
+                        key: const ValueKey('backup-import-mode-full'),
+                        contentPadding: AppControlMetrics.modalTilePadding,
+                        value: _BackupImportMode.fullRestore,
+                        title: Text(i18n.tr('backup_import_mode_full')),
+                      ),
+                      RadioListTile<_BackupImportMode>(
+                        key: const ValueKey('backup-import-mode-merge'),
+                        contentPadding: AppControlMetrics.modalTilePadding,
+                        value: _BackupImportMode.mergeSync,
+                        title: Text(i18n.tr('backup_import_mode_merge')),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
             const SizedBox(height: 8),
           ] else ...[
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: AppControlMetrics.cardContentPadding,
               decoration: BoxDecoration(
                 color: hintBackground,
                 borderRadius: BorderRadius.circular(tokens.radiusControl),
@@ -773,7 +1235,7 @@ class _BackupImportConfirmDialogState
                 ),
               ),
             ),
-            const SizedBox(height: 10),
+            const SizedBox(height: AppSpacing.xs),
           ],
           Text(
             i18n.tr(
@@ -785,21 +1247,35 @@ class _BackupImportConfirmDialogState
           ),
           if (isMerge) ...[
             const SizedBox(height: 8),
-            CheckboxListTile(
-              key: const ValueKey('backup-import-sync-portable-settings'),
-              contentPadding: AppControlMetrics.modalTilePadding,
-              controlAffinity: ListTileControlAffinity.leading,
-              value: _syncAccountAndPortableSettings,
-              onChanged: (v) =>
-                  setState(() => _syncAccountAndPortableSettings = v ?? false),
-              title: Text(i18n.tr('backup_import_sync_account_settings')),
-              subtitle: accountName != null
-                  ? Text(
-                      i18n.tr('backup_import_account_included', {
-                        'account': accountName,
-                      }),
-                    )
-                  : null,
+            Theme(
+              data: AppEntryInkWell.entryTheme(context),
+              child: ListTileTheme.merge(
+                minTileHeight: AppControlMetrics.modalTileMinHeight(
+                  theme.platform,
+                ),
+                minVerticalPadding:
+                    AppControlMetrics.modalTileMinVerticalPadding,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.borderCard,
+                ),
+                child: CheckboxListTile(
+                  key: const ValueKey('backup-import-sync-portable-settings'),
+                  contentPadding: AppControlMetrics.modalTilePadding,
+                  controlAffinity: ListTileControlAffinity.leading,
+                  value: _syncAccountAndPortableSettings,
+                  onChanged: (v) => setState(
+                    () => _syncAccountAndPortableSettings = v ?? false,
+                  ),
+                  title: Text(i18n.tr('backup_import_sync_account_settings')),
+                  subtitle: accountName != null
+                      ? Text(
+                          i18n.tr('backup_import_account_included', {
+                            'account': accountName,
+                          }),
+                        )
+                      : null,
+                ),
+              ),
             ),
           ],
         ],

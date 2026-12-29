@@ -64,6 +64,25 @@ class _WindowsPlaybackSession {
     queueRevision++;
   }
 
+  ({String key, Duration start, Duration end})? abLoop;
+
+  Future<void> applyAbLoop(NativePlayer platform, int queueIndex) async {
+    final item = queue[queueIndex];
+    if (abLoop?.key != _queueKey(item)) abLoop = null;
+    final loop = abLoop;
+    final offset = referenceFor(item).startMs;
+    String seconds(Duration point) => '${(offset + point.inMilliseconds) / 1000}';
+    // Disarm the previous endpoint before changing an active range.
+    await platform.setProperty('ab-loop-b', 'no');
+    await platform.setProperty(
+      'ab-loop-a',
+      loop == null ? 'no' : seconds(loop.start),
+    );
+    if (loop != null) {
+      await platform.setProperty('ab-loop-b', seconds(loop.end));
+    }
+  }
+
   int index = 0;
   Duration position = Duration.zero;
   Duration? pendingStart;
@@ -88,6 +107,24 @@ class _WindowsPlaybackSession {
       generation = 0,
       retryGeneration = 0,
       idleReleaseGeneration = 0;
+  Timer? stallTimer;
+  Duration? stallSince;
+  Duration? stableProgressSince;
+  int stallRecoveries = 0;
+  int totalStallRecoveries = 0;
+  bool watchingBuffering = false;
+
+  void stopStallWatch({bool reset = false}) {
+    stallTimer?.cancel();
+    stallTimer = null;
+    stallSince = null;
+    if (reset) {
+      stallRecoveries = 0;
+      totalStallRecoveries = 0;
+      stableProgressSince = null;
+    }
+  }
+
   Timer? retryTimer;
   Timer? idleReleaseTimer;
   Duration? retryStartedAt;
@@ -929,6 +966,7 @@ class _WindowsPlaybackSession {
   }
 
   Future<void> releasePlayer() async {
+    stopStallWatch(reset: true);
     cancelRetry();
     cancelIdleRelease();
     temporarySpeed = null;

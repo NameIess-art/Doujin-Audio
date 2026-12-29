@@ -157,6 +157,7 @@ class _PendingGenerationEngine extends SubtitleAiEngine {
     List<SubtitleCue> source,
     String targetLanguage, {
     required String trackPath,
+    String? sourceLanguage,
     void Function(SubtitleTaskProgress)? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,
@@ -858,7 +859,7 @@ void main() {
       expect(
         tester
             .widget<ListTile>(find.byKey(const ValueKey('subtitle_translate_tile'))).enabled,
-        isFalse,
+        isTrue,
       );
       await tester.pumpWidget(const SizedBox.shrink());
       service.dispose();
@@ -1282,42 +1283,46 @@ void main() {
     expect(find.byType(SubtitleMenuSheet), findsOneWidget);
   });
 
-  testWidgets('SubtitleMenuSheet asks before translating uncertain language', (
-    tester,
-  ) async {
-    const audioPath = '/path/to/uncertain_audio.mp3';
-    final service = PlaybackSubtitleService(
-      trackResolver: (_) => null,
-      subtitleLoader: (trackPath, track) async => SubtitleTrack(
-        sourcePath: 'sub.srt',
-        cues: const [
-          SubtitleCue(start: Duration(seconds: 1), end: Duration(seconds: 5), text: 'はい。'),
-        ],
-      ),
-    );
-    await service.load(audioPath);
-    final language = AppLanguageProvider();
-    await tester.pumpWidget(
-      _subtitleApp(language: language, service: service, body: _generationMenu(audioPath)),
-    );
-    await tester.pumpAndSettle();
-    final translation = find.byKey(const ValueKey('subtitle_translate_tile'));
-    expect(tester.widget<ListTile>(translation).enabled, isTrue);
-    await tester.ensureVisible(translation);
-    await tester.tap(translation);
-    await tester.pumpAndSettle();
-    expect(find.byType(AppDialog), findsOneWidget);
-    expect(find.text(language.tr('subtitle_source_confirm_japanese')), findsOneWidget);
-    expect(find.text(language.tr('subtitle_choose_language')), findsNothing);
-    await tester.tap(
-      find.descendant(of: find.byType(AppDialog), matching: find.byType(FilledButton)),
-    );
-    await tester.pumpAndSettle();
-    expect(find.byType(AppDialog), findsOneWidget);
-    expect(find.text(language.tr('subtitle_choose_language')), findsOneWidget);
-    expect(find.text(language.tr('subtitle_language_zh')), findsOneWidget);
-    expect(find.text(language.tr('subtitle_language_en')), findsOneWidget);
-  });
+  testWidgets(
+    'SubtitleMenuSheet allows translating uncertain or non-Japanese subtitles to multiple targets',
+    (tester) async {
+      const audioPath = '/path/to/uncertain_audio.mp3';
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        subtitleLoader: (trackPath, track) async => SubtitleTrack(
+          sourcePath: 'sub.srt',
+          cues: const [
+            SubtitleCue(
+              start: Duration(seconds: 1),
+              end: Duration(seconds: 5),
+              text: 'This is an English subtitle line for testing.',
+            ),
+          ],
+        ),
+      );
+      await service.load(audioPath);
+      final language = AppLanguageProvider();
+      await tester.pumpWidget(
+        _subtitleApp(
+          language: language,
+          service: service,
+          body: _generationMenu(audioPath),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final translation = find.byKey(const ValueKey('subtitle_translate_tile'));
+      expect(tester.widget<ListTile>(translation).enabled, isTrue);
+      await tester.ensureVisible(translation);
+      await tester.tap(translation);
+      await tester.pumpAndSettle();
+      expect(find.byType(AppDialog), findsOneWidget);
+      expect(find.text(language.tr('subtitle_choose_language')), findsOneWidget);
+      expect(find.text(language.tr('subtitle_language_zh')), findsOneWidget);
+      expect(find.text(language.tr('subtitle_language_zh_tw')), findsOneWidget);
+      expect(find.text(language.tr('subtitle_language_ja')), findsOneWidget);
+      expect(find.text(language.tr('subtitle_language_en')), findsNothing);
+    },
+  );
 
   testWidgets(
     'subtitle controls scroll below the fixed menu header',
@@ -1658,7 +1663,7 @@ void main() {
       final langInkWells = tester.widgetList<AppEntryInkWell>(
         find.descendant(of: dialogFinder, matching: find.byType(AppEntryInkWell)),
       ).where((i) => i.borderRadius != null).toList();
-      expect(langInkWells, hasLength(2));
+      expect(langInkWells, hasLength(3));
       for (final inkWell in langInkWells) {
         expect(inkWell.borderRadius, expectedRadius);
       }
@@ -1666,7 +1671,7 @@ void main() {
       final langMaterials = tester.widgetList<Material>(
         find.descendant(of: dialogFinder, matching: find.byType(Material)),
       ).where((m) => m.shape is RoundedRectangleBorder && (m.shape as RoundedRectangleBorder).borderRadius == expectedRadius);
-      expect(langMaterials, hasLength(2));
+      expect(langMaterials, hasLength(3));
 
       // Verify cancel button dismisses dialog
       final cancelButton = find.descendant(
@@ -1883,6 +1888,136 @@ void main() {
       expect(find.text(language.tr('subtitle_no_speech_detected')), findsWidgets);
     },
   );
+
+  testWidgets(
+    'display mode segments disable unavailable modes based on loaded subtitle type',
+    (tester) async {
+      const path = '/tmp/track.mp3';
+      SubtitleTrack? current;
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        subtitleLoader: (_, _) async => current,
+      );
+      addTearDown(service.dispose);
+      final language = _testLanguage();
+      await tester.pumpWidget(
+        _subtitleApp(
+          language: language,
+          service: service,
+          body: SubtitleMenuSheet(session: _createSnapshot(trackPath: path)),
+        ),
+      );
+      await tester.pumpAndSettle();
+      final selector = find.byKey(
+        const ValueKey('subtitle_display_mode_segmented'),
+      );
+      Future<SegmentedButton<SubtitleDisplayMode>> pumpForTrack(
+        SubtitleTrack? track,
+      ) async {
+        current = track;
+        await service.loadForEditing(path);
+        await tester.pumpAndSettle();
+        final control = tester.widget<SegmentedButton<SubtitleDisplayMode>>(
+          selector,
+        );
+        final disabled = Theme.of(
+          tester.element(selector),
+        ).colorScheme.onSurface.withValues(alpha: 0.38);
+        for (final segment in control.segments) {
+          final label = find.byWidget((segment.label! as FittedBox).child!);
+          final color = DefaultTextStyle.of(tester.element(label)).style.color;
+          expect(color, segment.enabled ? isNot(disabled) : equals(disabled));
+        }
+        return control;
+      }
+
+      // 1) No subtitle: all three disabled, none selected.
+      final none = await pumpForTrack(null);
+      expect(none.onSelectionChanged, isNull);
+      expect(none.selected, isEmpty);
+      expect(none.segments.every((s) => !s.enabled), isTrue);
+
+      // 2) Original only: only originalOnly enabled & selected.
+      final originalOnly = await pumpForTrack(
+        SubtitleTrack(
+          sourcePath: '/tmp/track.srt',
+          cues: const [
+            SubtitleCue(
+              start: Duration.zero,
+              end: Duration(seconds: 2),
+              text: '原文',
+            ),
+          ],
+        ),
+      );
+      expect(originalOnly.onSelectionChanged, isNotNull);
+      expect(originalOnly.selected, {SubtitleDisplayMode.originalOnly});
+      expect(
+        {for (final s in originalOnly.segments) s.value: s.enabled},
+        {
+          SubtitleDisplayMode.bilingual: false,
+          SubtitleDisplayMode.originalOnly: true,
+          SubtitleDisplayMode.translationOnly: false,
+        },
+      );
+
+      await tester.tap(find.text(language.tr('subtitle_mode_translation')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SegmentedButton<SubtitleDisplayMode>>(selector).selected,
+        {SubtitleDisplayMode.originalOnly},
+      );
+
+      // 3) Translation only: only translationOnly enabled & selected.
+      final translationOnly = await pumpForTrack(
+        SubtitleTrack(
+          sourcePath: '/tmp/track.translated.zh.srt',
+          cues: const [
+            SubtitleCue(
+              start: Duration.zero,
+              end: Duration(seconds: 2),
+              text: '译文',
+            ),
+          ],
+        ),
+      );
+      expect(translationOnly.onSelectionChanged, isNotNull);
+      expect(translationOnly.selected, {SubtitleDisplayMode.translationOnly});
+      expect(
+        {for (final s in translationOnly.segments) s.value: s.enabled},
+        {
+          SubtitleDisplayMode.bilingual: false,
+          SubtitleDisplayMode.originalOnly: false,
+          SubtitleDisplayMode.translationOnly: true,
+        },
+      );
+
+      // 4) Bilingual: all three enabled.
+      final bilingual = await pumpForTrack(
+        SubtitleTrack(
+          sourcePath: '/tmp/track.translated.zh.srt',
+          cues: const [
+            SubtitleCue(
+              start: Duration.zero,
+              end: Duration(seconds: 2),
+              text: '原文\n译文',
+              originalText: '原文',
+            ),
+          ],
+        ),
+      );
+      expect(bilingual.onSelectionChanged, isNotNull);
+      expect(bilingual.selected, {SubtitleDisplayMode.bilingual});
+      expect(bilingual.segments.every((s) => s.enabled), isTrue);
+      await tester.tap(find.text(language.tr('subtitle_mode_translation')));
+      await tester.pumpAndSettle();
+      expect(
+        tester.widget<SegmentedButton<SubtitleDisplayMode>>(selector).selected,
+        {SubtitleDisplayMode.translationOnly},
+      );
+    },
+    variant: kBothPlatforms,
+  );
 }
 
 final class _AsyncSubtitleFilePicker extends FilePickerPlatform {
@@ -1952,6 +2087,7 @@ class _StubTranscriptionEngine extends SubtitleAiEngine {
   @override
   Future<SubtitleDraft?> prepareTranscription(
     String trackPath, {
+    String? language,
     SubtitleProgressCallback? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,

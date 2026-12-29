@@ -1880,7 +1880,7 @@ CrossPlatformTrackIdentity? _resolveIdentityForLabelTrackKey(
   if (rjInKey != null) {
     final normalized = trackKey.replaceAll('\\', '/');
     final rjMatch = RegExp(
-      r'RJ\d{6,}',
+      r'(?<![A-Za-z0-9])(?:RJ|VJ|BJ)\d{6,}(?![A-Za-z0-9])',
       caseSensitive: false,
     ).firstMatch(normalized);
     if (rjMatch != null) {

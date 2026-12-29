@@ -27,10 +27,13 @@ class RemoteMediaSource {
     this.allowSync = false,
     this.allowEdit = true,
     this.allowMetadataEdit = false,
+    this.allowInsecureTls = false,
+    List<String> extraRootPaths = const <String>[],
     List<String> pinnedWorkIds = const <String>[],
     List<String> excludedWorkIds = const <String>[],
     required this.createdAtMs,
-  }) : pinnedWorkIds = immutableList(pinnedWorkIds),
+  }) : extraRootPaths = immutableList(extraRootPaths),
+       pinnedWorkIds = immutableList(pinnedWorkIds),
        excludedWorkIds = immutableList(excludedWorkIds);
 
   final String id;
@@ -43,6 +46,8 @@ class RemoteMediaSource {
   final bool allowSync;
   final bool allowEdit;
   final bool allowMetadataEdit;
+  final bool allowInsecureTls;
+  final List<String> extraRootPaths;
   bool get canEditMetadata => allowEdit || allowMetadataEdit;
   final List<String> pinnedWorkIds;
   final List<String> excludedWorkIds;
@@ -60,6 +65,8 @@ class RemoteMediaSource {
     bool? allowSync,
     bool? allowEdit,
     bool? allowMetadataEdit,
+    bool? allowInsecureTls,
+    List<String>? extraRootPaths,
     List<String>? pinnedWorkIds,
     List<String>? excludedWorkIds,
   }) => RemoteMediaSource(
@@ -73,6 +80,8 @@ class RemoteMediaSource {
     allowSync: allowSync ?? this.allowSync,
     allowEdit: allowEdit ?? this.allowEdit,
     allowMetadataEdit: allowMetadataEdit ?? this.allowMetadataEdit,
+    allowInsecureTls: allowInsecureTls ?? this.allowInsecureTls,
+    extraRootPaths: extraRootPaths ?? this.extraRootPaths,
     pinnedWorkIds: pinnedWorkIds ?? this.pinnedWorkIds,
     excludedWorkIds: excludedWorkIds ?? this.excludedWorkIds,
     createdAtMs: createdAtMs,
@@ -89,6 +98,8 @@ class RemoteMediaSource {
     'allowSync': allowSync,
     'allowEdit': allowEdit,
     'allowMetadataEdit': allowMetadataEdit,
+    if (allowInsecureTls) 'allowInsecureTls': true,
+    if (extraRootPaths.isNotEmpty) 'extraRootPaths': extraRootPaths,
     if (pinnedWorkIds.isNotEmpty) 'pinnedWorkIds': pinnedWorkIds,
     if (excludedWorkIds.isNotEmpty) 'excludedWorkIds': excludedWorkIds,
     'createdAtMs': createdAtMs,
@@ -106,6 +117,12 @@ class RemoteMediaSource {
         allowSync: json['allowSync'] == true,
         allowEdit: json['allowEdit'] != false,
         allowMetadataEdit: json['allowMetadataEdit'] == true,
+        allowInsecureTls: json['allowInsecureTls'] == true,
+        extraRootPaths: (json['extraRootPaths'] as List? ?? const [])
+            .whereType<String>()
+            .map((e) => e.trim())
+            .where((e) => e.isNotEmpty)
+            .toList(growable: false),
         pinnedWorkIds: (json['pinnedWorkIds'] as List? ?? const [])
             .whereType<String>()
             .toList(growable: false),

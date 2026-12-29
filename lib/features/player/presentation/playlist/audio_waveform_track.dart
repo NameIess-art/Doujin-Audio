@@ -12,6 +12,34 @@ import '../../../../core/media/playback_media_reference.dart';
 import '../../../settings/presentation/settings_providers.dart';
 import '../../application/audio_waveform.dart';
 import '../../application/playback_session_snapshot.dart';
+import '../playback_providers.dart';
+
+final remoteWaveformSourceProvider = FutureProvider.autoDispose
+    .family<
+      WaveformSource?,
+      ({MusicTrack? track, String path, int durationMs})
+    >((ref, request) async {
+      if (!PathMatcher.isRemoteUri(request.path)) {
+        return localWaveformSource(request.path, request.durationMs);
+      }
+      final track = request.track;
+      if (track == null ||
+          track.isVideo ||
+          isVideoMediaFile(request.path) ||
+          PlaybackMediaReference.parse(request.path).isChapter) {
+        return null;
+      }
+      final service = ref.watch(playbackSubtitleServiceProvider);
+      final work = track.remoteMetadata?['workKey'];
+      if (work is String) {
+        final changes = service.downloadChanges
+            ?.call(work)
+            .listen((_) => ref.invalidateSelf());
+        if (changes != null) ref.onDispose(changes.cancel);
+      }
+      final local = await service.findLocalAudio(track, request.path);
+      return localWaveformSource(local, request.durationMs);
+    });
 
 final audioWaveformProvider = FutureProvider.autoDispose
     .family<AudioWaveformTrack?, WaveformSource>((ref, source) async {
@@ -61,22 +89,32 @@ class AudioWaveformProgress extends StatelessWidget {
             final bucketedDurationMs = duration > Duration.zero
                 ? max(250, ((duration.inMilliseconds + 125) ~/ 250) * 250)
                 : 0;
-            final shape =
-                enabled != true ||
-                    bucketedDurationMs <= 0 ||
-                    PathMatcher.isRemoteUri(path)
+            WaveformSource? source;
+            if (enabled == true && bucketedDurationMs > 0) {
+              if (PathMatcher.isRemoteUri(path) ||
+                  PathMatcher.isRemoteUri(session.currentTrackPath)) {
+                source = ref
+                    .watch(
+                      remoteWaveformSourceProvider((
+                        track: track,
+                        path: path,
+                        durationMs: bucketedDurationMs,
+                      )),
+                    )
+                    .asData
+                    ?.value;
+              } else {
+                source = (
+                  path: path,
+                  durationMs: bucketedDurationMs,
+                  modifiedMs: track?.modifiedAt?.millisecondsSinceEpoch,
+                  size: track?.fileSizeBytes,
+                );
+              }
+            }
+            final shape = source == null
                 ? null
-                : ref
-                      .watch(
-                        audioWaveformProvider((
-                          path: path,
-                          durationMs: bucketedDurationMs,
-                          modifiedMs: track?.modifiedAt?.millisecondsSinceEpoch,
-                          size: track?.fileSizeBytes,
-                        )),
-                      )
-                      .asData
-                      ?.value;
+                : ref.watch(audioWaveformProvider(source)).asData?.value;
             final sliderTheme = SliderTheme.of(context);
             return SliderTheme(
               data: shape == null

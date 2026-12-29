@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 
 import '../widgets/app_edge_fade_mask.dart';
 import '../widgets/app_glass_surface.dart';
+import 'app_styles.dart';
 
 bool _baseShadersWarmedUp = false;
 bool _glassShadersWarmedUp = false;
@@ -139,7 +140,9 @@ class _WindowsScrollShaderWarmUpLayerState
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final pillRadius = BorderRadius.circular(19);
+    final pillRadius = BorderRadius.circular(
+      AppPageHeaderMetrics.buttonSize / 2,
+    );
     const pillBorder = Border.fromBorderSide(
       BorderSide(color: Color(0x33FFFFFF)),
     );
@@ -165,7 +168,11 @@ class _WindowsScrollShaderWarmUpLayerState
               mainAxisSize: MainAxisSize.min,
               children: [
                 SizedBox(width: 8),
-                Icon(Icons.library_music_rounded, size: 18, color: Colors.white),
+                Icon(
+                  Icons.library_music_rounded,
+                  size: 18,
+                  color: Colors.white,
+                ),
                 SizedBox(width: 4),
                 Text('A音0', style: sampleTextStyle, maxLines: 1),
               ],
@@ -312,7 +319,7 @@ class _WindowsScrollShaderWarmUpLayerState
                       child: DecoratedBox(
                         decoration: BoxDecoration(
                           color: cs.surfaceContainerHigh,
-                          borderRadius: BorderRadius.circular(14),
+                          borderRadius: AppRadius.borderSection,
                           boxShadow: [
                             BoxShadow(
                               color: cs.shadow.withValues(alpha: 0.24),
@@ -363,7 +370,7 @@ class _WindowsScrollShaderWarmUpLayerState
                         child: DecoratedBox(
                           decoration: BoxDecoration(
                             color: cs.onSurfaceVariant,
-                            borderRadius: BorderRadius.circular(4),
+                            borderRadius: AppRadius.borderMicro,
                           ),
                           child: const SizedBox(width: 8, height: 48),
                         ),
@@ -569,7 +576,7 @@ class _InteractionEffectsWarmUpPainter extends CustomPainter {
     const cardRect = Rect.fromLTWH(0, 2, 48, 28);
     final cardRRect = RRect.fromRectAndRadius(
       cardRect,
-      const Radius.circular(12),
+      const Radius.circular(AppRadius.card),
     );
     canvas.save();
     canvas.clipRRect(cardRRect);

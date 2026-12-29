@@ -322,10 +322,9 @@ class ItemActionBar extends StatelessWidget {
                 tooltip: item.label,
                 icon: item.iconWidget ?? Icon(item.icon),
                 style: item.destructive
-                    ? appIconButtonStyle(
-                        IconButton.styleFrom(
-                          foregroundColor: Theme.of(context).colorScheme.error,
-                        ),
+                    ? appCompactIconButtonStyle(
+                        size: HeaderActionPill.buttonConstraints.maxWidth,
+                        foregroundColor: Theme.of(context).colorScheme.error,
                       )
                     : null,
                 iconSize: 20,
@@ -341,7 +340,9 @@ class ItemActionBar extends StatelessWidget {
                     HeaderActionPill.buildAdaptiveTrigger(
                       context,
                       icon: const Icon(Icons.more_horiz_rounded),
-                      label: MaterialLocalizations.of(context).moreButtonTooltip,
+                      label: MaterialLocalizations.of(
+                        context,
+                      ).moreButtonTooltip,
                       onPressed: onPressed,
                     ),
                 iconSize: 20,

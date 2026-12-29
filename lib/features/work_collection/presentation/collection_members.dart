@@ -432,7 +432,7 @@ class _MembersState extends ConsumerState<_Members> {
                   ),
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
-                    spacing: 2,
+                    spacing: AppSpacing.micro,
                     children: [
                       IconButton(
                         key: const ValueKey('collection_play_all_button'),

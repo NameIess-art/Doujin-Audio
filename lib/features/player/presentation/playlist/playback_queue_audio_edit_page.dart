@@ -969,8 +969,9 @@ class _PlaybackQueueAudioEditPageState
                                               elevation: isWindows
                                                   ? 3.0 * t
                                                   : 6.0 * t,
-                                              shadowColor: cs.shadow
-                                                  .withValues(alpha: 0.28),
+                                              shadowColor: cs.shadow.withValues(
+                                                alpha: 0.28,
+                                              ),
                                               color: Color.alphaBlend(
                                                 cs.primary.withValues(
                                                   alpha: 0.14 + 0.06 * t,
@@ -1852,10 +1853,12 @@ class _QueueEditorRows {
 class _QueueSectionHeading extends StatelessWidget {
   const _QueueSectionHeading({
     required this.horizontalPadding,
+    this.bottomPadding = AppSpacing.xs,
     required this.child,
   });
 
   final EdgeInsets horizontalPadding;
+  final double bottomPadding;
   final Widget child;
 
   @override
@@ -1863,7 +1866,7 @@ class _QueueSectionHeading extends StatelessWidget {
     return Listener(
       behavior: HitTestBehavior.opaque,
       child: Padding(
-        padding: horizontalPadding.copyWith(bottom: AppSpacing.xs),
+        padding: horizontalPadding.copyWith(bottom: bottomPadding),
         child: Align(alignment: Alignment.centerLeft, child: child),
       ),
     );
@@ -2077,7 +2080,6 @@ class _QueueAudioSourceSectionState
       required bool local,
     }) {
       final selected = showLocalLibrary == local;
-      final isAndroid = Theme.of(context).platform == TargetPlatform.android;
       return Semantics(
         selected: selected,
         child: selected
@@ -2089,16 +2091,12 @@ class _QueueAudioSourceSectionState
               )
             : TextButton(
                 onPressed: () => setState(() => _showLocalLibrary = local),
-                style: appTextButtonStyle(
-                  style: TextButton.styleFrom(
-                    foregroundColor: cs.onSurfaceVariant,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    tapTargetSize: isAndroid
-                        ? MaterialTapTargetSize.padded
-                        : MaterialTapTargetSize.shrinkWrap,
-                    textStyle: _queueSectionTitleStyle(context),
-                  ),
+                style: appCompactTextButtonStyle(
+                  minHeight: AppControlMetrics.chipMinHeight,
+                  padding: AppControlMetrics.pillChipPadding,
+                  foregroundColor: cs.onSurfaceVariant,
+                  platform: Theme.of(context).platform,
+                  textStyle: _queueSectionTitleStyle(context),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -2170,11 +2168,25 @@ class _QueueAudioSourceSectionState
               ),
             ),
             Positioned(
-              top: widget.topOffset,
+              // Android's 48px padded inactive tab adds 8px vertical hit space
+              // around the 32px visual capsule; shift up so both tabs stay
+              // visually aligned with the sibling pane's 32px capsule and
+              // clear the list's topOffset + 44 inset.
+              top: math.max(
+                0.0,
+                widget.topOffset -
+                    (Theme.of(context).platform == TargetPlatform.android
+                        ? 8.0
+                        : 0.0),
+              ),
               left: 0,
               right: 0,
               child: _QueueSectionHeading(
                 horizontalPadding: widget.horizontalPadding,
+                bottomPadding:
+                    Theme.of(context).platform == TargetPlatform.android
+                    ? 0
+                    : AppSpacing.xs,
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -2846,7 +2858,7 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
       final folderPath = widget.folderCoverPath;
       cover = CoverArtworkFrame(
         showShadow: false,
-        borderRadius: const BorderRadius.all(Radius.circular(20)),
+        borderRadius: AppRadius.borderDialog,
         child: representative == null
             ? const CoverFallbackArtwork()
             : QueueTrackCover(
@@ -2938,14 +2950,10 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
             child: IconButton(
               tooltip: i18n.tr(widget.removing ? 'remove' : addHint),
               onPressed: _handleAction,
-              style: appIconButtonStyle(
-                IconButton.styleFrom(
-                  foregroundColor: widget.removing ? cs.error : cs.primary,
-                  minimumSize: const Size.square(44),
-                  maximumSize: const Size.square(44),
-                  padding: EdgeInsets.zero,
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                ),
+              style: appCompactIconButtonStyle(
+                size: 44,
+                iconSize: 22,
+                foregroundColor: widget.removing ? cs.error : cs.primary,
               ),
               icon: Icon(
                 widget.removing

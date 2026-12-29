@@ -1,10 +1,15 @@
 import '../../../core/media/music_track.dart';
+import '../../work_collection/application/collection_playback.dart';
+import '../../work_collection/presentation/collection_play_actions.dart';
+import '../../../app/state/app_runtime_providers.dart';
 import 'dart:async';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/presentation/work_detail_navigation.dart';
+import '../../../core/ui/app_styles.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/work_review_panel.dart';
 import '../../../app/localization/app_language_provider.dart';
@@ -14,6 +19,8 @@ import '../../library/presentation/library_providers.dart';
 import '../../library/presentation/work_detail_actions.dart';
 import '../../library/presentation/work_image_viewer_page.dart';
 import '../application/asmr_library_controller.dart';
+import '../application/asmr_work_content_mapping.dart'
+    show buildAsmrWorkTextFile;
 import '../../work_collection/presentation/collection_actions.dart';
 import '../../library/presentation/work_detail_page.dart';
 import '../domain/asmr_models.dart';
@@ -39,7 +46,58 @@ Future<void> showAsmrWorkDetailSheet(
 );
 
 WorkDetailPage buildAsmrWorkDetailPage({Key? key, required AsmrWork work}) =>
-    WorkDetailPage.forRemote(key: key, work: _AsmrWorkDetail(work));
+    WorkDetailPage.forRemote(
+      key: key,
+      work: _AsmrWorkDetail(work),
+      onlineAction: (detail) => Consumer(
+        builder: (context, ref, _) {
+          final code = detail.collectionWork.code;
+          final local = ref.watch(
+            asmrLocalIndexProvider.select((index) => index[code]),
+          );
+          if (local == null) return const SizedBox.shrink();
+          ref.watch(appLanguageStateProvider);
+          final i18n = ref.read(appLanguageProviderInstanceProvider);
+          return Align(
+            alignment: Alignment.centerLeft,
+            child: AppLabelledButton(
+              FilledButton.icon,
+              style: appTonalButtonStyle(context),
+              icon: const Icon(
+                Icons.folder_open_rounded,
+                size: AppControlMetrics.buttonIconSize,
+              ),
+              label: Text(
+                '${i18n.tr('asmr_local_available')}  \u00b7  ${i18n.tr('asmr_open_local')}',
+              ),
+              onPressed: () => openCollectionWork(context, ref, local),
+            ),
+          );
+        },
+      ),
+    );
+
+final asmrLocalIndexProvider =
+    Provider.autoDispose<Map<String, CollectionWork>>((ref) {
+      ref.watch(
+        libraryStateProvider.select((state) {
+          final s = state.value;
+          return (
+            s?.structureRevision,
+            s?.detailRevision,
+            s?.contentRevision,
+            s?.categorySnapshotRevision,
+          );
+        }),
+      );
+      final works = localCollectionWorks(ref.watch(libraryFacadeProvider));
+      final index = <String, CollectionWork>{};
+      for (final work in works) {
+        final code = normalizeAsmrWorkCode(work.code);
+        if (code.isNotEmpty) index.putIfAbsent(code, () => work);
+      }
+      return index;
+    });
 
 final _workReviewProvider = StreamProvider.autoDispose
     .family<WorkReviewDraft?, AsmrWork>((ref, work) {
@@ -360,6 +418,21 @@ WorkDirectorySnapshot _buildAsmrWorkDirectorySnapshot(
             type: WorkEntryType.text,
             remoteExtension: node.resolvedExtension,
             textFile: textsByPath[node.relativePath],
+            fileSizeBytes: node.size,
+            remoteReference: node,
+          ),
+        );
+      } else if (node.isSubtitle) {
+        final subtitleFile = buildAsmrWorkTextFile(node);
+        entries.add(
+          WorkEntryItem(
+            name: node.title,
+            relativePath: node.relativePath,
+            type: WorkEntryType.subtitle,
+            remoteExtension: node.resolvedExtension,
+            fullPathOrUrl:
+                subtitleFile?.path ?? (node.streamUrl ?? node.downloadUrl ?? ''),
+            textFile: subtitleFile,
             fileSizeBytes: node.size,
             remoteReference: node,
           ),

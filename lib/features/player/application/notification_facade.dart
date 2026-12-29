@@ -80,6 +80,10 @@ final class NotificationFacade {
       _playback?.activeSessions ?? const <PlaybackSession>[];
   bool get _notificationsEnabled => _notificationsEnabledResolver();
 
+  String windowsTrayTitle(PlaybackSession session) =>
+      _notificationTrackForSession(session)?.displayName ??
+      path.basenameWithoutExtension(session.currentTrackPath);
+
   MusicTrack? trackByPath(String trackPath) => _trackByPath(trackPath);
 
   void syncRuntimePlaybackState({bool immediateUnifiedSync = false}) {

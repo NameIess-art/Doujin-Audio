@@ -32,6 +32,12 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
   bool _showSearchPlaceholder = false;
   int _requestSerial = 0;
   bool _refreshPending = false;
+  bool _ascending = false;
+
+  void _applySearchOptions() => _searchController?.setSearchOptions(
+    subtitleOnly: _draft.filters.hasSubtitle == true,
+    ascending: _ascending,
+  );
   ModalRoute<dynamic>? _route;
   bool _wasCurrent = true;
   late final String _refreshCommitKey =
@@ -178,6 +184,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       return;
     }
     final query = parsed == null ? '' : formatSearchElements(parsed);
+    _applySearchOptions();
     final current = _searchController?.categoryViewState(
       _category,
       searchQuery: query,
@@ -226,6 +233,8 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
 
   void _clearFilters() {
     if (!_draft.hasActiveFilters) return;
+    final reload =
+        _draft.filters.hasSubtitle == true && _draft.submittedQuery != null;
     setState(() {
       _draft.clearFilters();
       if (_draft.submittedQuery == null) {
@@ -233,12 +242,27 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
       }
       _clearSelection();
     });
+    if (reload) {
+      _applySearchOptions();
+      _searchController?.setSearchQuery(_query, _category);
+      _scheduleRefresh(showSearchPlaceholder: true);
+    }
   }
 
   void _closeOrClear() => _draft.closeOrClear(context, () => _onChanged(''));
 
   void _selectCategory(AsmrCategoryType category) {
-    if (_category == category) return;
+    if (_category == category) {
+      if (!_canSortAsmrCategory(category)) return;
+      setState(() => _ascending = !_ascending);
+      if (_draft.submittedQuery != null) {
+        _applySearchOptions();
+        _searchController?.setSearchQuery(_query, category);
+        _resetScroll();
+        _scheduleRefresh(showSearchPlaceholder: true);
+      }
+      return;
+    }
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     final outgoingScroll = _scrollControllers[_category]!;
     if (outgoingScroll.hasClients) outgoingScroll.jumpTo(outgoingScroll.offset);
@@ -354,12 +378,12 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
           ? controller.refreshCategory(
               category,
               searchQuery: query,
-              searchSession: query.isNotEmpty,
+              searchSession: true,
             )
           : controller.ensureCategoryLoaded(
               category,
               searchQuery: query,
-              searchSession: query.isNotEmpty,
+              searchSession: true,
             ),
     );
     if (!mounted || requestSerial != _requestSerial) return;
@@ -457,7 +481,12 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                           key: const ValueKey<String>(
                             'asmr_search_suggestions_error',
                           ),
-                          padding: const EdgeInsets.fromLTRB(16, 12, 16, 4),
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.sm,
+                            AppSpacing.md,
+                            AppSpacing.xxs,
+                          ),
                           child: DecoratedBox(
                             decoration: BoxDecoration(
                               color: cs.errorContainer.withValues(alpha: 0.35),
@@ -470,8 +499,8 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                             ),
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
-                                vertical: 10,
+                                horizontal: AppSpacing.sm,
+                                vertical: AppSpacing.xs,
                               ),
                               child: Row(
                                 children: [
@@ -586,7 +615,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
         .map(
           (category) => AppSearchCategory<AsmrCategoryType>(
             value: category,
-            label: i18n.tr(_asmrCategoryLabelKey(category)),
+            label: _asmrCategoryLabel(i18n, category, ascending: _ascending),
           ),
         )
         .toList(growable: false);
@@ -724,7 +753,10 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
               return;
             }
             // A search opened from a work detail can replace the active query.
-            if (resumed) _searchController?.setSearchQuery(_query, _category);
+            if (resumed) {
+              _applySearchOptions();
+              _searchController?.setSearchQuery(_query, _category);
+            }
             final view = _searchController?.categoryViewState(
               _category,
               searchQuery: _query,

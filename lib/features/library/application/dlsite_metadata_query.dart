@@ -8,7 +8,9 @@ final class DlsiteMetadataQuery {
   });
 
   factory DlsiteMetadataQuery.fromDetail(AudioDetail detail) {
-    final rjCode = AudioDetail.findRjCodeInText(detail.rjCode);
+    final rjCode =
+        AudioDetail.parseWorkCode(detail.rjCode) ??
+        AudioDetail.findRjCodeInText(detail.rjCode);
     if (rjCode != null) {
       return DlsiteMetadataQuery(rjCode: rjCode);
     }

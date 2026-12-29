@@ -125,18 +125,11 @@ extension _MainScreenLayout on _MainScreenState {
     );
     final padding = isDesktop
         ? (isLargeScreen
-              ? const EdgeInsets.fromLTRB(
-                  AppSpacing.xl,
-                  AppSpacing.lg,
-                  AppSpacing.xl,
-                  AppSpacing.lg,
+              ? const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xl,
+                  vertical: AppSpacing.lg,
                 )
-              : const EdgeInsets.fromLTRB(
-                  AppSpacing.sm,
-                  AppSpacing.sm,
-                  AppSpacing.md,
-                  AppSpacing.sm,
-                ))
+              : const EdgeInsets.all(AppSpacing.sm))
         : EdgeInsets.zero;
     final destinations = ref.watch(_mainDestinationsProvider);
     Widget pageShell(BuildContext context, int actualIndex) {

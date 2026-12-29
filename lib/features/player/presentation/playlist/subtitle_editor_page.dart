@@ -27,12 +27,43 @@ import '../../application/playback_subtitle_service.dart';
 import '../playback_providers.dart';
 import '../../../../core/widgets/unified_popup_menu.dart';
 
-typedef _SubtitleHistoryEntry = ({List<SubtitleCue> cues, bool dirty});
+typedef _SubtitleHistoryEntry = ({
+  List<SubtitleCue> cues,
+  bool dirty,
+  bool resetOffset,
+});
 
 class SubtitleEditorPage extends ConsumerStatefulWidget {
-  const SubtitleEditorPage({super.key, required this.trackPath});
+  const SubtitleEditorPage({super.key, required String this.trackPath})
+    : subtitlePath = null,
+      subtitleFileName = null,
+      subtitleFallbackUrls = const [],
+      subtitleGroupKey = null,
+      title = null,
+      readOnly = false,
+      onSaved = null;
 
-  final String trackPath;
+  const SubtitleEditorPage.forFile({
+    super.key,
+    required String this.subtitlePath,
+    this.subtitleFileName,
+    this.subtitleFallbackUrls = const [],
+    this.subtitleGroupKey,
+    this.title,
+    this.readOnly = false,
+    this.onSaved,
+  }) : trackPath = null;
+
+  final String? trackPath;
+  final String? subtitlePath;
+  final String? subtitleFileName;
+  final List<String> subtitleFallbackUrls;
+  final String? subtitleGroupKey;
+  final String? title;
+  final bool readOnly;
+  final VoidCallback? onSaved;
+
+  bool get isFileMode => subtitlePath != null;
 
   @override
   ConsumerState<SubtitleEditorPage> createState() => _SubtitleEditorPageState();
@@ -59,6 +90,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   List<SubtitleCue>? _cues;
   bool _saving = false;
   bool _dirty = false;
+  bool _pendingResetOffset = false;
   bool _cuesValid = false;
   bool _hasSameTiming = false;
   bool _confirmingExit = false;
@@ -69,9 +101,12 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   int _undoGeneration = 0;
   String? _errorKey;
 
-  bool get _canSave => _dirty && !_saving && _cuesValid;
-  bool get _canUndo => !_saving && _cues != null && _undoStack.isNotEmpty;
-  bool get _canRedo => !_saving && _cues != null && _redoStack.isNotEmpty;
+  bool get _isEditable => !widget.readOnly;
+  bool get _canSave => _isEditable && _dirty && !_saving && _cuesValid;
+  bool get _canUndo =>
+      _isEditable && !_saving && _cues != null && _undoStack.isNotEmpty;
+  bool get _canRedo =>
+      _isEditable && !_saving && _cues != null && _redoStack.isNotEmpty;
 
   int? _firstInvalidCueIndex() {
     final cues = _cues;
@@ -122,10 +157,22 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   Future<void> _load() async {
     try {
-      final track = await ref
-          .read(playbackSubtitleServiceProvider)
-          .loadForEditing(widget.trackPath);
+      final subtitles = ref.read(playbackSubtitleServiceProvider);
+      final SubtitleTrack? track;
+      if (widget.isFileMode) {
+        track = await subtitles.loadSubtitleFileForEditing(
+          widget.subtitlePath!,
+          fileName: widget.subtitleFileName,
+          fallbackUrls: widget.subtitleFallbackUrls,
+        );
+      } else {
+        track = await subtitles.loadForEditing(widget.trackPath!);
+      }
       if (!mounted) return;
+      if (widget.isFileMode && track == null) {
+        setState(() => _errorKey = 'subtitle_load_failed');
+        return;
+      }
       setState(() => _setSourceTrack(track));
     } catch (_) {
       if (mounted) setState(() => _errorKey = 'subtitle_load_failed');
@@ -139,6 +186,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     // A pristine draft cannot be saved. Validate once it is edited.
     _cuesValid = false;
     _highlightInvalid = false;
+    _pendingResetOffset = false;
     _undoStack.clear();
     _redoStack.clear();
   }
@@ -146,7 +194,11 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   void _pushUndoSnapshot() {
     final cues = _cues;
     if (cues == null) return;
-    _undoStack.add((cues: List<SubtitleCue>.unmodifiable(cues), dirty: _dirty));
+    _undoStack.add((
+      cues: List<SubtitleCue>.unmodifiable(cues),
+      dirty: _dirty,
+      resetOffset: _pendingResetOffset,
+    ));
     if (_undoStack.length > _maxHistoryDepth) {
       _undoStack.removeAt(0);
     }
@@ -160,6 +212,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     _redoStack.add((
       cues: List<SubtitleCue>.unmodifiable(currentCues),
       dirty: _dirty,
+      resetOffset: _pendingResetOffset,
     ));
     if (_redoStack.length > _maxHistoryDepth) {
       _redoStack.removeAt(0);
@@ -167,6 +220,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     setState(() {
       _cues = List<SubtitleCue>.of(previous.cues);
       _dirty = previous.dirty;
+      _pendingResetOffset = previous.resetOffset;
       _editGeneration++;
       _undoGeneration++;
       _recomputeCuesValid();
@@ -180,6 +234,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     _undoStack.add((
       cues: List<SubtitleCue>.unmodifiable(currentCues),
       dirty: _dirty,
+      resetOffset: _pendingResetOffset,
     ));
     if (_undoStack.length > _maxHistoryDepth) {
       _undoStack.removeAt(0);
@@ -187,19 +242,22 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     setState(() {
       _cues = List<SubtitleCue>.of(next.cues);
       _dirty = next.dirty;
+      _pendingResetOffset = next.resetOffset;
       _editGeneration++;
       _recomputeCuesValid();
     });
   }
 
   Duration? _currentTrackPlaybackPosition() {
+    final trackPath = widget.trackPath;
+    if (trackPath == null) return null;
     try {
       final playback = ref.read(playbackFacadeProvider);
       PlaybackSession? matched;
       for (final session in playback.sessions.values) {
         if (PathMatcher.equalsNormalized(
           session.currentTrackPath,
-          widget.trackPath,
+          trackPath,
         )) {
           if (session.effectivePlaying) return session.position;
           matched ??= session;
@@ -210,6 +268,200 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       // Standalone tests may mount SubtitleEditorPage without PlaybackFacade.
       return null;
     }
+  }
+
+  void _applyPermanentOffset(Duration delta, {bool resetOffsetOnSave = false}) {
+    if (_saving || delta == Duration.zero) return;
+    final cues = _cues;
+    if (cues == null || cues.isEmpty) return;
+    _editCues((list) {
+      if (resetOffsetOnSave) {
+        _pendingResetOffset = true;
+      }
+      var minStart = Duration.zero;
+      for (var i = 0; i < list.length; i++) {
+        final cue = list[i];
+        var nextStart = cue.start + delta;
+        var nextEnd = cue.end + delta;
+        if (nextStart < minStart) nextStart = minStart;
+        if (nextEnd <= nextStart) {
+          nextEnd = nextStart + const Duration(milliseconds: 200);
+        }
+        minStart = nextEnd;
+        list[i] = SubtitleCue(
+          start: nextStart,
+          end: nextEnd,
+          text: cue.text,
+          originalText: cue.originalText,
+          assSourceLine: cue.assSourceLine,
+        );
+      }
+    });
+  }
+
+  Future<void> _bakeCurrentTrackOffset() async {
+    final trackPath = widget.trackPath;
+    if (_saving || !_isEditable || trackPath == null) return;
+    final subtitles = ref.read(playbackSubtitleServiceProvider);
+    final currentOffset = subtitles.getOffset(trackPath);
+    if (currentOffset == Duration.zero) return;
+    _applyPermanentOffset(currentOffset, resetOffsetOnSave: true);
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      ref.read(appLanguageProviderInstanceProvider).tr('subtitle_offset_baked'),
+      tone: AppFeedbackTone.success,
+      icon: Icons.check_circle_outline_rounded,
+    );
+  }
+
+  void _mergeCueWithNext(int index, SubtitleCue cue) {
+    if (_saving) return;
+    final currentIndex = _resolveCueIndex(index, cue);
+    if (currentIndex < 0 ||
+        _cues == null ||
+        currentIndex + 1 >= _cues!.length) {
+      return;
+    }
+    _editCues((list) {
+      final first = list[currentIndex];
+      final second = list[currentIndex + 1];
+      final firstLines = first.displayLines;
+      final secondLines = second.displayLines;
+      final isBilingual =
+          first.originalText != null || second.originalText != null;
+      final String mergedText;
+      final String? mergedOriginal;
+      if (isBilingual) {
+        final orig = [
+          (first.originalText ?? first.text).trim(),
+          (second.originalText ?? second.text).trim(),
+        ].where((s) => s.isNotEmpty).join(' ');
+        final trans = [
+          firstLines.primary.trim(),
+          secondLines.primary.trim(),
+        ].where((s) => s.isNotEmpty).join(' ');
+        mergedOriginal = orig;
+        mergedText = trans.isEmpty || trans == orig ? orig : '$orig\n$trans';
+      } else {
+        mergedOriginal = null;
+        mergedText = [
+          first.text.trim(),
+          second.text.trim(),
+        ].where((s) => s.isNotEmpty).join(' ');
+      }
+      list[currentIndex] = SubtitleCue(
+        start: first.start,
+        end: second.end > first.end ? second.end : first.end,
+        text: mergedText,
+        originalText: mergedOriginal,
+      );
+      list.removeAt(currentIndex + 1);
+    });
+  }
+
+  void _splitCue(int index, SubtitleCue cue) {
+    if (_saving) return;
+    final currentIndex = _resolveCueIndex(index, cue);
+    if (currentIndex < 0 || _cues == null) return;
+    final current = _cues![currentIndex];
+    final durationMs =
+        current.end.inMilliseconds - current.start.inMilliseconds;
+    if (durationMs < 200) return;
+    final mid = Duration(
+      milliseconds: current.start.inMilliseconds + durationMs ~/ 2,
+    );
+    (String, String)? splitText(String raw) {
+      final chars = raw.trim().characters;
+      if (chars.length < 2) return null;
+      final half = chars.length ~/ 2;
+      final first = chars.take(half).string.trim();
+      final second = chars.skip(half).string.trim();
+      if (first.isEmpty || second.isEmpty) return null;
+      return (first, second);
+    }
+
+    final isBilingual = current.originalText != null;
+    if (isBilingual) {
+      final origSplit = splitText(current.originalText!);
+      final transSplit = splitText(current.displayLines.primary);
+      if (origSplit == null && transSplit == null) return;
+      final (origA, origB) =
+          origSplit ??
+          (current.originalText!.trim(), current.originalText!.trim());
+      final (transA, transB) =
+          transSplit ??
+          (
+            current.displayLines.primary.trim(),
+            current.displayLines.primary.trim(),
+          );
+      _editCues((list) {
+        list[currentIndex] = SubtitleCue(
+          start: current.start,
+          end: mid,
+          text: '$origA\n$transA',
+          originalText: origA,
+        );
+        list.insert(
+          currentIndex + 1,
+          SubtitleCue(
+            start: mid,
+            end: current.end,
+            text: '$origB\n$transB',
+            originalText: origB,
+          ),
+        );
+      });
+    } else {
+      final split = splitText(current.text);
+      if (split == null) return;
+      final (a, b) = split;
+      _editCues((list) {
+        list[currentIndex] = SubtitleCue(
+          start: current.start,
+          end: mid,
+          text: a,
+        );
+        list.insert(
+          currentIndex + 1,
+          SubtitleCue(start: mid, end: current.end, text: b),
+        );
+      });
+    }
+  }
+
+  Future<void> _auditionCue(SubtitleCue cue) async {
+    final trackPath = widget.trackPath;
+    if (trackPath == null) return;
+    try {
+      final playback = ref.read(playbackFacadeProvider);
+      for (final session in playback.sessions.values) {
+        if (PathMatcher.equalsNormalized(
+          session.currentTrackPath,
+          trackPath,
+        )) {
+          await playback.seekSession(session.id, cue.start);
+          if (!session.effectivePlaying) {
+            await playback.resumeSession(session.id);
+          }
+          return;
+        }
+      }
+    } catch (_) {
+      // Standalone tests may mount without PlaybackFacade.
+    }
+  }
+
+  Future<void> _copyCueText(SubtitleCue cue) async {
+    final text = cue.text.trim();
+    if (text.isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    showAppSnackBar(
+      context,
+      ref.read(appLanguageProviderInstanceProvider).tr('copied'),
+      icon: Icons.content_copy_rounded,
+    );
   }
 
   List<SubtitleCue> _mutableCues() {
@@ -696,13 +948,31 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       _saveGeneration++;
     });
     try {
-      final saved = await ref
-          .read(playbackSubtitleServiceProvider)
-          .saveEditedSubtitle(
-            widget.trackPath,
-            List.of(_cues!),
-            source: _sourceTrack,
-          );
+      final shouldResetOffset = _pendingResetOffset;
+      final subtitles = ref.read(playbackSubtitleServiceProvider);
+      final SubtitleTrack saved;
+      if (widget.isFileMode) {
+        final source = _sourceTrack;
+        if (source == null) throw StateError('No subtitle file to edit');
+        saved = await subtitles.saveEditedSubtitleFile(
+          widget.subtitlePath!,
+          List.of(_cues!),
+          source: source,
+          fileName: widget.subtitleFileName,
+          groupKey: widget.subtitleGroupKey,
+        );
+      } else {
+        final trackPath = widget.trackPath!;
+        saved = await subtitles.saveEditedSubtitle(
+          trackPath,
+          List.of(_cues!),
+          source: _sourceTrack,
+        );
+        if (shouldResetOffset) {
+          await subtitles.setTrackOffset(trackPath, Duration.zero);
+        }
+      }
+      widget.onSaved?.call();
       if (!mounted) return false;
       setState(() {
         _setSourceTrack(saved);
@@ -847,6 +1117,14 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final contentTopInset = AppPageHeaderMetrics.contentTopInset(context);
     final bottomInset = safePadding.bottom + MobileOverlayInset.of(context);
     final cues = _cues;
+    final trackPath = widget.trackPath;
+    final hasOffset =
+        _isEditable &&
+        trackPath != null &&
+        cues != null &&
+        cues.isNotEmpty &&
+        ref.watch(playbackSubtitleServiceProvider).getOffset(trackPath) !=
+            Duration.zero;
     Widget transitionChild(Widget child, {required bool interactive}) {
       return ExcludeFocus(
         key: child.key,
@@ -878,143 +1156,186 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       final deleteLabel = i18n.tr('subtitle_delete_cue');
       final belowLabel = i18n.tr('subtitle_add_below');
       final aboveLabel = i18n.tr('subtitle_add_above');
-      final card = SwipeRevealCard(
-        key: ObjectKey(cue),
-        buildMenu: () => resolveItemActions(i18n, {
-          ItemAction.insertBelow: insertBelow,
-          ItemAction.insertAbove: insertAbove,
-          ItemAction.deleteCue: remove,
-        }),
-        enabled: !_saving,
-        shape: RoundedRectangleBorder(borderRadius: radius),
-        closedColor: cs.surfaceContainerLow,
-        onRemove: remove,
-        actionLabel: deleteLabel,
-        removeTooltip: deleteLabel,
-        onLeadingAction: insertBelow,
-        leadingActionLabel: belowLabel,
-        leadingActionTooltip: belowLabel,
-        leadingActionIcon: Icons.add_rounded,
-        onSecondaryLeadingAction: insertAbove,
-        secondaryLeadingActionLabel: aboveLabel,
-        secondaryLeadingActionTooltip: aboveLabel,
-        secondaryLeadingActionIcon: Icons.playlist_add_rounded,
-        child: Material(
-          color: cs.surfaceContainerLow,
-          shape: RoundedRectangleBorder(
-            borderRadius: radius,
-            side: showErrorHighlight
-                ? BorderSide(
-                    color: cs.error.withValues(alpha: 0.75),
-                    width: 1.5,
-                  )
-                : BorderSide(color: appOverlayBorderColor(cs, tokens)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  Expanded(
-                    child: AppEntryInkWell(
-                      key: ValueKey('subtitle_text_$index'),
-                      borderRadius: radius,
-                      onTap: _saving ? null : () => _editText(index, cue),
-                      child: Padding(
-                        padding: const EdgeInsets.all(14),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
+      final cardSurface = Material(
+        color: cs.surfaceContainerLow,
+        shape: RoundedRectangleBorder(
+          borderRadius: radius,
+          side: showErrorHighlight
+              ? BorderSide(
+                  color: cs.error.withValues(alpha: 0.75),
+                  width: 1.5,
+                )
+              : BorderSide(color: appOverlayBorderColor(cs, tokens)),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: AppEntryInkWell(
+                    key: ValueKey('subtitle_text_$index'),
+                    borderRadius: radius,
+                    onTap: (!_isEditable || _saving)
+                        ? null
+                        : () => _editText(index, cue),
+                    child: Padding(
+                      padding: AppControlMetrics.cardContentPadding,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            needsText
+                                ? i18n.tr('subtitle_new_text')
+                                : lines.primary,
+                            style: needsText
+                                ? TextStyle(color: hintColor)
+                                : null,
+                          ),
+                          if (lines.original case final original?) ...[
+                            const SizedBox(height: 4),
                             Text(
-                              needsText
-                                  ? i18n.tr('subtitle_new_text')
-                                  : lines.primary,
-                              style: needsText
-                                  ? TextStyle(color: hintColor)
-                                  : null,
-                            ),
-                            if (lines.original case final original?) ...[
-                              const SizedBox(height: 4),
-                              Text(
-                                original,
-                                style: textTheme.bodyMedium?.copyWith(
-                                  fontSize:
-                                      (textTheme.bodyMedium?.fontSize ?? 14) -
-                                      1.5,
-                                  color: cs.onSurface.withValues(alpha: 0.78),
-                                ),
+                              original,
+                              style: textTheme.bodyMedium?.copyWith(
+                                fontSize:
+                                    (textTheme.bodyMedium?.fontSize ?? 14) -
+                                    1.5,
+                                color: cs.onSurface.withValues(alpha: 0.78),
                               ),
-                            ],
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.all(6),
-                    child: Material(
-                      color: cs.surfaceContainerHighest,
-                      shape: const StadiumBorder(),
-                      clipBehavior: Clip.antiAlias,
-                      child: AppEntryInkWell(
-                        key: ValueKey('subtitle_time_$index'),
-                        borderRadius: BorderRadius.circular(
-                          tokens.radiusCapsule,
-                        ),
-                        onTap: _saving ? null : () => _editTime(index, cue),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 8,
-                          ),
-                          child: DefaultTextStyle.merge(
-                            style: textTheme.bodySmall!.copyWith(
-                              color: cs.onSurfaceVariant,
-                              fontFeatures: const [
-                                FontFeature.tabularFigures(),
-                              ],
                             ),
-                            child: needsTime
-                                ? Text(
-                                    i18n.tr('subtitle_new_time'),
-                                    style: showErrorHighlight
-                                        ? errorStyle
-                                        : null,
-                                  )
-                                : Column(
-                                    crossAxisAlignment: CrossAxisAlignment.end,
-                                    children: [
-                                      Text(
-                                        _formatTime(cue.start),
-                                        style: hasOverlap ? errorStyle : null,
-                                      ),
-                                      Text(_formatTime(cue.end)),
-                                    ],
-                                  ),
-                          ),
-                        ),
+                          ],
+                        ],
                       ),
                     ),
-                  ),
-                ],
-              ),
-              if (needsText || needsTime || hasOverlap)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
-                  child: Text(
-                    i18n.tr(
-                      hasOverlap
-                          ? 'subtitle_overlap_error'
-                          : 'subtitle_complete_cue',
-                    ),
-                    style: textTheme.bodySmall?.copyWith(color: hintColor),
                   ),
                 ),
-            ],
-          ),
+                Padding(
+                  padding: const EdgeInsets.all(AppSpacing.tight),
+                  child: Material(
+                    color: cs.surfaceContainerHighest,
+                    shape: const StadiumBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: AppEntryInkWell(
+                      key: ValueKey('subtitle_time_$index'),
+                      borderRadius: BorderRadius.circular(
+                        tokens.radiusCapsule,
+                      ),
+                      onTap: (!_isEditable || _saving)
+                          ? null
+                          : () => _editTime(index, cue),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: 8,
+                        ),
+                        child: DefaultTextStyle.merge(
+                          style: textTheme.bodySmall!.copyWith(
+                            color: cs.onSurfaceVariant,
+                            fontFeatures: const [
+                              FontFeature.tabularFigures(),
+                            ],
+                          ),
+                          child: needsTime
+                              ? Text(
+                                  i18n.tr('subtitle_new_time'),
+                                  style: showErrorHighlight ? errorStyle : null,
+                                )
+                              : Column(
+                                  crossAxisAlignment: CrossAxisAlignment.end,
+                                  children: [
+                                    Text(
+                                      _formatTime(cue.start),
+                                      style: hasOverlap ? errorStyle : null,
+                                    ),
+                                    Text(_formatTime(cue.end)),
+                                  ],
+                                ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ),
+            if (needsText || needsTime || hasOverlap)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  AppSpacing.sm,
+                  0,
+                  AppSpacing.sm,
+                  AppSpacing.sm,
+                ),
+                child: Text(
+                  i18n.tr(
+                    hasOverlap
+                        ? 'subtitle_overlap_error'
+                        : 'subtitle_complete_cue',
+                  ),
+                  style: textTheme.bodySmall?.copyWith(color: hintColor),
+                ),
+              ),
+          ],
         ),
       );
+      final Widget card = _isEditable
+          ? SwipeRevealCard(
+              key: ObjectKey(cue),
+              buildMenu: () => [
+                if (trackPath != null)
+                  UnifiedMenuEntry<VoidCallback>.action(
+                    value: () => _auditionCue(cue),
+                    icon: Icons.play_arrow_rounded,
+                    label: i18n.tr('subtitle_audition_cue'),
+                  ),
+                if (index + 1 < cues.length)
+                  UnifiedMenuEntry<VoidCallback>.action(
+                    value: () => _mergeCueWithNext(index, cue),
+                    icon: Icons.merge_type_rounded,
+                    label: i18n.tr('subtitle_merge_next'),
+                  ),
+                if (cue.end.inMilliseconds - cue.start.inMilliseconds >= 200)
+                  UnifiedMenuEntry<VoidCallback>.action(
+                    value: () => _splitCue(index, cue),
+                    icon: Icons.call_split_rounded,
+                    label: i18n.tr('subtitle_split_cue'),
+                  ),
+                ...resolveItemActions(i18n, {
+                  ItemAction.insertBelow: insertBelow,
+                  ItemAction.insertAbove: insertAbove,
+                  ItemAction.deleteCue: remove,
+                }),
+              ],
+              enabled: !_saving,
+              shape: RoundedRectangleBorder(borderRadius: radius),
+              closedColor: cs.surfaceContainerLow,
+              onRemove: remove,
+              actionLabel: deleteLabel,
+              removeTooltip: deleteLabel,
+              onLeadingAction: insertBelow,
+              leadingActionLabel: belowLabel,
+              leadingActionTooltip: belowLabel,
+              leadingActionIcon: Icons.add_rounded,
+              onSecondaryLeadingAction: insertAbove,
+              secondaryLeadingActionLabel: aboveLabel,
+              secondaryLeadingActionTooltip: aboveLabel,
+              secondaryLeadingActionIcon: Icons.playlist_add_rounded,
+              child: cardSurface,
+            )
+          : UnifiedContextMenuRegion(
+              key: ObjectKey(cue),
+              enabled: cue.text.trim().isNotEmpty,
+              shape: RoundedRectangleBorder(borderRadius: radius),
+              openOnAndroidLongPress: true,
+              buildEntries: () => [
+                UnifiedMenuEntry<VoidCallback>.action(
+                  value: () => _copyCueText(cue),
+                  icon: Icons.content_copy_rounded,
+                  label: i18n.tr('copy'),
+                ),
+              ],
+              child: cardSurface,
+            );
       return _scrollTargetIndex == index
           ? KeyedSubtree(key: _scrollTargetKey, child: card)
           : card;
@@ -1029,6 +1350,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
               0.0,
               constraints.maxWidth - safePadding.left - safePadding.right,
             );
+            final compactActions = safeWidth < (hasOffset ? 440 : 396);
             final extraGutter = math.max(
               0.0,
               (safeWidth - tokens.readableContentMaxWidth) / 2,
@@ -1087,16 +1409,18 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                       ),
                                       textAlign: TextAlign.center,
                                     ),
-                                    const SizedBox(height: 16),
-                                    AppPrimaryButton(
-                                      expanded: false,
-                                      key: const ValueKey(
-                                        'subtitle_empty_add_button',
+                                    if (_isEditable) ...[
+                                      const SizedBox(height: 16),
+                                      AppPrimaryButton(
+                                        expanded: false,
+                                        key: const ValueKey(
+                                          'subtitle_empty_add_button',
+                                        ),
+                                        onPressed: _saving ? null : _appendCue,
+                                        icon: Icons.add_rounded,
+                                        label: i18n.tr('subtitle_add_cue'),
                                       ),
-                                      onPressed: _saving ? null : _appendCue,
-                                      icon: Icons.add_rounded,
-                                      label: i18n.tr('subtitle_add_cue'),
-                                    ),
+                                    ],
                                   ],
                                 ),
                               ),
@@ -1109,7 +1433,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                                   contentLeft,
                                   contentTopInset,
                                   contentRight,
-                                  78 + bottomInset,
+                                  (_isEditable ? 78 : 16) + bottomInset,
                                 ),
                                 itemCount: cues.length,
                                 separatorBuilder: (_, _) =>
@@ -1121,40 +1445,43 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                     ),
                   ),
                 ),
-                Positioned(
-                  right: contentRight,
-                  bottom: 16 + bottomInset,
-                  child: AppPageContentTransition(
-                    child: HeaderFloatingActionPill(
-                      key: const ValueKey('subtitle_save_button'),
-                      icon: locateInvalid
-                          ? Icons.error_outline_rounded
-                          : Icons.check_rounded,
-                      foregroundColor: locateInvalid
-                          ? tokens.onWarningContainer
-                          : null,
-                      backgroundColor: locateInvalid
-                          ? tokens.warningContainer
-                          : null,
-                      label: i18n.tr(
-                        locateInvalid ? 'subtitle_locate_invalid' : 'save',
+                if (_isEditable)
+                  Positioned(
+                    right: contentRight,
+                    bottom: 16 + bottomInset,
+                    child: AppPageContentTransition(
+                      child: HeaderFloatingActionPill(
+                        key: const ValueKey('subtitle_save_button'),
+                        icon: locateInvalid
+                            ? Icons.error_outline_rounded
+                            : Icons.check_rounded,
+                        foregroundColor: locateInvalid
+                            ? tokens.onWarningContainer
+                            : null,
+                        backgroundColor: locateInvalid
+                            ? tokens.warningContainer
+                            : null,
+                        label: i18n.tr(
+                          locateInvalid ? 'subtitle_locate_invalid' : 'save',
+                        ),
+                        loading: _saving,
+                        onTap: locateInvalid
+                            ? _scrollToFirstInvalidCue
+                            : _canSave
+                            ? _save
+                            : null,
                       ),
-                      loading: _saving,
-                      onTap: locateInvalid
-                          ? _scrollToFirstInvalidCue
-                          : _canSave
-                          ? _save
-                          : null,
                     ),
                   ),
-                ),
                 Positioned(
                   top: 0,
                   left: 0,
                   right: 0,
                   child: TopPageHeader(
-                    icon: Icons.edit_note_rounded,
-                    title: i18n.tr('subtitle_edit'),
+                    icon: _isEditable
+                        ? Icons.edit_note_rounded
+                        : Icons.subtitles_rounded,
+                    title: widget.title ?? i18n.tr('subtitle_edit'),
                     titleSuffix: _errorKey == null && cues == null
                         ? const SizedBox.square(
                             key: ValueKey('cues_loading'),
@@ -1166,27 +1493,77 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
                       enabled: !_saving,
                       onPressed: _requestExit,
                     ),
-                    trailing: Row(
+                    trailing: !_isEditable
+                        ? null
+                        : Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        HeaderFloatingButton(
-                          child: IconButton(
-                            key: const ValueKey('subtitle_undo_button'),
-                            tooltip: i18n.tr('undo'),
-                            onPressed: _canUndo ? _undo : null,
-                            icon: const Icon(Icons.undo_rounded),
+                        if (compactActions)
+                          HeaderFloatingButton(
+                            child: UnifiedPopupMenuButton<VoidCallback>(
+                              icon: Icons.more_vert_rounded,
+                              tooltip: i18n.tr('more_actions'),
+                              enabled:
+                                  !_saving &&
+                                  (_canUndo || _canRedo || hasOffset),
+                              entries: [
+                                UnifiedMenuEntry.action(
+                                  value: _undo,
+                                  enabled: _canUndo,
+                                  icon: Icons.undo_rounded,
+                                  label: i18n.tr('undo'),
+                                ),
+                                UnifiedMenuEntry.action(
+                                  value: _redo,
+                                  enabled: _canRedo,
+                                  icon: Icons.redo_rounded,
+                                  label: i18n.tr('redo'),
+                                ),
+                                if (hasOffset)
+                                  UnifiedMenuEntry.action(
+                                    value: _bakeCurrentTrackOffset,
+                                    icon: Icons.more_time_rounded,
+                                    label: i18n.tr('subtitle_bake_offset'),
+                                  ),
+                              ],
+                              onSelected: (action) => action(),
+                            ),
+                          )
+                        else ...[
+                          if (hasOffset) ...[
+                            HeaderFloatingButton(
+                              child: IconButton(
+                                key: const ValueKey(
+                                  'subtitle_bake_offset_button',
+                                ),
+                                tooltip: i18n.tr('subtitle_bake_offset'),
+                                onPressed: _saving
+                                    ? null
+                                    : _bakeCurrentTrackOffset,
+                                icon: const Icon(Icons.more_time_rounded),
+                              ),
+                            ),
+                            const SizedBox(width: AppSpacing.tight),
+                          ],
+                          HeaderFloatingButton(
+                            child: IconButton(
+                              key: const ValueKey('subtitle_undo_button'),
+                              tooltip: i18n.tr('undo'),
+                              onPressed: _canUndo ? _undo : null,
+                              icon: const Icon(Icons.undo_rounded),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
-                        HeaderFloatingButton(
-                          child: IconButton(
-                            key: const ValueKey('subtitle_redo_button'),
-                            tooltip: i18n.tr('redo'),
-                            onPressed: _canRedo ? _redo : null,
-                            icon: const Icon(Icons.redo_rounded),
+                          const SizedBox(width: AppSpacing.tight),
+                          HeaderFloatingButton(
+                            child: IconButton(
+                              key: const ValueKey('subtitle_redo_button'),
+                              tooltip: i18n.tr('redo'),
+                              onPressed: _canRedo ? _redo : null,
+                              icon: const Icon(Icons.redo_rounded),
+                            ),
                           ),
-                        ),
-                        const SizedBox(width: 6),
+                        ],
+                        TopPageHeader.buttonGap,
                         HeaderFloatingButton(
                           child: IconButton(
                             key: const ValueKey('subtitle_add_button'),
@@ -1377,11 +1754,10 @@ class _SubtitleTimeEditFormState extends State<_SubtitleTimeEditForm> {
     final cs = Theme.of(context).colorScheme;
     final hasCurrentPos = widget.readCurrentPosition() != null;
     final prefix = isStart ? 'start' : 'end';
-    final chipStyle = OutlinedButton.styleFrom(
-      minimumSize: const Size(0, 28),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      visualDensity: VisualDensity.compact,
+    final chipStyle = appCompactOutlinedButtonStyle(
+      context,
+      minHeight: AppControlMetrics.chipMinHeight,
+      padding: AppControlMetrics.chipPadding,
       side: BorderSide(color: cs.outlineVariant),
       textStyle: Theme.of(context).textTheme.labelSmall?.copyWith(
         fontFeatures: const [FontFeature.tabularFigures()],
@@ -1389,10 +1765,10 @@ class _SubtitleTimeEditFormState extends State<_SubtitleTimeEditForm> {
       ),
     );
     return Padding(
-      padding: const EdgeInsets.only(top: 6),
+      padding: const EdgeInsets.only(top: AppSpacing.tight),
       child: Wrap(
-        spacing: 6,
-        runSpacing: 6,
+        spacing: AppSpacing.tight,
+        runSpacing: AppSpacing.tight,
         children: [
           for (final (label, delta) in _nudges)
             OutlinedButton(
@@ -1445,7 +1821,7 @@ class _SubtitleTimeEditFormState extends State<_SubtitleTimeEditForm> {
             ),
           ),
           _buildQuickRow(isStart: true),
-          const SizedBox(height: 14),
+          const SizedBox(height: AppSpacing.sm),
           TextFormField(
             key: const ValueKey('subtitle_time_end_field'),
             contextMenuBuilder: buildAppEditableTextMenu,

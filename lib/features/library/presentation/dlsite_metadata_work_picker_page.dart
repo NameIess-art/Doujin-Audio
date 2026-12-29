@@ -259,7 +259,11 @@ class _DlsiteMetadataWorkPickerPageState
                                         : null,
                                     trailing: Checkbox(
                                       value: selected,
-                                      visualDensity: VisualDensity.compact,
+                                      materialTapTargetSize:
+                                          Theme.of(context).platform ==
+                                              TargetPlatform.windows
+                                          ? MaterialTapTargetSize.shrinkWrap
+                                          : MaterialTapTargetSize.padded,
                                       onChanged: (val) =>
                                           _toggleSelection(id, val),
                                     ),

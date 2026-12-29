@@ -31,6 +31,7 @@ part 'windows_playback_session.dart';
 class WindowsPlaybackBridge
     implements NativePlaybackBridgeBase, PlaybackUsageSource {
   static const defaultIdleReleaseDelay = Duration(seconds: 45);
+  static const defaultStallRecoveryDelay = Duration(seconds: 18);
 
   WindowsPlaybackBridge({
     Player Function()? createPlayer,
@@ -41,13 +42,15 @@ class WindowsPlaybackBridge
     VideoControllerConfiguration videoControllerConfiguration =
         const VideoControllerConfiguration(),
     Duration idleReleaseDelay = defaultIdleReleaseDelay,
+    Duration stallRecoveryDelay = defaultStallRecoveryDelay,
   }) : _persistUsage = persistUsage,
        _headphoneOutput = headphoneOutput ?? WindowsDesktopService.instance.headphoneOutput,
        _createPlayer = createPlayer ?? _defaultPlayer,
        _readNativePlaylist = readNativePlaylist,
        _monotonicElapsed = monotonicElapsed,
        _videoControllerConfiguration = videoControllerConfiguration,
-       _idleReleaseDelay = idleReleaseDelay;
+       _idleReleaseDelay = idleReleaseDelay,
+       _stallRecoveryDelay = stallRecoveryDelay;
 
   static WindowsPlaybackBridge? _instance;
   static WindowsPlaybackBridge get instance {
@@ -55,6 +58,14 @@ class WindowsPlaybackBridge
       _instance = WindowsPlaybackBridge(persistUsage: true);
     }
     return _instance!;
+  }
+
+  static Map<String, Object> get videoDiagnostics {
+    final config = _instance?._videoControllerConfiguration ?? const VideoControllerConfiguration();
+    return {
+      'videoRenderMode': config.enableHardwareAcceleration ? 'hardware' : 'software',
+      'videoHardwareAcceleration': config.enableHardwareAcceleration,
+    };
   }
 
   static bool _mediaKitInitialized = false;
@@ -153,9 +164,91 @@ class WindowsPlaybackBridge
   final Future<String> Function(Player)? _readNativePlaylist;
   final VideoControllerConfiguration _videoControllerConfiguration;
   final Duration _idleReleaseDelay;
+  final Duration _stallRecoveryDelay;
   final _sessions = <String, _WindowsPlaybackSession>{};
   final _configuredProxyUrl = Expando<String>();
   final _configuredBufferTuning = Expando<bool>();
+  Future<Directory?>? _demuxerCache;
+
+  static bool _isRemote(String url) {
+    if (url.length < 7 || url.substring(0, 4).toLowerCase() != 'http') {
+      return false;
+    }
+    final scheme = Uri.tryParse(url)?.scheme;
+    return scheme == 'http' || scheme == 'https';
+  }
+
+  Future<Directory?> _createDemuxerCache() async {
+    if (!identical(_createPlayer, _defaultPlayer)) return null;
+    try {
+      final temp = await getTemporaryDirectory();
+      final created = await temp.createTemp('mpv_demuxer_cache_');
+      unawaited(_sweepStaleDemuxerCaches(temp, activePath: created.path));
+      return created;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  static Future<void> _sweepStaleDemuxerCaches(
+    Directory tempRoot, {
+    required String activePath,
+  }) async {
+    try {
+      final cutoff = DateTime.now().subtract(const Duration(hours: 6));
+      await for (final entity in tempRoot.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final name = p.basename(entity.path);
+        if (!name.startsWith('mpv_demuxer_cache_') ||
+            entity.path == activePath) {
+          continue;
+        }
+        try {
+          final stat = await entity.stat();
+          if (stat.modified.isBefore(cutoff)) {
+            await entity.delete(recursive: true);
+          }
+        } on FileSystemException {
+          // Directory may belong to another live process; skip quietly.
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _configureCache(NativePlayer platform, bool remote) async {
+    if (_configuredBufferTuning[platform] == remote ||
+        (!remote && _configuredBufferTuning[platform] == null)) {
+      return;
+    }
+    try {
+      if (!remote) {
+        await platform.setProperty('cache-on-disk', 'no');
+        await platform.setProperty('cache', 'auto');
+        _configuredBufferTuning[platform] = false;
+        return;
+      }
+      await platform.setProperty('cache', 'yes');
+      await platform.setProperty('demuxer-max-bytes', '64MiB');
+      await platform.setProperty('demuxer-max-back-bytes', '32MiB');
+      await platform.setProperty('demuxer-readahead-secs', '30');
+      await platform.setProperty('network-timeout', '15');
+      _configuredBufferTuning[platform] = true;
+      if (!const bool.fromEnvironment('WINDOWS_TEST_NULL_AUDIO')) {
+        try {
+          final dir = await (_demuxerCache ??= _createDemuxerCache());
+          if (dir != null && !_disposed) {
+            await platform.setProperty('demuxer-cache-dir', dir.path);
+            await platform.setProperty('cache-on-disk', 'yes');
+          }
+        } catch (_) {
+          // Disk caching is optional on older or restricted mpv builds.
+          AppLogService.warning('windows_mpv_disk_cache_unavailable');
+        }
+      }
+    } catch (_) {
+      AppLogService.warning('windows_mpv_cache_unavailable');
+    }
+  }
   final _appliedAudioFilters = Expando<String>();
   final _appliedChapterBounds = Expando<(String, String)>();
   final _verifiedSpatialImpulsePath = Expando<String>();
@@ -210,6 +303,7 @@ class WindowsPlaybackBridge
   bool _backgroundMode = false;
   bool _backgroundProgressRequired = false;
   bool _pauseOnDisconnect = true;
+  bool _softTransitionFade = false;
   bool _headphonesOnly = false;
   final Future<String?> Function() _headphoneOutput;
   bool _disposed = false;
@@ -433,7 +527,69 @@ class WindowsPlaybackBridge
     return session.position;
   }
 
+  void _watchStall(_WindowsPlaybackSession session) {
+    final player = session.player;
+    if (!_isCurrent(session) || player == null || !session.wantsPlay ||
+        session.opening || session.completed || session.error != null ||
+        session.retryTimer?.isActive == true || session.queue.isEmpty ||
+        session.stallRecoveries >= 2 || session.totalStallRecoveries >= 4 ||
+        !(player.state.playing || player.state.buffering || session.pendingStart != null) ||
+        !_isRemote(session.reference.streamUrl)) {
+      session.stopStallWatch(reset: !session.wantsPlay || session.completed);
+      return;
+    }
+    final buffering = player.state.buffering;
+    if (session.stallTimer != null && session.watchingBuffering == buffering) {
+      return;
+    }
+    session.stopStallWatch();
+    session.watchingBuffering = buffering;
+    session.stallSince = _elapsed;
+    final delay = session.stallRecoveries == 0
+        ? _stallRecoveryDelay
+        : _stallRecoveryDelay * 2;
+    final generation = session.generation;
+    void check() {
+      if (!_isCurrent(session) || generation != session.generation ||
+          !identical(player, session.player) || session.stallSince == null) {
+        return;
+      }
+      final remaining = delay - (_elapsed - session.stallSince!);
+      if (remaining > Duration.zero) {
+        session.stallTimer = Timer(remaining, check);
+        return;
+      }
+      final timer = session.stallTimer;
+      unawaited(_change(session.id, (current) async {
+        if (!identical(timer, current.stallTimer) || generation != current.generation ||
+            !current.wantsPlay || current.opening || current.error != null ||
+            current.retryTimer?.isActive == true || !identical(player, current.player)) {
+          return;
+        }
+        if (_elapsed - current.stallSince! < delay) {
+          check();
+          return;
+        }
+        current.stopStallWatch();
+        current.stableProgressSince = null;
+        current.stallRecoveries++;
+        current.totalStallRecoveries++;
+        if (current.stallRecoveries == 1 && current.pendingStart == null) {
+          try {
+            await player.seek(current.absolutePosition(current.position));
+          } catch (_) {
+            // The next bounded attempt reopens streams without seek support.
+          }
+        } else {
+          await _open(current);
+        }
+      }));
+    }
+    session.stallTimer = Timer(delay, check);
+  }
+
   void _emit(_WindowsPlaybackSession session) {
+    _watchStall(session);
     _updateUsage(session);
     if (!_listening ||
         session.opening ||
@@ -698,6 +854,7 @@ class WindowsPlaybackBridge
               'Reusing existing queue requires zero start position on track switch',
             );
           }
+          session.stopStallWatch(reset: true);
           final generation = ++session.generation;
           session.wantsPlay = autoPlay;
           session.cancelRetry();
@@ -754,6 +911,7 @@ class WindowsPlaybackBridge
         sessionId,
         () => _WindowsPlaybackSession(sessionId, _readNativePlaylist, _startPlayer),
       );
+      session.stopStallWatch(reset: true);
       final generation = ++session.generation;
       session.wantsPlay = autoPlay;
       session.cancelRetry();
@@ -944,6 +1102,26 @@ class WindowsPlaybackBridge
     throw const _WindowsBridgeFailure(NativeErrorCode.playerError, headphonesRequired);
   }
 
+  Future<void> _fadeTransport(
+    _WindowsPlaybackSession session,
+    Player player, {
+    required bool fadeIn,
+  }) async {
+    final generation = session.generation;
+    final volume = session.volume * session.fade * 100;
+    final clock = Stopwatch()..start();
+    while (clock.elapsedMilliseconds < 180) {
+      await Future<void>.delayed(const Duration(milliseconds: 15));
+      if (!_isCurrent(session) || !identical(session.player, player) ||
+          session.generation != generation || session.wantsPlay != fadeIn) {
+        return;
+      }
+      final t = min(1.0, clock.elapsedMilliseconds / 180);
+      final gain = (1 - cos(pi * t)) / 2;
+      await player.setVolume(volume * (fadeIn ? gain : 1 - gain));
+    }
+  }
+
   Future<void> _startPlayer(_WindowsPlaybackSession session, Player player) async {
     final generation = session.generation;
     if (_headphonesOnly || session.pinnedOutput != null) {
@@ -952,7 +1130,20 @@ class WindowsPlaybackBridge
     if (_isCurrent(session) && generation == session.generation &&
         session.wantsPlay && identical(session.player, player) &&
         (!_headphonesOnly || session.pinnedOutput != null)) {
-      await player.play();
+      if (_softTransitionFade && !player.state.playing) {
+        await player.setVolume(0);
+        try {
+          if (!session.wantsPlay || generation != session.generation) return;
+          await player.play();
+          await _fadeTransport(session, player, fadeIn: true);
+        } finally {
+          if (identical(session.player, player)) {
+            await player.setVolume(session.volume * session.fade * 100);
+          }
+        }
+      } else {
+        await player.play();
+      }
       if (_isCurrent(session) &&
           generation == session.generation &&
           identical(session.player, player) &&
@@ -1090,6 +1281,7 @@ class WindowsPlaybackBridge
   }
 
   Future<void> _open(_WindowsPlaybackSession session) async {
+    session.stopStallWatch();
     session.cancelIdleRelease();
     final player = session.player ??= _createPlayer();
     if (session.subscriptions.isEmpty) _subscribe(session, player);
@@ -1153,16 +1345,7 @@ class WindowsPlaybackBridge
         }
       }
       if (platform is NativePlayer) {
-        if (_configuredBufferTuning[platform] != true) {
-          _configuredBufferTuning[platform] = true;
-          await Future.wait<void>([
-            platform.setProperty('cache', 'yes'),
-            platform.setProperty('demuxer-max-bytes', '64MiB'),
-            platform.setProperty('demuxer-max-back-bytes', '32MiB'),
-            platform.setProperty('demuxer-readahead-secs', '30'),
-            platform.setProperty('network-timeout', '15'),
-          ]);
-        }
+        await _configureCache(platform, _isRemote(session.reference.streamUrl));
         if (sampleRemoteUri != null) {
           final bypassProxy = await AppNetwork.instance
               .canBypassLoopbackProxyForMedia(sampleRemoteUri);
@@ -1212,7 +1395,15 @@ class WindowsPlaybackBridge
         medias,
         index: session.stopAfterCurrentTrack ? 0 : session.index,
       );
-      await player.open(playlist, play: false);
+      if (platform is NativePlayer &&
+          _isRemote(session.reference.streamUrl)) {
+        await player.open(playlist, play: false).timeout(
+          const Duration(seconds: 25),
+          onTimeout: () => throw TimeoutException('windows_remote_open_timeout'),
+        );
+      } else {
+        await player.open(playlist, play: false);
+      }
       session.nativeQueueLimited = session.stopAfterCurrentTrack;
       session.nativeOrderMatchesLogical = !session.stopAfterCurrentTrack;
       if (!_isCurrent(session) || generation != session.generation) {
@@ -1265,9 +1456,13 @@ class WindowsPlaybackBridge
               (id != null ? session.nativeQueueIndices[id] : null) ?? index;
         }
         if (queueIndex < 0 || queueIndex >= session.queue.length) return;
+        if (session.abLoop != null) {
+          await session.applyAbLoop(platform, queueIndex);
+        }
         final reference = _WindowsPlaybackSession.referenceFor(
           session.queue[queueIndex],
         );
+        await _configureCache(platform, _isRemote(reference.streamUrl));
         // media_kit rebuilds Media objects from URLs when shuffling, dropping
         // their clipping fields. Reapply or clear bounds before mpv opens each
         // entry so chapter clipping never leaks to subsequent normal tracks.
@@ -1365,6 +1560,7 @@ class WindowsPlaybackBridge
               }
               final index = current.nativeQueueIndices[id];
               if (index == null || index == current.index) return;
+              current.stopStallWatch(reset: true);
               current.index = index;
               current.position = Duration.zero;
               current.duration = current.relativeDuration(
@@ -1416,6 +1612,7 @@ class WindowsPlaybackBridge
                   preIndex == retainedIndex) {
                 return;
               }
+              current.stopStallWatch(reset: true);
               current.index = preIndex;
               current.position = Duration.zero;
               current.duration = null;
@@ -1544,11 +1741,25 @@ class WindowsPlaybackBridge
         }
         final position = session.relativePosition(absolutePosition);
         final positionChanged = position != session.position;
+        if (position > session.position && session.stallTimer != null &&
+            !player.state.buffering) {
+          session.stallSince = _elapsed;
+        }
         if (position > session.position &&
             player.state.playing &&
             session.error == null) {
           session.retryAttempt = 0;
           session.retryStartedAt = null;
+          if (!player.state.buffering) {
+            final stableSince = session.stableProgressSince ??= _elapsed;
+            if (session.stallRecoveries > 0 &&
+                _elapsed - stableSince >= const Duration(seconds: 5)) {
+              session.stallRecoveries = 0;
+              _watchStall(session);
+            }
+          } else {
+            session.stableProgressSince = null;
+          }
         }
         session.position = position;
         if (!_listening || _progress.isClosed) return;
@@ -1608,8 +1819,7 @@ class WindowsPlaybackBridge
     final next = current + 1;
     final canFallback =
         next < candidates.length && candidates[next] != item['uri'];
-    final remote =
-        Uri.tryParse(item['uri'] as String)?.scheme.startsWith('http') == true;
+    final remote = _isRemote(session.reference.streamUrl);
     session.retryStartedAt ??= _elapsed;
     if ((!canFallback && !remote) ||
         _elapsed - session.retryStartedAt! >= const Duration(minutes: 10)) {
@@ -1814,10 +2024,17 @@ class WindowsPlaybackBridge
   Future<NativeResult<NativePlaybackSnapshot>> pause(
     String sessionId, {
     int transportCommandId = 0,
+  }) => _pause(sessionId, transportCommandId, fade: _softTransitionFade);
+
+  Future<NativeResult<NativePlaybackSnapshot>> _pause(
+    String sessionId,
+    int transportCommandId, {
+    required bool fade,
   }) {
     final current = _sessions[sessionId];
     if (current != null) {
       if (transportCommandId > 0) current.commandId = transportCommandId;
+      current.stopStallWatch(reset: true);
       current.wantsPlay = false;
       current.confirmedPlaying = false;
       current.cancelRetry();
@@ -1825,7 +2042,21 @@ class WindowsPlaybackBridge
     }
     return _change(sessionId, (session) async {
       if (session.wantsPlay) return;
-      await session.player?.pause();
+      final player = session.player;
+      if (fade && player != null && player.state.playing) {
+        final generation = session.generation;
+        try {
+          await _fadeTransport(session, player, fadeIn: false);
+          if (session.wantsPlay || session.generation != generation) return;
+          await player.pause();
+        } finally {
+          if (identical(session.player, player)) {
+            await player.setVolume(session.volume * session.fade * 100);
+          }
+        }
+      } else {
+        await player?.pause();
+      }
       if (session.player != null &&
           !_shouldRetainPausedPlayer(session) &&
           (session.error != null || _idleReleaseDelay <= Duration.zero)) {
@@ -1848,12 +2079,14 @@ class WindowsPlaybackBridge
   @override
   Future<NativeResult<NativePlaybackSnapshot>> stop(String sessionId) {
     final current = _sessions[sessionId];
+    current?.stopStallWatch(reset: true);
     current?.wantsPlay = false;
     current?.confirmedPlaying = false;
     current?.cancelRetry();
     current?.cancelIdleRelease();
     return _change(sessionId, (session) async {
       if (session.wantsPlay) return;
+      session.abLoop = null;
       session.stopAfterCurrentTrack = false;
       session.pendingStart = null;
       session.completed = false;
@@ -1865,10 +2098,57 @@ class WindowsPlaybackBridge
   }
 
   @override
+  Future<NativeResult<bool>> setAbLoop(
+    String sessionId, {
+    Duration? start,
+    Duration? end,
+  }) {
+    final session = _sessions[sessionId];
+    if (session == null || _disposed) {
+      return Future.value(NativeFailure(
+        'Unknown session: $sessionId',
+        code: NativeErrorCode.invalidArgument,
+      ));
+    }
+    final generation = session.generation;
+    return session.enqueue(() => _run<bool>(() async {
+      if (!_isCurrent(session) || session.queue.isEmpty ||
+          generation != session.generation) {
+        throw ArgumentError('Playback session changed');
+      }
+      final platform = session.player?.platform;
+      if (start != null && end != null) {
+        if (start.isNegative || end.inMilliseconds <= start.inMilliseconds) {
+          throw ArgumentError('Invalid A-B loop range');
+        }
+        if (session.player != null && platform is! NativePlayer) return false;
+        session.abLoop = (
+          key: _WindowsPlaybackSession._queueKey(session.queue[session.index]),
+          start: start,
+          end: end,
+        );
+      } else {
+        session.abLoop = null;
+      }
+      if (platform is NativePlayer) {
+        try {
+          await session.applyAbLoop(platform, session.index);
+        } catch (_) {
+          session.abLoop = null;
+          await session.applyAbLoop(platform, session.index);
+          rethrow;
+        }
+      }
+      return true;
+    }));
+  }
+
+  @override
   Future<NativeResult<NativePlaybackSnapshot>> seek(
     String sessionId,
     Duration position,
   ) => _change(sessionId, (session) async {
+    session.stopStallWatch(reset: true);
     final target = session.clampPosition(position);
     session.completed = false;
     if (session.pendingStart != null) {
@@ -2067,6 +2347,7 @@ class WindowsPlaybackBridge
     _usage.update(sessionId, null);
     final session = _sessions.remove(sessionId);
     if (session != null) {
+      session.stopStallWatch(reset: true);
       session.retired = true;
       session.wantsPlay = false;
       session.generation++;
@@ -2092,7 +2373,8 @@ class WindowsPlaybackBridge
   Future<NativeResult<void>> pauseAll() => _run(() async {
     final results = await Future.wait([
       for (final session in _sessions.values.toList())
-        pause(session.id).then((result) => (session: session, result: result)),
+        _pause(session.id, 0, fade: false)
+            .then((result) => (session: session, result: result)),
     ]);
     final failure = results
         .where(
@@ -2132,7 +2414,10 @@ class WindowsPlaybackBridge
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
+    bool softTransitionFade = false,
+    bool resumeOnHeadphoneReconnect = false,
   }) async {
+    _softTransitionFade = softTransitionFade;
     _pauseOnDisconnect = pauseOnAudioDeviceDisconnect;
     if (_headphonesOnly == headphonesOnly) return const NativeSuccess();
     _headphonesOnly = headphonesOnly;
@@ -2186,6 +2471,23 @@ class WindowsPlaybackBridge
       await _usageSerial;
       if (_usageLoaded || _usageStarted) await readUsage();
     } finally {
+      final cache = await _demuxerCache;
+      if (cache != null) {
+        for (var attempt = 0; attempt < 3; attempt++) {
+          try {
+            if (!await cache.exists()) break;
+            await cache.delete(recursive: true);
+            break;
+          } on FileSystemException {
+            // Windows can retain open demuxer handles briefly while mpv unloads.
+            if (attempt < 2) {
+              await Future<void>.delayed(
+                Duration(milliseconds: 150 * (attempt + 1)),
+              );
+            }
+          }
+        }
+      }
       await _snapshots.close();
       await _progress.close();
     }
@@ -2225,6 +2527,14 @@ String windowsAudioFilter(
 }) {
   final state = effects.state;
   final filters = <String>[];
+  if ((state.pitch - 1).abs() >= 0.005) {
+    // Normalize the input rate first, including 44.1 kHz sources. The domain
+    // clamps pitch to [0.5, 2], so its reciprocal needs just one atempo stage.
+    final rate = (48000 * state.pitch).round();
+    filters.add(
+      'aresample=48000,asetrate=$rate,aresample=48000,atempo=${48000 / rate}',
+    );
+  }
   if (state.noiseReductionEnabled) filters.add('afftdn=nf=-25');
   if (state.eqEnabled) {
     for (final entry in state.eqBandLevels.entries) {
@@ -2235,7 +2545,9 @@ String windowsAudioFilter(
       }
     }
   }
-  if (state.volumeNormalizationEnabled) filters.add('dynaudnorm=f=150:g=15');
+  if (state.volumeNormalizationEnabled) {
+    filters.add('dynaudnorm=f=250:g=31:m=3.0:s=12');
+  }
   if (state.skipSilenceEnabled) {
     filters.add(
       'silenceremove=start_periods=1:start_duration=0.1:start_threshold=-50dB:stop_periods=-1:stop_duration=0.1:stop_threshold=-50dB:timestamp=copy',
@@ -2245,6 +2557,20 @@ String windowsAudioFilter(
   final spatialMix = _finite(state.frontBack, -1, 1).abs();
   final left = pan > 0 ? 1 - pan : 1.0;
   final right = pan < 0 ? 1 + pan : 1.0;
+  final width = state.stereoWidth.clamp(0.0, 1.0);
+  if (width < 0.999) {
+    final direct = (1 + width) / 2;
+    final cross = (1 - width) / 2;
+    filters.add('aformat=channel_layouts=stereo');
+    filters.add('pan=stereo|c0=$direct*c0+$cross*c1|c1=$cross*c0+$direct*c1');
+  }
+  final output = <String>[
+    if (state.autoOrbitEnabled)
+      'apulsator=mode=sine:hz=${state.autoOrbitSpeed / 16}:amount=0.65',
+    // Disable automatic makeup gain so quiet passages keep their level.
+    if (state.peakLimiterEnabled)
+      'alimiter=limit=0.89:attack=5:release=50:asc=0:level=0',
+  ];
   if (spatialImpulsePath != null && spatialMix > 0) {
     // The bundled impulse responses are sampled at 48 kHz.
     filters.add('aformat=channel_layouts=stereo:sample_rates=48000');
@@ -2263,7 +2589,8 @@ String windowsAudioFilter(
         'pan=stereo|c0=c0+c2|c1=c1+c3[wet];'
         '[dry][wet]amix=normalize=0:duration=first:weights=${1 - spatialMix} $spatialMix,'
         "aeval=exprs='val(0)/$peak|val(1)/$peak':channel_layout=stereo"
-        '${pan == 0 ? '' : ',pan=stereo|c0=$left*c0|c1=$right*c1'}';
+        '${pan == 0 ? '' : ',pan=stereo|c0=$left*c0|c1=$right*c1'}'
+        '${output.isEmpty ? '' : ',${output.join(',')}'}';
     // mpv's fixed-length quoting preserves the complete graph as one argument.
     return 'lavfi=%${utf8.encode(graph).length}%$graph';
   }
@@ -2273,6 +2600,11 @@ String windowsAudioFilter(
       'pan=args=stereo|c0=$left*${effects.channelSwapEnabled ? 'c1' : 'c0'}|c1=$right*${effects.channelSwapEnabled ? 'c0' : 'c1'}',
     );
   }
+  if (state.autoOrbitEnabled && !effects.channelSwapEnabled && pan == 0 &&
+      width >= 0.999) {
+    filters.add('aformat=channel_layouts=stereo');
+  }
+  filters.addAll(output);
   return filters.isEmpty ? '' : 'lavfi=[${filters.join(',')}]';
 }
 

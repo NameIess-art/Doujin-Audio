@@ -18,7 +18,6 @@ import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_buttons.dart';
-import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/file_tree_row.dart';
@@ -27,7 +26,6 @@ import '../../../core/widgets/operation_feedback.dart';
 import '../../../core/widgets/page_header_inset.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
-import 'asmr_download_format.dart';
 import 'asmr_download_summary_card.dart';
 import 'asmr_download_selection_tree.dart';
 import 'asmr_download_task_page.dart';
@@ -185,10 +183,10 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                   targetRoot.trim().isNotEmpty &&
                   !await downloadManager.destinationExists(targetRoot);
               return (
-                selection: await AsmrDownloadSelectionModel.prepareForWork(
+                selection: (await AsmrDownloadSelectionModel.prepareForWork(
                   work,
                   tree,
-                ),
+                ))..applyDefaults(settings.asmrDownloadGroups),
                 destinationRoot: destinationMissing ? null : targetRoot,
                 work: work,
               );
@@ -463,7 +461,8 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
       mediaPadding.bottom,
       MobileOverlayInset.of(context),
     );
-    final listBottomPadding = selection == null ? 16 + bottomInset : 16.0;
+    final listBottomPadding =
+        bottomInset + 16 + (selection == null ? 0 : kMinInteractiveDimension + 16);
 
     final activeTaskStatus = _work == null
         ? null
@@ -543,195 +542,24 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
       );
     }
 
-    Widget buildStickyBottomBar() {
+    Widget buildDownloadButton() {
       if (selection == null) return const SizedBox.shrink();
-      final summary = selection.selectedSummary();
-      final allState = selection.allSelectionState;
-      final hasLeaves = selection.totalLeafCount > 0;
-      final canModifySelection =
-          !_loading && !_starting && !_choosingDestination && hasLeaves;
-      final sizeLabel = formatAsmrSelectionSize(
-        i18n,
-        totalSizeBytes: summary.totalSizeBytes,
-        hasUnknownSize: summary.hasUnknownSize,
-      );
-      final isAndroid = theme.platform == TargetPlatform.android;
-      final barBackground = HeaderFloatingSurface.backgroundColorFor(cs);
-      return DecoratedBox(
-        key: const ValueKey<String>('asmr_download_bottom_bar'),
-        decoration: BoxDecoration(
-          color: barBackground,
-          border: Border(
-            top: BorderSide(color: appOverlayBorderColor(cs, tokens)),
-          ),
+      return AppPrimaryButton(
+        key: const ValueKey<String>('asmr_download_start_button'),
+        expanded: false,
+        icon: hasActiveTask ? Icons.downloading_rounded : Icons.download_rounded,
+        label: i18n.tr(
+          hasActiveTask ? 'asmr_download_view_task' : 'asmr_download_action',
         ),
-        child: Padding(
-          padding: EdgeInsets.fromLTRB(
-            16 + mediaPadding.left,
-            10,
-            16 + mediaPadding.right,
-            10 + bottomInset,
-          ),
-          child: Center(
-            heightFactor: 1,
-            child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: tokens.readableContentMaxWidth,
-              ),
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  final selectAllLabel = i18n.tr(
-                    allState == true ? 'deselect_all' : 'select_all',
-                  );
-                  final selectedSummaryLabel = i18n.tr(
-                    'asmr_download_summary_selected',
-                    {'count': summary.leafCount, 'size': sizeLabel},
-                  );
-                  final actionLabel = i18n.tr(
-                    hasActiveTask
-                        ? 'asmr_download_view_task'
-                        : 'asmr_download_action',
-                  );
-                  final selectAllStyle = theme.textTheme.labelMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                    color: cs.onSurface,
-                  );
-                  final selectedSummaryStyle = theme.textTheme.bodySmall
-                      ?.copyWith(
-                        color: cs.onSurfaceVariant,
-                        fontWeight: FontWeight.w600,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      );
-                  final actionTextStyle = theme.textTheme.labelLarge?.copyWith(
-                    fontWeight: FontWeight.w600,
-                  );
-                  final textDirection = Directionality.of(context);
-                  final textScaler = MediaQuery.textScalerOf(context);
-                  final locale = Localizations.maybeLocaleOf(context);
-                  double measureText(String text, TextStyle? style) =>
-                      TextPainter.computeWidth(
-                        text: TextSpan(text: text, style: style),
-                        textDirection: textDirection,
-                        textScaler: textScaler,
-                        locale: locale,
-                        maxLines: 1,
-                      );
-                  final controlsTextWidth = math.max(
-                    measureText(selectAllLabel, selectAllStyle),
-                    measureText(selectedSummaryLabel, selectedSummaryStyle),
-                  );
-                  final checkboxWidth = isAndroid ? 48.0 : 36.0;
-                  // Checkbox + gap + inkwell horizontal padding + measured label.
-                  final requiredControlsWidth =
-                      checkboxWidth + 4.0 + 8.0 + controlsTextWidth;
-                  // Button horizontal padding (32) + icon (18) + gap (8) + text.
-                  final requiredActionWidth = math.max(
-                    88.0,
-                    measureText(actionLabel, actionTextStyle) + 58.0,
-                  );
-                  final stacked =
-                      requiredControlsWidth + 12.0 + requiredActionWidth >
-                      constraints.maxWidth;
-                  final controls = Row(
-                    children: [
-                      SizedBox.square(
-                        dimension: checkboxWidth,
-                        child: Checkbox(
-                          key: const ValueKey<String>(
-                            'asmr_download_select_all_checkbox',
-                          ),
-                          tristate: true,
-                          value: hasLeaves ? allState : false,
-                          activeColor: primaryColor,
-                          materialTapTargetSize: isAndroid
-                              ? MaterialTapTargetSize.padded
-                              : MaterialTapTargetSize.shrinkWrap,
-                          visualDensity: VisualDensity.compact,
-                          onChanged: canModifySelection
-                              ? (_) {
-                                  selection.toggleAll(allState != true);
-                                  _refreshSelection();
-                                }
-                              : null,
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      Expanded(
-                        child: AppEntryInkWell(
-                          borderRadius: BorderRadius.circular(
-                            tokens.radiusSmall,
-                          ),
-                          onTap: canModifySelection
-                              ? () {
-                                  selection.toggleAll(allState != true);
-                                  _refreshSelection();
-                                }
-                              : null,
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 4,
-                              vertical: 2,
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  selectAllLabel,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: selectAllStyle,
-                                ),
-                                Text(
-                                  selectedSummaryLabel,
-                                  key: const ValueKey<String>(
-                                    'asmr_download_bottom_summary',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: selectedSummaryStyle,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  );
-                  final action = AppPrimaryButton(
-                    key: const ValueKey<String>('asmr_download_start_button'),
-                    expanded: stacked,
-                    icon: hasActiveTask
-                        ? Icons.downloading_rounded
-                        : Icons.download_rounded,
-                    label: actionLabel,
-                    isLoading: !hasActiveTask && _starting,
-                    onPressed: hasActiveTask
-                        ? _openDownloadTasks
-                        : (pendingRemoval ||
-                              _starting ||
-                              _choosingDestination ||
-                              summary.leafCount == 0)
-                        ? null
-                        : _startDownload,
-                  );
-                  if (stacked) {
-                    return Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: AppSpacing.sm,
-                      children: [controls, action],
-                    );
-                  }
-                  return Row(
-                    spacing: 12,
-                    children: [Expanded(child: controls), action],
-                  );
-                },
-              ),
-            ),
-          ),
-        ),
+        isLoading: !hasActiveTask && _starting,
+        onPressed: hasActiveTask
+            ? _openDownloadTasks
+            : (pendingRemoval ||
+                  _starting ||
+                  _choosingDestination ||
+                  selection.selectedSummary().leafCount == 0)
+            ? null
+            : _startDownload,
       );
     }
 
@@ -742,10 +570,9 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
         child: Stack(
           children: [
             AppPageContentTransition(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
+              child: Stack(
                 children: [
-                  Expanded(
+                  Positioned.fill(
                     child: LayoutBuilder(
                       builder: (context, constraints) {
                         final minLeft = 16.0 + mediaPadding.left;
@@ -837,11 +664,15 @@ class _AsmrDownloadPageState extends ConsumerState<AsmrDownloadPage> {
                       },
                     ),
                   ),
-                  AppDeferredFade(
-                    visible: !_loading && _selection != null && _work != null,
-                    child: ListenableBuilder(
-                      listenable: _selectionRevision,
-                      builder: (context, _) => buildStickyBottomBar(),
+                  Positioned(
+                    right: 16 + mediaPadding.right,
+                    bottom: 16 + bottomInset,
+                    child: AppDeferredFade(
+                      visible: !_loading && selection != null && _work != null,
+                      child: ListenableBuilder(
+                        listenable: _selectionRevision,
+                        builder: (context, _) => buildDownloadButton(),
+                      ),
                     ),
                   ),
                 ],

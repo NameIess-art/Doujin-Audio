@@ -13,7 +13,7 @@ import '../domain/library_node.dart';
 import '../domain/library_work_index.dart';
 import 'work_image_viewer_page.dart';
 
-enum WorkEntryType { folder, audio, text, image }
+enum WorkEntryType { folder, audio, text, subtitle, image }
 
 enum WorkEntryAction {
   open,
@@ -149,7 +149,7 @@ class IndexedLocalWorkDirectory implements BrowsableWorkDirectory {
     final texts = <WorkTextFile>[];
     for (final entry in entries) {
       final siblings = directories.putIfAbsent(entry.parentPath, () => []);
-      final type = switch (entry.kind) {
+      var type = switch (entry.kind) {
         LibraryWorkEntryKind.folder => WorkEntryType.folder,
         LibraryWorkEntryKind.audio ||
         LibraryWorkEntryKind.video => WorkEntryType.audio,
@@ -180,8 +180,11 @@ class IndexedLocalWorkDirectory implements BrowsableWorkDirectory {
           path: entry.sourcePath,
           fileSizeBytes: entry.sizeBytes,
         );
-        if (text.isSubtitle) continue;
-        texts.add(text);
+        if (text.isSubtitle) {
+          type = WorkEntryType.subtitle;
+        } else {
+          texts.add(text);
+        }
       } else if (type == WorkEntryType.image) {
         image = WorkImageItem(
           name: entry.name,
@@ -380,6 +383,7 @@ class WorkDirectorySnapshot {
 WorkDirectorySnapshot buildWorkDirectorySnapshot(WorkDirectoryInput input) {
   final directories = <String, List<WorkEntryItem>>{'': []};
   final images = <WorkImageItem>[];
+  final texts = <WorkTextFile>[];
   var hasSubtitle = false;
 
   String childPath(String parent, String name) =>
@@ -449,15 +453,17 @@ WorkDirectorySnapshot buildWorkDirectorySnapshot(WorkDirectoryInput input) {
 
   if (input.root != null) localTree(input.root!, '');
   for (final text in input.texts) {
-    if (text.isSubtitle) {
+    final isSubtitle = text.isSubtitle;
+    if (isSubtitle) {
       hasSubtitle = true;
-      continue;
+    } else {
+      texts.add(text);
     }
     fileParent(text.relativePath).add(
       WorkEntryItem(
         name: text.name,
         relativePath: text.relativePath,
-        type: WorkEntryType.text,
+        type: isSubtitle ? WorkEntryType.subtitle : WorkEntryType.text,
         fullPathOrUrl: text.path,
         fileSizeBytes: text.fileSizeBytes,
         textFile: text,
@@ -490,6 +496,7 @@ WorkDirectorySnapshot buildWorkDirectorySnapshot(WorkDirectoryInput input) {
   return WorkDirectorySnapshot(
     directories: directories,
     images: images,
+    texts: texts,
     hasSubtitle: hasSubtitle,
   );
 }

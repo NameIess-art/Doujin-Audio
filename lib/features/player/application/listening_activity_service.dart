@@ -25,6 +25,7 @@ typedef ListeningWorkUsageUpdate = ({
 final class ListeningActivityService {
   ListeningActivityService({
     required ListeningActivityRepository repository,
+    ListeningActivityDetailsRepository? detailsRepository,
     required Future<List<PlaybackUsageBatch>> Function() readUsage,
     required Future<void> Function(List<String>) acknowledgeUsage,
     required FutureOr<MusicTrack?> Function(String) resolveTrack,
@@ -34,6 +35,11 @@ final class ListeningActivityService {
     Future<AudioDetail> Function(MusicTrack)? resolveLocalAudioDetail,
     DateTime Function()? now,
   }) : _repository = repository,
+       _details =
+           detailsRepository ??
+           (repository is ListeningActivityDetailsRepository
+               ? repository as ListeningActivityDetailsRepository
+               : null),
        _readUsage = readUsage,
        _acknowledgeUsage = acknowledgeUsage,
        _resolveTrack = resolveTrack,
@@ -44,6 +50,50 @@ final class ListeningActivityService {
        _now = now ?? DateTime.now;
 
   final ListeningActivityRepository _repository;
+  ListeningActivityDetailsRepository? _details;
+
+  void bindListeningDetails(
+    ListeningActivityDetailsRepository? Function(ListeningActivityRepository)
+    resolve,
+  ) {
+    _details ??= resolve(_repository);
+  }
+
+  Future<List<ListeningWorkDuration>> loadWorkDurationsForDate(
+    DateTime date,
+  ) async {
+    final details = _details;
+    if (details == null) {
+      throw UnsupportedError('Daily listening details unavailable');
+    }
+    return details.loadWorkDurationsForDate(date);
+  }
+
+  Future<double?> loadOtherDeviceShare() async =>
+      _details?.loadOtherDeviceShare();
+
+  Future<void> removeHistoryEntries(Set<String>? keys) => _serialize(() async {
+    final details = _details;
+    if (details != null) {
+      await details.removeHistoryEntries(keys);
+    } else {
+      final targets = keys ?? <String>{};
+      if (keys == null) {
+        ListeningHistoryEntry? cursor;
+        while (true) {
+          final page = await _repository.loadHistory(after: cursor, limit: 128);
+          targets.addAll(page.map((entry) => entry.workKey));
+          if (page.length < 128) break;
+          cursor = page.last;
+        }
+      }
+      for (final key in targets) {
+        await _repository.removeHistoryEntry(key);
+      }
+    }
+    await _reloadAfterHistoryEdit();
+  }, reportError: false);
+
   final Future<List<PlaybackUsageBatch>> Function() _readUsage;
   final Future<void> Function(List<String>) _acknowledgeUsage;
   final FutureOr<MusicTrack?> Function(String) _resolveTrack;
@@ -296,9 +346,15 @@ final class ListeningActivityService {
   });
 
   HistoryRange? _range;
-  Future<void> filterHistory(HistoryRange? range) => _serialize(() async {
-    await _reloadHistory(reset: true, range: range);
-  }, reportError: false);
+  String _keyword = '';
+  Future<void> filterHistory(HistoryRange? range, {String keyword = ''}) =>
+      _serialize(() async {
+        await _reloadHistory(
+          reset: true,
+          range: range,
+          keyword: keyword.trim().toLowerCase(),
+        );
+      }, reportError: false);
 
   Future<void> loadMoreHistory() => _serialize(() async {
     if (_view?.hasMoreHistory == true) await _reloadHistory(append: true);
@@ -352,17 +408,44 @@ final class ListeningActivityService {
     bool append = false,
     bool reset = false,
     HistoryRange? range,
+    String? keyword,
     List<ListeningDay>? days,
   }) async {
     const size = ListeningActivityView.historyBatchSize;
     final current = _view?.history ?? const <ListeningHistoryEntry>[];
     final take = append || reset ? size : math.max(size, current.length);
     final filter = reset ? range : _range;
-    final rows = await _repository.loadHistory(
-      range: filter,
-      after: append ? current.last : null,
-      limit: take + 1,
-    );
+    final query = keyword ?? _keyword;
+    final rows = <ListeningHistoryEntry>[];
+    var cursor = append ? current.last : null;
+    final details = _details;
+    if (query.isNotEmpty && details != null) {
+      rows.addAll(
+        await details.searchHistory(
+          query,
+          range: filter,
+          after: cursor,
+          limit: take + 1,
+        ),
+      );
+    } else {
+      final batchSize = query.isEmpty ? take + 1 : math.max(128, take + 1);
+      do {
+        final page = await _repository.loadHistory(
+          range: filter,
+          after: cursor,
+          limit: batchSize,
+        );
+        rows.addAll(
+          query.isEmpty
+              ? page
+              : page.where((entry) => entry.matchesKeyword(query)),
+        );
+        if (page.length < batchSize) break;
+        cursor = page.last;
+      } while (rows.length <= take && !_disposed);
+    }
+    _keyword = query;
     _range = filter;
     final view = ListeningActivityView(
       days: days ?? _view?.days ?? const [],

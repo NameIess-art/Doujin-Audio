@@ -352,16 +352,19 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                   icon: Icon(icon, size: 20),
                   color: foreground,
                   disabledColor: foreground,
-                  style: appIconButtonStyle(
-                    IconButton.styleFrom(
-                      padding: EdgeInsets.zero,
-                      minimumSize: Size.zero,
-                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      shape: AppInsetCircleBorder(inset: highlightInset),
-                    ),
-                    null,
-                    fill == null,
-                  ),
+                  style:
+                      appCompactIconButtonStyle(
+                        size: size,
+                        shape: AppInsetCircleBorder(inset: highlightInset),
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        allowThemeHighlight: fill == null,
+                      ).copyWith(
+                        fixedSize: const WidgetStatePropertyAll(null),
+                        minimumSize: const WidgetStatePropertyAll(Size.zero),
+                        maximumSize: const WidgetStatePropertyAll(
+                          Size.infinite,
+                        ),
+                      ),
                 ),
               ),
             ),
@@ -668,7 +671,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
         builder: (controller) => ListView(
           controller: controller,
           scrollDirection: Axis.horizontal,
-          padding: const EdgeInsets.symmetric(horizontal: 10),
+          padding: const EdgeInsets.symmetric(horizontal: AppSpacing.sm),
           children: [
             Icon(Icons.search_rounded, size: 20, color: cs.onSurfaceVariant),
             for (final (key, terms, matchAll) in [
@@ -696,16 +699,14 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                         androidPressHighlight: true,
                         child: InputChip(
                           mouseCursor: WidgetStateMouseCursor.clickable,
-                          padding: const EdgeInsetsDirectional.fromSTEB(
-                            12,
-                            4,
-                            8,
-                            4,
-                          ),
+                          padding: AppControlMetrics.chipPadding,
                           labelPadding: EdgeInsets.zero,
                           deleteIcon: const MouseRegion(
                             cursor: SystemMouseCursors.click,
-                            child: Icon(Icons.clear_rounded, size: 16),
+                            child: Icon(
+                              Icons.clear_rounded,
+                              size: AppControlMetrics.chipIconSize,
+                            ),
                           ),
                           shape: const StadiumBorder(),
                           label: ConstrainedBox(
@@ -731,7 +732,6 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                                         .toList(),
                             )),
                           ),
-                          visualDensity: VisualDensity.compact,
                           materialTapTargetSize:
                               MaterialTapTargetSize.shrinkWrap,
                         ),
@@ -862,7 +862,7 @@ class AppSearchCapsule extends StatelessWidget {
                     enabledBorder: InputBorder.none,
                     focusedBorder: InputBorder.none,
                     isDense: true,
-                    contentPadding: const EdgeInsets.only(right: 10),
+                    contentPadding: const EdgeInsets.only(right: AppSpacing.xs),
                   ),
                 ),
               ),
@@ -1084,59 +1084,44 @@ class AppSearchEmptyResults extends StatelessWidget {
   Widget build(BuildContext context) {
     final hasRecoveryActions =
         (hasActiveFilters && onClearFilters != null) || onEditSearch != null;
-    return LayoutBuilder(
-      builder: (context, constraints) => SingleChildScrollView(
-        padding: EdgeInsets.only(top: topInset, bottom: bottomInset),
-        child: ConstrainedBox(
-          constraints: BoxConstraints(
-            minHeight: math.max(
-              0.0,
-              constraints.maxHeight - topInset - bottomInset,
-            ),
-          ),
-          child: Center(
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                AppEmptyState(
-                  key: ValueKey<String>('${keyPrefix}_empty'),
-                  icon: Icons.search_off_rounded,
-                  title: title,
-                  message: message,
-                ),
-                if (hasRecoveryActions) ...[
-                  const SizedBox(height: 16),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: [
-                      if (hasActiveFilters && onClearFilters != null)
-                        AppPrimaryButton(
-                          expanded: false,
-                          key: ValueKey<String>(
-                            '${keyPrefix}_clear_filters_button',
-                          ),
-                          onPressed: onClearFilters,
-                          label: clearFiltersLabel,
-                        ),
-                      if (onEditSearch != null)
-                        AppSecondaryButton(
-                          expanded: false,
-                          key: ValueKey<String>(
-                            '${keyPrefix}_edit_search_button',
-                          ),
-                          onPressed: onEditSearch,
-                          label: editSearchLabel,
-                        ),
-                    ],
-                  ),
-                ],
-              ],
-            ),
-          ),
-        ),
+    return AppEmptyState(
+      key: ValueKey<String>('${keyPrefix}_empty'),
+      icon: Icons.search_off_rounded,
+      title: title,
+      message: message,
+      padding: EdgeInsets.fromLTRB(
+        AppSpacing.md,
+        topInset + AppSpacing.xl,
+        AppSpacing.md,
+        bottomInset + AppSpacing.xl,
       ),
+      footer: hasRecoveryActions
+          ? Wrap(
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xs,
+              alignment: WrapAlignment.center,
+              children: [
+                if (hasActiveFilters && onClearFilters != null)
+                  AppPrimaryButton(
+                    expanded: false,
+                    key: ValueKey<String>(
+                      '${keyPrefix}_clear_filters_button',
+                    ),
+                    onPressed: onClearFilters,
+                    label: clearFiltersLabel,
+                  ),
+                if (onEditSearch != null)
+                  AppSecondaryButton(
+                    expanded: false,
+                    key: ValueKey<String>(
+                      '${keyPrefix}_edit_search_button',
+                    ),
+                    onPressed: onEditSearch,
+                    label: editSearchLabel,
+                  ),
+              ],
+            )
+          : null,
     );
   }
 }

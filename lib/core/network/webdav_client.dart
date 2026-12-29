@@ -2,7 +2,10 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
 
 class WebDavException implements Exception {
   const WebDavException(this.message, {this.statusCode, this.uri});
@@ -50,21 +53,33 @@ class WebDavClient {
     required Uri baseUri,
     String? username,
     String? password,
+    String? bearerToken,
+    bool allowInsecureTls = false,
     Map<String, String> extraHeaders = const <String, String>{},
     HttpClient Function()? httpClientFactory,
     Duration requestTimeout = const Duration(seconds: 20),
   }) : baseUri = normalizeDirectoryUri(baseUri),
-       _authHeader = _encodeBasicAuth(username, password),
+       _username = username?.trim() ?? '',
+       _password = password ?? '',
+       _bearerToken = bearerToken?.trim(),
+       _allowInsecureTls = allowInsecureTls,
+       _authHeader = _encodeInitialAuth(username, password, bearerToken),
        _extraHeaders = Map<String, String>.unmodifiable(extraHeaders),
        _httpClientFactory = httpClientFactory ?? HttpClient.new,
        _requestTimeout = requestTimeout;
 
   final Uri baseUri;
+  final String _username;
+  final String _password;
+  final String? _bearerToken;
+  final bool _allowInsecureTls;
   final String? _authHeader;
   final Map<String, String> _extraHeaders;
   final HttpClient Function() _httpClientFactory;
   final Duration _requestTimeout;
   HttpClient? _client;
+  _DigestChallenge? _digestChallenge;
+  int _digestNonceCount = 0;
   bool _closed = false;
 
   static const int _multistatusIsolateThresholdBytes = 32 * 1024;
@@ -87,6 +102,16 @@ class WebDavClient {
         : (uri.path.endsWith('/') ? uri.path : '${uri.path}/');
     return uri.replace(path: path);
   }
+
+  static int _effectivePort(Uri uri) {
+    if (uri.hasPort) return uri.port;
+    return uri.scheme.toLowerCase() == 'https' ? 443 : 80;
+  }
+
+  static bool isSameOrigin(Uri a, Uri b) =>
+      a.scheme.toLowerCase() == b.scheme.toLowerCase() &&
+      a.host.toLowerCase() == b.host.toLowerCase() &&
+      _effectivePort(a) == _effectivePort(b);
 
   Uri resolveRelativePath(String relativePath, {bool isDirectory = false}) {
     final segments = relativePath
@@ -126,16 +151,20 @@ class WebDavClient {
   }) async {
     assert(depth == 0 || depth == 1);
     final target = normalizeDirectoryUri(directoryUri);
-    final request = await _openRequest('PROPFIND', target);
-    request.headers.set('Depth', '$depth');
-    request.headers.set(
-      HttpHeaders.contentTypeHeader,
-      'application/xml; charset=utf-8',
-    );
     final bodyBytes = utf8.encode(_propfindBody);
-    request.contentLength = bodyBytes.length;
-    request.add(bodyBytes);
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry(
+      'PROPFIND',
+      target,
+      configure: (request) {
+        request.headers.set('Depth', '$depth');
+        request.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/xml; charset=utf-8',
+        );
+        request.contentLength = bodyBytes.length;
+        request.add(bodyBytes);
+      },
+    );
     if (response.statusCode != 207 &&
         (response.statusCode < 200 || response.statusCode >= 300)) {
       await response.listen(null).cancel();
@@ -197,9 +226,11 @@ class WebDavClient {
   }
 
   Future<bool> _tryMkcol(Uri uri, {bool allowMissingParent = false}) async {
-    final request = await _openRequest('MKCOL', uri);
-    request.contentLength = 0;
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry(
+      'MKCOL',
+      uri,
+      configure: (request) => request.contentLength = 0,
+    );
     await response.listen(null).cancel();
     // 201 Created or 405 Method Not Allowed (already created concurrently).
     if (response.statusCode == HttpStatus.created ||
@@ -223,8 +254,7 @@ class WebDavClient {
     Uri fileUri, {
     int maxBytes = 64 * 1024 * 1024,
   }) async {
-    final request = await _openRequest('GET', fileUri);
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry('GET', fileUri);
     if (response.statusCode < 200 || response.statusCode >= 300) {
       await response.listen(null).cancel();
       throw WebDavException(
@@ -246,11 +276,15 @@ class WebDavClient {
     required int maxBytes,
     String? ifNoneMatch,
   }) async {
-    final request = await _openRequest('GET', fileUri);
-    if (ifNoneMatch != null) {
-      request.headers.set(HttpHeaders.ifNoneMatchHeader, ifNoneMatch);
-    }
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry(
+      'GET',
+      fileUri,
+      configure: (request) {
+        if (ifNoneMatch != null) {
+          request.headers.set(HttpHeaders.ifNoneMatchHeader, ifNoneMatch);
+        }
+      },
+    );
     if (response.statusCode == HttpStatus.notModified && ifNoneMatch != null) {
       await response.drain<void>().timeout(_requestTimeout);
       return (bytes: null, etag: ifNoneMatch, notModified: true);
@@ -280,11 +314,15 @@ class WebDavClient {
     required Uri destinationUri,
     bool overwrite = false,
   }) async {
-    final request = await _openRequest('MOVE', sourceUri);
-    request.headers.set('Destination', destinationUri.toString());
-    request.headers.set('Overwrite', overwrite ? 'T' : 'F');
-    request.contentLength = 0;
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry(
+      'MOVE',
+      sourceUri,
+      configure: (request) {
+        request.headers.set('Destination', destinationUri.toString());
+        request.headers.set('Overwrite', overwrite ? 'T' : 'F');
+        request.contentLength = 0;
+      },
+    );
     await response.listen(null).cancel();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw WebDavException(
@@ -298,11 +336,15 @@ class WebDavClient {
   Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async {
     final tempUri = fileUri.replace(path: '${fileUri.path}.tmp');
     await _putRaw(tempUri, bytes);
-    final moveRequest = await _openRequest('MOVE', tempUri);
-    moveRequest.headers.set('Destination', fileUri.toString());
-    moveRequest.headers.set('Overwrite', 'T');
-    moveRequest.contentLength = 0;
-    final moveResponse = await moveRequest.close().timeout(_requestTimeout);
+    final moveResponse = await _sendWithDigestRetry(
+      'MOVE',
+      tempUri,
+      configure: (request) {
+        request.headers.set('Destination', fileUri.toString());
+        request.headers.set('Overwrite', 'T');
+        request.contentLength = 0;
+      },
+    );
     await moveResponse.listen(null).cancel();
     if (moveResponse.statusCode >= 200 && moveResponse.statusCode < 300) {
       return;
@@ -314,9 +356,11 @@ class WebDavClient {
   }
 
   Future<void> delete(Uri resourceUri) async {
-    final request = await _openRequest('DELETE', resourceUri);
-    request.contentLength = 0;
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry(
+      'DELETE',
+      resourceUri,
+      configure: (request) => request.contentLength = 0,
+    );
     await response.listen(null).cancel();
     if (response.statusCode != HttpStatus.notFound &&
         (response.statusCode < 200 || response.statusCode >= 300)) {
@@ -336,10 +380,14 @@ class WebDavClient {
   }
 
   Future<bool> _exists(Uri uri) async {
-    final request = await _openRequest('PROPFIND', uri);
-    request.headers.set('Depth', '0');
-    request.contentLength = 0;
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await _sendWithDigestRetry(
+      'PROPFIND',
+      uri,
+      configure: (request) {
+        request.headers.set('Depth', '0');
+        request.contentLength = 0;
+      },
+    );
     await response.listen(null).cancel();
     if (response.statusCode == 207 ||
         (response.statusCode >= 200 && response.statusCode < 300)) {
@@ -354,14 +402,18 @@ class WebDavClient {
   }
 
   Future<void> _putRaw(Uri uri, Uint8List bytes) async {
-    final request = await _openRequest('PUT', uri);
-    request.headers.set(
-      HttpHeaders.contentTypeHeader,
-      'application/octet-stream',
+    final response = await _sendWithDigestRetry(
+      'PUT',
+      uri,
+      configure: (request) {
+        request.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/octet-stream',
+        );
+        request.contentLength = bytes.length;
+        request.add(bytes);
+      },
     );
-    request.contentLength = bytes.length;
-    request.add(bytes);
-    final response = await request.close().timeout(_requestTimeout);
     await response.listen(null).cancel();
     if (response.statusCode < 200 || response.statusCode >= 300) {
       throw WebDavException(
@@ -380,19 +432,68 @@ class WebDavClient {
     }
   }
 
+  Future<HttpClientResponse> _sendWithDigestRetry(
+    String method,
+    Uri uri, {
+    void Function(HttpClientRequest request)? configure,
+  }) async {
+    final first = await _openRequest(method, uri);
+    configure?.call(first);
+    final response = await first.close().timeout(_requestTimeout);
+    if (response.statusCode != HttpStatus.unauthorized ||
+        !isSameOrigin(uri, baseUri) ||
+        _bearerToken != null && _bearerToken.isNotEmpty ||
+        (_username.isEmpty && _password.isEmpty)) {
+      return response;
+    }
+    final challenges = response.headers[HttpHeaders.wwwAuthenticateHeader];
+    final parsed = _DigestChallenge.tryParse(challenges);
+    if (parsed == null) return response;
+    await response.listen(null).cancel();
+    _digestChallenge = parsed;
+    _digestNonceCount = 0;
+    final retry = await _openRequest(method, uri);
+    configure?.call(retry);
+    return retry.close().timeout(_requestTimeout);
+  }
+
   Future<HttpClientRequest> _openRequest(String method, Uri uri) async {
     if (_closed) throw StateError('WebDavClient is closed');
-    final client = _client ??= (_httpClientFactory()
-      ..connectionTimeout = _requestTimeout);
+    var client = _client;
+    if (client == null) {
+      client = _httpClientFactory()..connectionTimeout = _requestTimeout;
+      if (_allowInsecureTls) {
+        final expectedHost = baseUri.host.toLowerCase();
+        final expectedPort = _effectivePort(baseUri);
+        client.badCertificateCallback = (cert, host, port) =>
+            host.toLowerCase() == expectedHost && port == expectedPort;
+      }
+      _client = client;
+    }
     final request = await client
         .openUrl(method, uri)
         .timeout(_requestTimeout);
-    request.followRedirects = true;
-    for (final entry in _extraHeaders.entries) {
-      request.headers.set(entry.key, entry.value);
-    }
-    if (_authHeader != null) {
-      request.headers.set(HttpHeaders.authorizationHeader, _authHeader);
+    final sameOrigin = isSameOrigin(uri, baseUri);
+    request.followRedirects = sameOrigin;
+    if (sameOrigin) {
+      for (final entry in _extraHeaders.entries) {
+        request.headers.set(entry.key, entry.value);
+      }
+      final digest = _digestChallenge;
+      if (digest != null &&
+          (_bearerToken == null || _bearerToken.isEmpty) &&
+          (_username.isNotEmpty || _password.isNotEmpty)) {
+        final header = digest.buildHeader(
+          method: method,
+          uri: uri,
+          username: _username,
+          password: _password,
+          nonceCount: ++_digestNonceCount,
+        );
+        request.headers.set(HttpHeaders.authorizationHeader, header);
+      } else if (_authHeader != null) {
+        request.headers.set(HttpHeaders.authorizationHeader, _authHeader);
+      }
     }
     return request;
   }
@@ -417,11 +518,125 @@ class WebDavClient {
     return builder.takeBytes();
   }
 
-  static String? _encodeBasicAuth(String? username, String? password) {
+  static String? _encodeInitialAuth(
+    String? username,
+    String? password,
+    String? bearerToken,
+  ) {
+    final token = bearerToken?.trim() ?? '';
+    if (token.isNotEmpty) return 'Bearer $token';
     final user = username?.trim() ?? '';
+    if (user.toLowerCase() == 'bearer' &&
+        password != null &&
+        password.trim().isNotEmpty) {
+      return 'Bearer ${password.trim()}';
+    }
     if (user.isEmpty && (password == null || password.isEmpty)) return null;
     return 'Basic ${base64.encode(utf8.encode('$user:${password ?? ''}'))}';
   }
+}
+
+final class _DigestChallenge {
+  const _DigestChallenge({
+    required this.realm,
+    required this.nonce,
+    this.qop,
+    this.opaque,
+    this.algorithm = 'MD5',
+  });
+
+  final String realm;
+  final String nonce;
+  final String? qop;
+  final String? opaque;
+  final String algorithm;
+
+  static final RegExp _paramPattern = RegExp(
+    r'([A-Za-z0-9_-]+)\s*=\s*(?:"([^"]*)"|([^,\s]+))',
+  );
+
+  static _DigestChallenge? tryParse(List<String>? headers) {
+    if (headers == null || headers.isEmpty) return null;
+    for (final raw in headers) {
+      final trimmed = raw.trim();
+      if (!trimmed.toLowerCase().startsWith('digest ')) continue;
+      final params = <String, String>{};
+      for (final match in _paramPattern.allMatches(trimmed.substring(7))) {
+        final key = match.group(1)!.toLowerCase();
+        final value = match.group(2) ?? match.group(3) ?? '';
+        params[key] = value;
+      }
+      final realm = params['realm'];
+      final nonce = params['nonce'];
+      if (realm == null || nonce == null) continue;
+      final rawQop = params['qop']?.trim() ?? '';
+      final qopTokens = rawQop
+          .split(',')
+          .map((e) => e.trim().toLowerCase())
+          .where((e) => e.isNotEmpty)
+          .toSet();
+      if (qopTokens.isNotEmpty && !qopTokens.contains('auth')) continue;
+      final selectedQop = qopTokens.contains('auth') ? 'auth' : null;
+      final algorithm = (params['algorithm'] ?? 'MD5').toUpperCase();
+      if (!const {'MD5', 'MD5-SESS', 'SHA-256', 'SHA-256-SESS'}
+          .contains(algorithm)) {
+        continue;
+      }
+      return _DigestChallenge(
+        realm: realm,
+        nonce: nonce,
+        qop: selectedQop,
+        opaque: params['opaque'],
+        algorithm: algorithm,
+      );
+    }
+    return null;
+  }
+
+  String _hash(String input) {
+    final bytes = utf8.encode(input);
+    if (algorithm == 'SHA-256' || algorithm == 'SHA-256-SESS') {
+      return sha256.convert(bytes).toString();
+    }
+    return md5.convert(bytes).toString();
+  }
+
+  String buildHeader({
+    required String method,
+    required Uri uri,
+    required String username,
+    required String password,
+    required int nonceCount,
+  }) {
+    final uriPath = uri.hasQuery ? '${uri.path}?${uri.query}' : uri.path;
+    final ha1Base = _hash('$username:$realm:$password');
+    final random = Random.secure();
+    final cnonce = List<int>.generate(8, (_) => random.nextInt(256))
+        .map((b) => b.toRadixString(16).padLeft(2, '0'))
+        .join();
+    final ha1 = algorithm.endsWith('-SESS')
+        ? _hash('$ha1Base:$nonce:$cnonce')
+        : ha1Base;
+    final ha2 = _hash('$method:$uriPath');
+    final nc = nonceCount.toRadixString(16).padLeft(8, '0');
+    final response = qop == 'auth'
+        ? _hash('$ha1:$nonce:$nc:$cnonce:auth:$ha2')
+        : _hash('$ha1:$nonce:$ha2');
+    final parts = <String>[
+      'username="${_escape(username)}"',
+      'realm="${_escape(realm)}"',
+      'nonce="${_escape(nonce)}"',
+      'uri="${_escape(uriPath)}"',
+      'algorithm=$algorithm',
+      'response="$response"',
+      if (qop != null) ...['qop=$qop', 'nc=$nc', 'cnonce="$cnonce"'],
+      if (opaque != null) 'opaque="${_escape(opaque!)}"',
+    ];
+    return 'Digest ${parts.join(', ')}';
+  }
+
+  static String _escape(String value) =>
+      value.replaceAll('\\', '\\\\').replaceAll('"', '\\"');
 }
 
 final RegExp _responseElementPattern = RegExp(

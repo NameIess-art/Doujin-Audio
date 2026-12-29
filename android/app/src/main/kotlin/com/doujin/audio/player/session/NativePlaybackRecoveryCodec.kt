@@ -19,6 +19,11 @@ internal fun StoredNativePlaybackSession.encodeMetadata(): JSONObject = JSONObje
     .put("volumeNormalizationEnabled", volumeNormalizationEnabled)
     .put("panning", panning.toDouble())
     .put("frontBack", frontBack.toDouble())
+    .put("pitch", pitch.toDouble())
+    .put("stereoWidth", stereoWidth.toDouble())
+    .put("peakLimiterEnabled", peakLimiterEnabled)
+    .put("autoOrbitEnabled", autoOrbitEnabled)
+    .put("autoOrbitSpeed", autoOrbitSpeed.toDouble())
     .put(
         "eqBandLevels",
         JSONArray().apply {
@@ -102,7 +107,12 @@ internal fun JSONObject.decodeDefinition(queueSource: JSONObject = this): Stored
         playWhenReady = optBoolean("playWhenReady", false),
         completed = optBoolean("completed", false),
         frontBack = optDouble("frontBack", 0.0).takeIf { it in -1.0..1.0 }?.toFloat() ?: 0f,
-        discardedQueuePrefix = optBoolean("discardedQueuePrefix", false)
+        discardedQueuePrefix = optBoolean("discardedQueuePrefix", false),
+        pitch = optDouble("pitch", 1.0).takeIf { it in 0.5..2.0 }?.toFloat() ?: 1f,
+        stereoWidth = optDouble("stereoWidth", 1.0).takeIf { it in 0.0..1.0 }?.toFloat() ?: 1f,
+        peakLimiterEnabled = optBoolean("peakLimiterEnabled", false),
+        autoOrbitEnabled = optBoolean("autoOrbitEnabled", false),
+        autoOrbitSpeed = optDouble("autoOrbitSpeed", 1.0).takeIf { it in 0.5..2.0 }?.toFloat() ?: 1f
     )
 }
 

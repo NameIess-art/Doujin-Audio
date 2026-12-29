@@ -5,6 +5,36 @@ import '../../../core/media/subtitle_parser.dart';
 
 enum SubtitleLanguage { japanese, other, unknown }
 
+String? normalizeSubtitleTargetLanguage(String raw) =>
+    switch (raw.trim().toLowerCase()) {
+      'zh' || 'zh-cn' || 'zh_cn' => 'zh',
+      'zh-tw' || 'zh_tw' || 'zh-hant' => 'zh-TW',
+      'en' || 'en-us' || 'en_us' => 'en',
+      'ja' || 'ja-jp' || 'ja_jp' || 'jp' => 'ja',
+      _ => null,
+    };
+
+String subtitleTranslationApiTarget(String normalizedTarget) =>
+    switch (normalizedTarget) {
+      'zh' => 'zh-CN',
+      'zh-TW' => 'zh-TW',
+      'en' => 'en',
+      'ja' => 'ja',
+      _ => throw ArgumentError.value(normalizedTarget, 'normalizedTarget'),
+    };
+
+String subtitleTranslationFileTag(String normalizedTarget) =>
+    subtitleTranslationApiTarget(normalizedTarget);
+
+String normalizeSubtitleSourceLanguage(String? raw) =>
+    switch (raw?.trim().toLowerCase()) {
+      null || '' || 'auto' => 'auto',
+      'ja' || 'ja-jp' || 'jp' => 'ja',
+      'zh' || 'zh-cn' || 'zh-tw' || 'zh-hant' => 'zh',
+      'en' || 'en-us' => 'en',
+      _ => 'auto',
+    };
+
 enum SubtitleDraftKind { script, transcription, translation }
 
 class SubtitleDraft {
@@ -92,6 +122,30 @@ SubtitleLanguage classifySubtitleLanguage(List<SubtitleCue> cues) {
     return SubtitleLanguage.other;
   }
   return SubtitleLanguage.unknown;
+}
+
+/// Detects a source language code (`ja`, `zh`, `en`, or `auto`) for
+/// multi-directional subtitle translation.
+String detectSubtitleSourceLanguage(List<SubtitleCue> cues) {
+  final sample = cues
+      .take(40)
+      .map((cue) => cue.originalText ?? cue.text)
+      .join();
+  final japanese = _japaneseKanaPattern.allMatches(sample).length;
+  final han = _hanCharacterPattern.allMatches(sample).length;
+  final latin = _latinLetterPattern.allMatches(sample).length;
+  final meaningful = japanese + han + latin;
+  if (meaningful < 6) return 'auto';
+  if (japanese >= 4 && japanese / meaningful >= 0.06) {
+    return 'ja';
+  }
+  if (japanese == 0 && han >= 6 && han >= latin) {
+    return 'zh';
+  }
+  if (japanese == 0 && latin >= 12 && latin > han * 2) {
+    return 'en';
+  }
+  return 'auto';
 }
 
 List<String> scriptDialogueLines(String raw) {

@@ -960,7 +960,7 @@ class SingleAudioFileCardContent extends StatelessWidget {
               children: [
                 ?pinLeading,
                 Padding(
-                  padding: const EdgeInsets.only(right: 6),
+                  padding: const EdgeInsets.only(right: AppSpacing.tight),
                   child: WorkListenStatusBadge(
                     status: status,
                     label:

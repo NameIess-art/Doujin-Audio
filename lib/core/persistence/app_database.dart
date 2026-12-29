@@ -43,13 +43,14 @@ part 'app_database_row_codecs.dart';
 part 'app_database_listening.dart';
 part 'app_database_sync.dart';
 part 'app_database_collections.dart';
+part 'app_database_diagnostics.dart';
 
 const int _sqliteInClauseBatchSize = 900;
 
 class AppDatabase {
   AppDatabase._({Future<Database> Function()? opener}) : _opener = opener;
 
-  static const int schemaVersion = 32;
+  static const int schemaVersion = 33;
   static const String fileName = 'audio_player.db';
 
   @visibleForTesting

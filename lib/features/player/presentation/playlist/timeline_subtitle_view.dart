@@ -15,12 +15,17 @@ import '../../../../app/theme/app_styles.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_buttons.dart';
+import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/app_glass_surface.dart';
+import '../../../../core/widgets/app_search_page.dart';
 import '../../../../core/widgets/app_tap_highlight.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/scroll_activity_gate.dart';
 import '../../../../core/widgets/scroll_to_top_list.dart';
+import '../../../../core/widgets/search_highlight.dart';
+import '../../../../core/widgets/top_page_header.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import 'playlist_shared_helpers.dart';
 
@@ -70,11 +75,19 @@ class TimelineSubtitleView extends StatefulWidget {
     this.playbackSubtitleIndex = 0,
     this.playbackSubtitleIndexListenable,
     required this.onSeek,
+    this.displayMode = SubtitleDisplayMode.bilingual,
+    this.isRepeating,
+    this.canRepeat,
+    this.onRepeat,
     this.isLandscape = false,
     this.onInitialFrameReady,
   });
 
   final List<SubtitleCue> cues;
+  final SubtitleDisplayMode displayMode;
+  final bool Function(SubtitleCue)? isRepeating;
+  final bool Function(SubtitleCue)? canRepeat;
+  final ValueChanged<SubtitleCue>? onRepeat;
   final int playbackSubtitleIndex;
   final ValueListenable<int>? playbackSubtitleIndexListenable;
   final Future<void> Function(Duration position) onSeek;
@@ -107,6 +120,44 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       WindowsSmoothScrollController(initialScrollOffset: _initialScrollOffset)
         ..addListener(_handleScrollOffsetChanged);
   late final ValueNotifier<int> _focusedIndexNotifier;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  List<int>? _matches;
+  String _query = '';
+
+  void _openSearch() {
+    _returnTimer?.cancel();
+    _searchController.clear();
+    _search('');
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _matches != null) _searchFocusNode.requestFocus();
+    });
+  }
+
+  void _closeSearch({bool returnToPlayback = true}) {
+    _searchFocusNode.unfocus();
+    _searchController.clear();
+    setState(() {
+      _matches = null;
+      _query = '';
+    });
+    if (returnToPlayback) _returnToPlaybackSubtitle();
+  }
+
+  void _search(String input) {
+    final query = input.trim().toLowerCase();
+    setState(() {
+      _query = query;
+      _matches = [
+        for (final (index, cue) in widget.cues.indexed)
+          if (query.isEmpty ||
+              cue.text.toLowerCase().contains(query) ||
+              (cue.originalText?.toLowerCase().contains(query) ?? false))
+            index,
+      ];
+    });
+  }
+
   int get _focusedIndex => _focusedIndexNotifier.value;
   set _focusedIndex(int value) => _focusedIndexNotifier.value = value;
   int _windowStart = 0;
@@ -207,6 +258,15 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   @override
   void didUpdateWidget(covariant TimelineSubtitleView oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.displayMode != widget.displayMode) {
+      _layoutSignature = null;
+      _measuredCueExtents.clear();
+    }
+    if (!identical(oldWidget.cues, widget.cues)) {
+      _matches = null;
+      _query = '';
+      _searchController.clear();
+    }
     if (oldWidget.playbackSubtitleIndexListenable !=
         widget.playbackSubtitleIndexListenable) {
       oldWidget.playbackSubtitleIndexListenable?.removeListener(
@@ -282,6 +342,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     _cachedEdgeFadeBounds = null;
     _cachedLandscape = null;
     _focusedIndexNotifier.dispose();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     _scrollController
       ..removeListener(_handleScrollOffsetChanged)
       ..dispose();
@@ -658,7 +720,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       debugMeasuredCueCount++;
       return true;
     }());
-    final (:primary, :original) = cue.displayLines;
+    final (:primary, :original) = cue.displayLinesForMode(widget.displayMode);
     painter
       ..text = TextSpan(text: primary, style: textStyle)
       ..layout(maxWidth: textWidth);
@@ -836,6 +898,236 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       );
     }
 
+    final platform = Theme.of(context).platform;
+    Widget repeatButton(SubtitleCue cue) {
+      final active = widget.isRepeating?.call(cue) ?? false;
+      return IconButton(
+        tooltip: i18n.tr(
+          active ? 'subtitle_repeat_stop' : 'subtitle_repeat_cue',
+        ),
+        isSelected: active,
+        style: IconButton.styleFrom(
+          backgroundColor: active ? cs.primaryContainer : null,
+          foregroundColor: active ? cs.primary : cs.onSurfaceVariant,
+        ),
+        icon: const Icon(Icons.repeat_one_rounded),
+        onPressed: (widget.canRepeat?.call(cue) ?? cue.end > cue.start)
+            ? () => widget.onRepeat!(cue)
+            : null,
+      );
+    }
+
+    Widget toolbar() => Positioned(
+      top: 6,
+      right: widget.isLandscape ? 0 : 6,
+      child: HeaderActionPill(
+        forceStandardButtons: true,
+        children: [
+          if (widget.onRepeat != null)
+            ValueListenableBuilder<int>(
+              valueListenable: _focusedIndexNotifier,
+              builder: (_, index, _) => repeatButton(widget.cues[index]),
+            ),
+          IconButton(
+            color: cs.onSurfaceVariant,
+            tooltip: i18n.tr('subtitle_search'),
+            icon: const Icon(Icons.search_rounded),
+            onPressed: _openSearch,
+          ),
+        ],
+      ),
+    );
+
+    Widget searchPanel(List<int> matches) {
+      final theme = Theme.of(context);
+      final terms = _query.isEmpty ? const <String>[] : [_query];
+      Widget resultLine(String text, TextStyle? style) => SearchHighlightedText(
+        text: text,
+        terms: terms,
+        style: style ?? const TextStyle(),
+        maxLines: null,
+        overflow: TextOverflow.clip,
+      );
+      final panelRadius = BorderRadius.only(
+        topLeft: Radius.circular(tokens.radiusOverlay),
+        topRight: Radius.circular(tokens.radiusOverlay),
+        bottomLeft: Radius.circular(tokens.radiusSection),
+        bottomRight: Radius.circular(tokens.radiusSection),
+      );
+      final primaryLineStyle = theme.textTheme.bodyMedium?.copyWith(
+        fontWeight: FontWeight.w600,
+      );
+      final secondaryLineStyle = theme.textTheme.bodySmall?.copyWith(
+        color: cs.onSurfaceVariant,
+      );
+      final resultsList = matches.isEmpty
+          ? Center(
+              child: Padding(
+                padding: const EdgeInsets.all(AppSpacing.md),
+                child: Text(
+                  i18n.tr('no_results_found'),
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: cs.onSurfaceVariant,
+                  ),
+                  textAlign: TextAlign.center,
+                ),
+              ),
+            )
+          : Theme(
+              data: AppEntryInkWell.entryTheme(context),
+              child: ListTileTheme.merge(
+                minTileHeight: AppControlMetrics.modalTileMinHeight(platform),
+                minVerticalPadding:
+                    AppControlMetrics.modalTileMinVerticalPadding,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.borderCard,
+                ),
+                child: ListView.builder(
+                  key: ObjectKey(matches),
+                  primary: false,
+                  padding: const EdgeInsets.all(AppSpacing.xs),
+                  itemCount: matches.length,
+                  itemBuilder: (_, row) {
+                    final index = matches[row];
+                    final cue = widget.cues[index];
+                    final visible = cue.displayLinesForMode(widget.displayMode);
+                    final lines =
+                        _query.isEmpty ||
+                            visible.original != null ||
+                            visible.primary.toLowerCase().contains(_query)
+                        ? visible
+                        : cue.displayLines;
+                    final primary = resultLine(lines.primary, primaryLineStyle);
+                    final original = lines.original;
+                    return ListTile(
+                      contentPadding: AppControlMetrics.modalTilePadding,
+                      title: original == null
+                          ? primary
+                          : resultLine(original, secondaryLineStyle),
+                      subtitle: original == null ? null : primary,
+                      trailing: widget.onRepeat == null
+                          ? null
+                          : repeatButton(cue),
+                      onTap: () {
+                        _closeSearch(returnToPlayback: false);
+                        _scrollToIndex(index, animate: false);
+                        _seekToFocusedSubtitle();
+                      },
+                    );
+                  },
+                ).withWindowsSmoothScroll(),
+              ),
+            );
+      final content = AppSolidSurfaceScope(
+        child: Material(
+          type: MaterialType.transparency,
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.all(AppSpacing.xs),
+                child: Row(
+                  spacing: AppSpacing.xs,
+                  children: [
+                    Expanded(
+                      child: AppSearchCapsule(
+                        controller: _searchController,
+                        focusNode: _searchFocusNode,
+                        hintText: i18n.tr('subtitle_search'),
+                        onChanged: _search,
+                        suffixIcon: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            if (_searchController.text.isNotEmpty)
+                              IconButton(
+                                style: appCompactIconButtonStyle(
+                                  size: AppPageHeaderMetrics.buttonSize,
+                                  iconSize: AppControlMetrics.buttonIconSize,
+                                  shape: HeaderFloatingButton.highlightShape,
+                                  foregroundColor: cs.onSurfaceVariant,
+                                ),
+                                tooltip: i18n.tr('clear'),
+                                icon: const Icon(Icons.close_rounded),
+                                onPressed: () {
+                                  _searchController.clear();
+                                  _search('');
+                                  _searchFocusNode.requestFocus();
+                                },
+                              ),
+                            Padding(
+                              padding: EdgeInsetsDirectional.only(
+                                start: _searchController.text.isEmpty ? 8 : 0,
+                                end: 12,
+                              ),
+                              child: Text(
+                                '${matches.length}',
+                                key: const ValueKey(
+                                  'subtitle_search_match_count',
+                                ),
+                                style: theme.textTheme.labelMedium?.copyWith(
+                                  color: cs.onSurfaceVariant,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    HeaderFloatingButton(
+                      child: IconButton(
+                        key: const ValueKey('subtitle_search_close_button'),
+                        tooltip: i18n.tr('close'),
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: _closeSearch,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Divider(
+                height: 1,
+                thickness: 1,
+                color: appOverlayBorderColor(cs, tokens),
+              ),
+              Expanded(child: resultsList),
+            ],
+          ),
+        ),
+      );
+      final panel = SizedBox.expand(
+        key: const ValueKey('subtitle_search_panel'),
+        child: AppGlassSurface(
+          enabled: tokens.barGlassEnabled,
+          backgroundColor: cs.surfaceContainerHigh.withValues(
+            alpha: tokens.barGlassEnabled ? 0.9 : 1.0,
+          ),
+          borderRadius: panelRadius,
+          child: DecoratedBox(
+            key: const ValueKey('subtitle_search_panel_surface'),
+            decoration: BoxDecoration(
+              borderRadius: panelRadius,
+              border: Border.all(
+                color: appOverlayBorderColor(cs, tokens, elevated: true),
+              ),
+            ),
+            child: content,
+          ),
+        ),
+      );
+      return Positioned.fill(
+        child: platform == TargetPlatform.windows
+            ? panel
+            : ScrollConfiguration(
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(scrollbars: false),
+                child: panel,
+              ),
+      );
+    }
+
     Widget buildSeekBar(BuildContext context, bool narrowLandscape) {
       const seekBarHeight = 44.0;
       final seekBarTop = max(0.0, (_viewportHeight - seekBarHeight) / 2);
@@ -914,9 +1206,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                 child: IgnorePointer(
                   child: CustomPaint(
                     painter: _DashedLinePainter(
-                      color: cs.primary.withValues(
-                        alpha: isDark ? 0.6 : 0.45,
-                      ),
+                      color: cs.primary.withValues(alpha: isDark ? 0.6 : 0.45),
                       fadeOutRight: !widget.isLandscape,
                     ),
                   ),
@@ -1080,7 +1370,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
             }
           }
         }
-        return SizedBox(
+        final timeline = SizedBox(
           key: const ValueKey('subtitle_timeline_viewport'),
           width: double.infinity,
           height: _viewportHeight,
@@ -1125,7 +1415,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                                 },
                                 itemBuilder: (context, localIndex) {
                                   final index = _windowStart + localIndex;
-                                  final lines = widget.cues[index].displayLines;
+                                  final lines = widget.cues[index]
+                                      .displayLinesForMode(widget.displayMode);
                                   return _TimelineSubtitleRow(
                                     key: ValueKey<int>(index),
                                     index: index,
@@ -1166,6 +1457,15 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
               ),
             ),
           ),
+        );
+        return Stack(
+          children: [
+            timeline,
+            if (_matches case final matches?)
+              searchPanel(matches)
+            else
+              toolbar(),
+          ],
         );
       },
     );
@@ -1250,9 +1550,7 @@ class _TimelineSubtitleSeekButtonState
           decoration: BoxDecoration(
             shape: BoxShape.circle,
             color: fillColor,
-            border: focused
-                ? Border.all(color: cs.onSurface, width: 2)
-                : null,
+            border: focused ? Border.all(color: cs.onSurface, width: 2) : null,
           ),
           child: child,
         );
@@ -1287,10 +1585,7 @@ class _TimelineSubtitleSeekButtonState
               behavior: HitTestBehavior.opaque,
               onTap: widget.onTap,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(
-                  minWidth: 44,
-                  minHeight: 44,
-                ),
+                constraints: const BoxConstraints(minWidth: 44, minHeight: 44),
                 child: Center(
                   child: Container(
                     key: const ValueKey('subtitle_timeline_seek_pill'),
@@ -1307,9 +1602,7 @@ class _TimelineSubtitleSeekButtonState
                               mainAxisSize: MainAxisSize.min,
                               children: [
                                 widget.cueTime,
-                                SizedBox(
-                                  width: widget.narrowLandscape ? 4 : 6,
-                                ),
+                                SizedBox(width: widget.narrowLandscape ? 4 : 6),
                                 playButton,
                               ],
                             ),
@@ -1427,6 +1720,16 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
             ? CrossAxisAlignment.start
             : CrossAxisAlignment.center,
         children: [
+          if (widget.original case final original?) ...[
+            AnimatedDefaultTextStyle(
+              duration: styleDuration,
+              curve: Curves.easeOutCubic,
+              style: _secondaryStyle(layoutStyle),
+              textAlign: align,
+              child: Text(original, textAlign: align),
+            ),
+            const SizedBox(height: 4),
+          ],
           AnimatedDefaultTextStyle(
             duration: styleDuration,
             curve: Curves.easeOutCubic,
@@ -1438,16 +1741,6 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
               textAlign: align,
             ),
           ),
-          if (widget.original case final original?) ...[
-            const SizedBox(height: 4),
-            AnimatedDefaultTextStyle(
-              duration: styleDuration,
-              curve: Curves.easeOutCubic,
-              style: _secondaryStyle(layoutStyle),
-              textAlign: align,
-              child: Text(original, textAlign: align),
-            ),
-          ],
         ],
       ),
     );
@@ -1477,10 +1770,7 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
                 widget.textHorizontalPadding,
                 widget.textVerticalPadding,
               ),
-              child: Align(
-                alignment: alignment,
-                child: textColumn,
-              ),
+              child: Align(alignment: alignment, child: textColumn),
             ),
           ),
         ),

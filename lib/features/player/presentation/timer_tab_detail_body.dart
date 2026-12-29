@@ -5,10 +5,10 @@ extension _TimerTabDetailBody on _TimerTabState {
     required Widget body,
     required Widget? footer,
   }) {
-    const contentPadding = EdgeInsets.symmetric(horizontal: 14);
+    const contentPadding = EdgeInsets.symmetric(horizontal: AppSpacing.md);
     return SizedBox.expand(
       child: Padding(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(vertical: AppSpacing.sm),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -71,7 +71,7 @@ extension _TimerTabDetailBody on _TimerTabState {
                   : i18n.tr('counting_down'),
             ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: AppSpacing.xs),
           if (timerConfigured)
             _CountdownCard(
               timerState: timerState,

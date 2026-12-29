@@ -339,7 +339,9 @@ class _CollectionPickerState extends ConsumerState<_CollectionPicker> {
                                       child: Text(language.tr('my_load_more')),
                                     )
                                   : TextButton(
-                                      style: appTextButtonStyle(),
+                                      style: appCompactTextButtonStyle(
+                                        platform: Theme.of(context).platform,
+                                      ),
                                       onPressed: () =>
                                           _load(more: _more, retry: _failed),
                                       child: Text(

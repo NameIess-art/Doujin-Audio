@@ -25,6 +25,7 @@
 using namespace winrt::Windows::Media;
 namespace {
 constexpr int kControlId = 0x4100;
+constexpr UINT kMediaSeek = WM_APP + 54;
 constexpr UINT kMediaAction = WM_APP + 41;
 constexpr UINT kAudioEndpointChanged = WM_APP + 44;
 constexpr UINT kTaskbarCoverReady = WM_APP + 53;
@@ -895,6 +896,7 @@ void MediaControls::Initialize() {
   }
 }
 MediaControls::~MediaControls() {
+  ResetTimeline();
   if (window_minmax_hook_) {
     RemovePropW(window_, kPreviewOwner);
     UnhookWindowsHookEx(window_minmax_hook_);
@@ -940,7 +942,77 @@ MediaControls::~MediaControls() {
     } catch (const winrt::hresult_error&) {}
   }
 }
+void MediaControls::UpdateProgress() {
+  if (!taskbar_) return;
+  const auto state = duration_ms_ <= 0 ? TBPF_NOPROGRESS
+      : timeline_playing_ ? TBPF_NORMAL : TBPF_PAUSED;
+  if (progress_state_ != state) {
+    if (FAILED(taskbar_->SetProgressState(window_, state))) return;
+    progress_state_ = state;
+    progress_percent_ = -1;
+  }
+  if (state == TBPF_NOPROGRESS) return;
+  const int percent = static_cast<int>(position_ms_ * 100 / duration_ms_);
+  if (percent != progress_percent_ &&
+      SUCCEEDED(taskbar_->SetProgressValue(window_, position_ms_, duration_ms_))) {
+    progress_percent_ = percent;
+  }
+}
+
+void MediaControls::ResetTimeline() {
+  if (controls_ && position_token_) {
+    try {
+      controls_.PlaybackPositionChangeRequested(*position_token_);
+    } catch (const winrt::hresult_error&) {}
+    position_token_.reset();
+  }
+  if (controls_ && duration_ms_ > 0) {
+    try {
+      controls_.UpdateTimelineProperties(SystemMediaTransportControlsTimelineProperties{});
+    } catch (const winrt::hresult_error&) {}
+  }
+  duration_ms_ = position_ms_ = 0;
+  timeline_revision_ = 0;
+  UpdateProgress();
+}
+
+void MediaControls::UpdateTimeline(int64_t position, int64_t duration,
+                                   bool playing, int revision) {
+  if (duration <= 0 || private_playback_) {
+    ResetTimeline();
+    return;
+  }
+  if (timeline_revision_ != revision) {
+    ResetTimeline();
+    timeline_revision_ = revision;
+  }
+  duration_ms_ = duration;
+  position_ms_ = std::clamp<int64_t>(position, 0, duration);
+  timeline_playing_ = playing;
+  UpdateProgress();
+  if (!controls_ || !active_) return;
+  try {
+    using winrt::Windows::Foundation::TimeSpan;
+    SystemMediaTransportControlsTimelineProperties timeline;
+    timeline.StartTime(TimeSpan::zero());
+    timeline.MinSeekTime(TimeSpan::zero());
+    timeline.EndTime(TimeSpan{duration_ms_ * 10000});
+    timeline.MaxSeekTime(timeline.EndTime());
+    timeline.Position(TimeSpan{position_ms_ * 10000});
+    controls_.UpdateTimelineProperties(timeline);
+    if (!position_token_) {
+      position_token_ = controls_.PlaybackPositionChangeRequested(
+          [window = window_, revision](auto const&, auto const& args) {
+            const auto ms = args.RequestedPlaybackPosition().count() / 10000;
+            PostMessageW(window, kMediaSeek, static_cast<WPARAM>(revision),
+                         static_cast<LPARAM>(ms));
+          });
+    }
+  } catch (const winrt::hresult_error&) {}
+}
+
 void MediaControls::Clear() {
+  ResetTimeline();
   pending_session_.reset();
   any_playing_ = false;
   private_playback_ = false;
@@ -977,6 +1049,12 @@ flutter::EncodableMap MediaControls::HotkeyStatus() {
 }
 std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
                                                         LPARAM lp) {
+  if (message == kMediaSeek) {
+    if (!active_ || private_playback_ || !position_token_ ||
+        wp != static_cast<WPARAM>(timeline_revision_)) return std::string();
+    return "seek:" + std::to_string(timeline_revision_) + ":" +
+           std::to_string(std::clamp<int64_t>(lp, 0, duration_ms_));
+  }
   if (message == kMediaAction) {
     using Button = SystemMediaTransportControlsButton;
     switch (static_cast<Button>(wp)) {
@@ -1022,11 +1100,13 @@ std::optional<std::string> MediaControls::HandleMessage(UINT message, WPARAM wp,
     // Explorer creates a new toolbar after restart or restoring from the tray.
     thumbnail_added_ = false;
     taskbar_dark_ = TaskbarUsesDarkTheme();
+    progress_state_.reset();
     taskbar_.Reset();
     if (SUCCEEDED(CoCreateInstance(CLSID_TaskbarList, nullptr,
         CLSCTX_INPROC_SERVER, IID_PPV_ARGS(&taskbar_)))) {
       if (FAILED(taskbar_->HrInit())) taskbar_.Reset();
     }
+    UpdateProgress();
     UpdateThumbnailButtons();
     if (!thumbnail_cover_.empty()) {
       UpdateIconicBitmaps(window_, false, true);
@@ -1278,6 +1358,7 @@ void MediaControls::Update(const flutter::EncodableMap& payload) {
   const bool privacy = Flag(payload, "privatePlayback");
   if (privacy != private_playback_) {
     private_playback_ = privacy;
+    if (privacy) ResetTimeline();
     SetThumbnailCover(nullptr, nullptr);
   }
   if (!privacy) {
@@ -1305,7 +1386,11 @@ void MediaControls::ApplySession(const flutter::EncodableMap& selected, bool pla
   const auto title = TextView(selected, "title");
   const auto subtitle = TextView(selected, "subtitle");
   const auto art = TextView(selected, "artPath");
+  const bool first_activation = !active_;
   active_ = true;
+  if (first_activation && duration_ms_ > 0) {
+    UpdateTimeline(position_ms_, duration_ms_, timeline_playing_, timeline_revision_);
+  }
   has_next_ = Flag(selected, "hasNext");
   has_previous_ = Flag(selected, "hasPrevious");
   UpdateThumbnailButtons();

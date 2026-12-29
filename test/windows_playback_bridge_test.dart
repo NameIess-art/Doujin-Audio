@@ -170,6 +170,96 @@ void main() {
     expect(result.isOk, true, reason: result.errorOrNull);
   }
 
+  test('remote stalls seek once then reopen with backoff', () async {
+    final stallPlayers = <_Player>[];
+    var stallElapsed = Duration.zero;
+    final stallBridge = WindowsPlaybackBridge(
+      monotonicElapsed: () => stallElapsed,
+      idleReleaseDelay: Duration.zero,
+      stallRecoveryDelay: const Duration(milliseconds: 30),
+      readNativePlaylist: (player) async => _playlistJson(player),
+      createPlayer: () {
+        final platform = _Player();
+        stallPlayers.add(platform);
+        return Player(platformPlayer: platform);
+      },
+    )..startListening();
+    addTearDown(stallBridge.dispose);
+
+    final prepared = await stallBridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('https://example.com/one.wav'),
+      title: 'one',
+      autoPlay: true,
+    );
+    expect(prepared.isOk, isTrue);
+    final player = stallPlayers.single;
+    player.emitPosition(const Duration(seconds: 7));
+    player.setBuffering(true);
+    await Future<void>.delayed(Duration.zero);
+
+    stallElapsed = const Duration(milliseconds: 30);
+    await Future<void>.delayed(const Duration(milliseconds: 50));
+    expect(player.seeks, [const Duration(seconds: 7)]);
+    expect(player.opens, 1);
+
+    stallElapsed += const Duration(milliseconds: 60);
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    expect(player.opens, 2);
+    player.emitDuration(const Duration(minutes: 3));
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(player.seeks.last, const Duration(seconds: 7));
+
+    stallElapsed += const Duration(milliseconds: 120);
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    expect(player.opens, 2);
+    expect(player.seeks, hasLength(2));
+  });
+
+  test('manual seek restarts stall deadline and local files stay idle', () async {
+    final stallPlayers = <_Player>[];
+    var stallElapsed = Duration.zero;
+    final stallBridge = WindowsPlaybackBridge(
+      monotonicElapsed: () => stallElapsed,
+      idleReleaseDelay: Duration.zero,
+      stallRecoveryDelay: const Duration(milliseconds: 40),
+      readNativePlaylist: (player) async => _playlistJson(player),
+      createPlayer: () {
+        final platform = _Player();
+        stallPlayers.add(platform);
+        return Player(platformPlayer: platform);
+      },
+    )..startListening();
+    addTearDown(stallBridge.dispose);
+
+    await stallBridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('https://example.com/one.wav'),
+      title: 'one',
+      autoPlay: true,
+    );
+    final player = stallPlayers.single;
+    stallElapsed = const Duration(milliseconds: 25);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    await stallBridge.seek('one', const Duration(seconds: 5));
+    stallElapsed += const Duration(milliseconds: 20);
+    await Future<void>.delayed(const Duration(milliseconds: 25));
+    expect(player.seeks, hasLength(1));
+
+    await stallBridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('file:///C:/Music/local.wav'),
+      title: 'local',
+      autoPlay: true,
+    );
+    final opens = player.opens;
+    player.setBuffering(true);
+    stallElapsed += const Duration(milliseconds: 120);
+    await Future<void>.delayed(const Duration(milliseconds: 90));
+    expect(player.opens, opens);
+    expect(player.seeks, hasLength(1));
+  });
+
   test('chapter playback uses bounded media, relative seek and restored position', () async {
     const stream = 'https://v.weeab0o.xyz/RJ1.m3u8';
     final queue = [
@@ -2638,6 +2728,35 @@ void main() {
     expect(players.single.disposed, true);
     expect(bridge.playerForSession('one'), isNull);
     expect((await bridge.snapshot()).valueOrNull!.sessions, isEmpty);
+  });
+
+  test('pitch compensation stays within one safe tempo stage', () {
+    for (final (pitch, rate, tempo) in [(0.5, 24000, 2.0), (2.0, 96000, 0.5)]) {
+      final filter = windowsAudioFilter(NativeAudioEffects(
+        channelSwapEnabled: false,
+        state: AudioEffectsState(pitch: pitch),
+      ));
+      expect(filter, contains('aresample=48000,asetrate=$rate,aresample=48000,atempo=$tempo'));
+    }
+  });
+
+  test('mono precedes balance and orbit, limiter is last without makeup gain', () {
+    final effects = NativeAudioEffects(
+      channelSwapEnabled: true,
+      state: AudioEffectsState(
+        stereoWidth: 0,
+        panning: 0.5,
+        autoOrbitEnabled: true,
+        peakLimiterEnabled: true,
+        frontBack: 0.5,
+      ),
+    );
+    for (final path in [null, 'front.wav']) {
+      final filter = windowsAudioFilter(effects, spatialImpulsePath: path);
+      expect(filter, contains('c0=0.5*c0+0.5*c1|c1=0.5*c0+0.5*c1'));
+      expect(filter, contains('apulsator=mode=sine:hz=0.0625:amount=0.65,alimiter='));
+      expect(filter, contains('attack=5:release=50:asc=0:level=0'));
+    }
   });
 
   test('audio filters compose EQ normalization denoise and channel balance', () {

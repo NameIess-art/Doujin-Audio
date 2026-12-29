@@ -23,6 +23,11 @@ internal class NativeAudioEffectsController(
     var panning: Float = 0f
     var frontBack: Float = 0f
         private set
+    var pitch: Float = 1f
+    var stereoWidth: Float = 1f
+    var peakLimiterEnabled: Boolean = false
+    var autoOrbitEnabled: Boolean = false
+    var autoOrbitSpeed: Float = 1f
 
     fun audioProcessors(): Array<AudioProcessor> {
         // Media3 owns the processor's buffers and format on its playback thread.
@@ -37,7 +42,9 @@ internal class NativeAudioEffectsController(
     }
 
     fun apply(effects: NativeAudioEffects) {
-        if (shouldProcessFrontBack(effects.frontBack) && spatialResponses == null) {
+        if ((shouldProcessFrontBack(effects.frontBack) || effects.autoOrbitEnabled) &&
+            spatialResponses == null
+        ) {
             spatialResponses = loadSpatialResponses?.invoke()
         }
         channelSwapEnabled = effects.channelSwapEnabled
@@ -49,12 +56,17 @@ internal class NativeAudioEffectsController(
         volumeNormalizationEnabled = effects.volumeNormalizationEnabled
         panning = effects.panning
         frontBack = effects.frontBack
+        pitch = effects.pitch.coerceIn(0.5f, 2.0f)
+        stereoWidth = effects.stereoWidth.coerceIn(0f, 1f)
+        peakLimiterEnabled = effects.peakLimiterEnabled
+        autoOrbitEnabled = effects.autoOrbitEnabled
+        autoOrbitSpeed = effects.autoOrbitSpeed.coerceIn(0.5f, 2.0f)
         syncProcessors()
     }
 
     fun release() {
         volumeBalanceAudioProcessor = null
-        if (!shouldProcessFrontBack(frontBack)) {
+        if (!shouldProcessFrontBack(frontBack) && !autoOrbitEnabled) {
             spatialResponses = null
         }
     }
@@ -81,7 +93,12 @@ internal class NativeAudioEffectsController(
             },
             "volumeNormalizationEnabled" to volumeNormalizationEnabled,
             "panning" to panning.toDouble(),
-            "frontBack" to frontBack.toDouble()
+            "frontBack" to frontBack.toDouble(),
+            "pitch" to pitch.toDouble(),
+            "stereoWidth" to stereoWidth.toDouble(),
+            "peakLimiterEnabled" to peakLimiterEnabled,
+            "autoOrbitEnabled" to autoOrbitEnabled,
+            "autoOrbitSpeed" to autoOrbitSpeed.toDouble()
         )
     }
 
@@ -90,7 +107,12 @@ internal class NativeAudioEffectsController(
             panning = panning,
             channelSwapEnabled = channelSwapEnabled,
             frontBack = frontBack,
-            spatialResponses = spatialResponses
+            spatialResponses = spatialResponses,
+            stereoWidth = stereoWidth,
+            peakLimiterEnabled = peakLimiterEnabled,
+            noiseReductionEnabled = noiseReductionEnabled,
+            autoOrbitEnabled = autoOrbitEnabled,
+            autoOrbitSpeed = autoOrbitSpeed
         )
     }
 }

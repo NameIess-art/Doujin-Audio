@@ -693,7 +693,7 @@ class _PlaybackSecondaryControlsState
                 tooltipTheme.decoration ??
                 BoxDecoration(
                   color: cs.inverseSurface.withValues(alpha: 0.92),
-                  borderRadius: const BorderRadius.all(Radius.circular(4)),
+                  borderRadius: AppRadius.borderMicro,
                 ),
             child: Center(
               widthFactor: 1,
@@ -1133,7 +1133,8 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
         initialValue: '${(initialVolume * 100).round()}',
         keyboardType: TextInputType.number,
         decoration: InputDecoration(hintText: i18n.tr('volume_range_hint')),
-        invalidMessage: '${i18n.tr('network_invalid_value')} (${i18n.tr('volume_range_hint')}%)',
+        invalidMessage:
+            '${i18n.tr('network_invalid_value')} (${i18n.tr('volume_range_hint')}%)',
         cancelLabel: i18n.tr('cancel'),
         submitLabel: i18n.tr('confirm'),
         parse: (text) {
@@ -1497,11 +1498,10 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
           constraints: widget.constraints,
           padding: EdgeInsets.zero,
           style: appTransportIconButtonStyle(
-            IconButton.styleFrom(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            playbackIconColors(
               foregroundColor: iconColor,
               disabledForegroundColor: iconColor.withValues(alpha: 0.35),
-            ),
+            ).copyWith(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
           ),
           onPressed: widget.enabled ? _handlePressed : null,
           onLongPress: widget.enabled && widget.onHold != null

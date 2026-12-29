@@ -15,6 +15,7 @@ import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dar
 import 'package:doujin_audio/features/asmr/domain/asmr_download.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_download_page.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
@@ -634,6 +635,7 @@ void main() {
         ).copyWith(
           totalBytes: 9999999999,
           downloadedBytes: 1024000000,
+          bytesPerSecond: scenario.width == 320 ? 0 : 1000000,
           totalFiles: 12,
           completedFiles: 5,
           skippedFiles: 3,
@@ -665,6 +667,20 @@ void main() {
         expect(size, findsOneWidget);
         expect(find.text('8 / 12'), findsOneWidget);
         expect(find.text('10.2%'), findsOneWidget);
+        if (task.bytesPerSecond == 0) {
+          expect(
+            find.descendant(
+              of: find.byType(AsmrDownloadTaskProgressSection),
+              matching: find.text(''),
+            ),
+            findsNothing,
+          );
+        } else {
+          final remaining = i18n.tr('asmr_download_remaining', {
+            'time': '02:29:36',
+          });
+          expect(find.textContaining(remaining), findsOneWidget);
+        }
         final statusRect = tester.getRect(status);
         final sizeRect = tester.getRect(size);
         final actions = find.descendant(
@@ -679,10 +695,20 @@ void main() {
           );
         }
         final cardRect = tester.getRect(find.byType(AsmrDownloadTaskCard));
+        final cardPadding = AppControlMetrics.cardContentPadding;
         for (final textRect in [statusRect, sizeRect]) {
-          expect(textRect.left, greaterThanOrEqualTo(cardRect.left + 16));
-          expect(textRect.right, lessThanOrEqualTo(cardRect.right - 16));
-          expect(textRect.bottom, lessThanOrEqualTo(cardRect.bottom - 16));
+          expect(
+            textRect.left,
+            greaterThanOrEqualTo(cardRect.left + cardPadding.left),
+          );
+          expect(
+            textRect.right,
+            lessThanOrEqualTo(cardRect.right - cardPadding.right),
+          );
+          expect(
+            textRect.bottom,
+            lessThanOrEqualTo(cardRect.bottom - cardPadding.bottom),
+          );
         }
         expect(statusRect.overlaps(sizeRect), isFalse);
         if (scenario.platform == TargetPlatform.windows) {
@@ -691,15 +717,15 @@ void main() {
             of: find.byType(AsmrDownloadTaskCard),
             matching: find.byIcon(Icons.circle),
           );
-          expect(tester.getRect(dot).left, cardRect.left + 16);
-          expect(statusRect.left, tester.getRect(dot).right + 6);
+          expect(tester.getRect(dot).left, cardRect.left + cardPadding.left);
+          expect(statusRect.left, tester.getRect(dot).right + AppSpacing.tight);
           expect(
             tester.widget<Icon>(dot).color,
             tester.widget<LinearProgressIndicator>(
               find.byType(LinearProgressIndicator),
             ).color,
           );
-          expect(sizeRect.right, cardRect.right - 16);
+          expect(sizeRect.right, cardRect.right - cardPadding.right);
         }
         expect(tester.takeException(), isNull);
       }, variant: TargetPlatformVariant({scenario.platform}));
@@ -854,6 +880,16 @@ class _RecordingResumeDownloadManager extends AsmrDownloadManager {
   final removedEntries = <String>[];
   final deletedContents = <String>[];
   var pauseCalls = 0;
+
+  @override
+  Future<void> clearCompleted(Iterable<String> visibleIds) async {
+    for (final id in visibleIds) {
+      if (getTask(id)?.status == AsmrDownloadTaskStatus.completed) {
+        removedEntries.add(id);
+      }
+    }
+    await super.clearCompleted(visibleIds);
+  }
 
   @override
   Future<void> cancelTask(

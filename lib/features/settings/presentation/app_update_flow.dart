@@ -169,6 +169,7 @@ class AppUpdateFlow {
             if (info.releaseUrl.trim().isNotEmpty)
               AppLabelledButton(
                 TextButton.icon,
+                style: appCompactTextButtonStyle(platform: theme.platform),
                 onPressed: () => unawaited(
                   _openReleasePageWithFeedback(dialogContext, info.releaseUrl),
                 ),

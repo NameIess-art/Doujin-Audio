@@ -519,7 +519,6 @@ final class AsmrDownloadTaskPersistence {
 
       _onSnapshotCaptured?.call();
       final tasks = _currentTasks()
-          .where((task) => task.status != AsmrDownloadTaskStatus.completed)
           .map(_persistenceSnapshot)
           .toList(growable: false);
       final fileMetadata = {
@@ -783,17 +782,14 @@ decodePersistedDownloadTasks(String payload) {
         taskJson.remove('fileEntityTags');
       }
       final restored = downloadTaskFromJson(taskJson);
-      final preserveFailed =
-          restored.task.status == AsmrDownloadTaskStatus.failed;
       tasks.add(
         PersistedDownloadTask(
           task: restored.task.copyWith(
-            status: preserveFailed
-                ? AsmrDownloadTaskStatus.failed
-                : AsmrDownloadTaskStatus.paused,
             fileRetryAttempts: const {},
             manuallyRetryingFilePaths: const {},
-            message: preserveFailed ? restored.task.message : 'paused',
+            message: restored.task.status == AsmrDownloadTaskStatus.paused
+                ? 'paused'
+                : restored.task.message,
           ),
           createdOutputPaths: restored.createdOutputPaths,
           createdJsonDocuments: restored.createdJsonDocuments,
@@ -889,15 +885,11 @@ PersistedDownloadTask downloadTaskFromJson(Map<String, dynamic> json) {
         (json['automaticFileRetryCount'] as num?)?.toInt() ??
             kMaxAsmrDownloadRetryCount,
       ),
-      status:
-          _enumByName(
-                AsmrDownloadTaskStatus.values,
-                json['status'],
-                AsmrDownloadTaskStatus.paused,
-              ) ==
-              AsmrDownloadTaskStatus.failed
-          ? AsmrDownloadTaskStatus.failed
-          : AsmrDownloadTaskStatus.paused,
+      status: switch (json['status']) {
+        'completed' => AsmrDownloadTaskStatus.completed,
+        'failed' => AsmrDownloadTaskStatus.failed,
+        _ => AsmrDownloadTaskStatus.paused,
+      },
       totalFiles: _jsonInt(json['totalFiles']),
       completedFiles: _jsonInt(json['completedFiles']),
       skippedFiles: _jsonInt(json['skippedFiles']),

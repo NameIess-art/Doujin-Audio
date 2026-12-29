@@ -625,6 +625,15 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             )
             ParsedPlaybackCommand { service -> service.setAudioEffects(sessionId, effects) }
         }
+        NativePlaybackMethods.SET_AB_LOOP -> {
+            val sessionId = arguments.requiredString("sessionId")
+            val startMs = arguments.optionalLong("startMs")
+            val endMs = arguments.optionalLong("endMs")
+            ParsedPlaybackCommand(
+                sessionId = sessionId,
+                dispatchInactive = { channelSuccess(false) }
+            ) { service -> service.setAbLoop(sessionId, startMs, endMs) }
+        }
         NativePlaybackMethods.REMOVE_SESSION -> {
             val sessionId = arguments.requiredString("sessionId")
             ParsedPlaybackCommand(cancelPendingStartForSession = sessionId, dispatchInactive = { context ->
@@ -658,11 +667,14 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                 arguments.requiredBoolean("pauseOnTransientAudioFocusLoss")
             val resumeAfterTransientAudioFocusGain =
                 arguments.requiredBoolean("resumeAfterTransientAudioFocusGain")
+            val softTransitionFade = arguments.optionalBoolean("softTransitionFade", false)
+            val resumeOnHeadphoneReconnect =
+                arguments.optionalBoolean("resumeOnHeadphoneReconnect", false)
             ParsedPlaybackCommand(dispatchInactive = { context ->
                 NativePlaybackStateStore.savePlaybackBehavior(context, StoredPlaybackBehavior(
                     pauseOnAudioDeviceDisconnect, requestAudioFocus,
                     pauseOnTransientAudioFocusLoss, resumeAfterTransientAudioFocusGain, privatePlayback,
-                    headphonesOnly
+                    headphonesOnly, softTransitionFade, resumeOnHeadphoneReconnect
                 ))
                 channelSuccess(null)
             }) { service ->
@@ -672,7 +684,9 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                     pauseOnAudioDeviceDisconnect = pauseOnAudioDeviceDisconnect,
                     requestAudioFocus = requestAudioFocus,
                     pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss,
-                    resumeAfterTransientAudioFocusGain = resumeAfterTransientAudioFocusGain
+                    resumeAfterTransientAudioFocusGain = resumeAfterTransientAudioFocusGain,
+                    softTransitionFade = softTransitionFade,
+                    resumeOnHeadphoneReconnect = resumeOnHeadphoneReconnect
                 )
             }
         }

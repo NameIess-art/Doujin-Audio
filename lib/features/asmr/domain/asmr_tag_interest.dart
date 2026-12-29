@@ -30,9 +30,16 @@ class AsmrTag {
 }
 
 class AsmrTagInterest {
-  const AsmrTagInterest({required this.tag, required this.weight});
+  const AsmrTagInterest({
+    required this.tag,
+    required this.weight,
+    double? score,
+  }) : score = score ?? weight;
   final AsmrTag tag;
+
+  /// Unadjusted listening minutes, independent of recommendation decay.
   final double weight;
+  final double score;
 }
 
 class _AsmrInterestDirectory {
@@ -89,6 +96,33 @@ class AsmrTagPreferences {
   _AsmrInterestDirectory _directory = _AsmrInterestDirectory();
   Map<String, AsmrTag> get tags => _directory.view;
   final Map<String, double> learned = {};
+  final Map<String, int> _lastLearnedAt = {};
+  final Map<String, Map<String, double>> _resetOffsets = {};
+
+  bool resetLearning(String key) {
+    var changed = learned.remove(key) != null;
+    _lastLearnedAt.remove(key);
+    // Peer counters are cumulative. Ignore the portion already cleared when
+    // the same snapshot is imported again, while accepting new minutes.
+    for (final device in deviceLearned.entries) {
+      final minutes = device.value.remove(key);
+      if (minutes == null) continue;
+      final offsets = _resetOffsets.putIfAbsent(device.key, () => {});
+      offsets[key] = (offsets[key] ?? 0) + minutes;
+      changed = true;
+    }
+    if (changed) _updatedAtMs = DateTime.now().millisecondsSinceEpoch;
+    return changed;
+  }
+
+  double learningScore(String key, int nowMs) {
+    final minutes = learned[key] ?? 0;
+    final last = _lastLearnedAt[key];
+    if (last == null || manualInterests.contains(key)) return minutes;
+    final age = (nowMs - last) / Duration.millisecondsPerDay;
+    return age <= 90 ? minutes : minutes / (1 + (age - 90) / 900);
+  }
+
   final Set<String> manualInterests = {};
   final Set<String> excluded = {};
   final Map<String, int> selectionUpdatedAt = {};
@@ -233,7 +267,14 @@ class AsmrTagPreferences {
             selectionUpdatedAt[tag.key] = ts;
           }
         }
-        for (final weights in deviceLearned.values) {
+        final last = _lastLearnedAt.remove(key);
+        if (last != null && last > (_lastLearnedAt[tag.key] ?? 0)) {
+          _lastLearnedAt[tag.key] = last;
+        }
+        for (final weights in [
+          ...deviceLearned.values,
+          ..._resetOffsets.values,
+        ]) {
           if (weights.remove(key) case final double w) {
             weights[tag.key] = (weights[tag.key] ?? 0) + w;
           }
@@ -259,12 +300,19 @@ class AsmrTagPreferences {
       rankedListeningInterests.take(limit).toList(growable: false);
 
   List<AsmrTagInterest> get rankedListeningInterests {
+    final now = DateTime.now().millisecondsSinceEpoch;
     final values = learned.entries
         .where((e) => e.value > 0 && tags.containsKey(e.key))
-        .map((e) => AsmrTagInterest(tag: tags[e.key]!, weight: e.value))
+        .map(
+          (e) => AsmrTagInterest(
+            tag: tags[e.key]!,
+            weight: e.value,
+            score: learningScore(e.key, now),
+          ),
+        )
         .toList();
     values.sort((a, b) {
-      final order = b.weight.compareTo(a.weight);
+      final order = b.score.compareTo(a.score);
       return order == 0 ? a.tag.name.compareTo(b.tag.name) : order;
     });
     return values;
@@ -344,6 +392,8 @@ class AsmrTagPreferences {
     };
   }
 
+  Map<String, int> get lastLearnedAt => Map.unmodifiable(_lastLearnedAt);
+
   bool mergeCrossPlatformSync({
     required String localDeviceId,
     required Iterable<AsmrTag> incomingTags,
@@ -352,6 +402,7 @@ class AsmrTagPreferences {
     required Map<String, int> peerSelectionUpdatedAt,
     required int? peerUpdatedAtMs,
     required Map<String, Map<String, double>> peerDeviceLearned,
+    Map<String, int> peerLastLearnedAt = const {},
   }) {
     var changed = false;
     snapshotDeviceLearned(localDeviceId);
@@ -369,14 +420,26 @@ class AsmrTagPreferences {
         () => <String, double>{},
       );
       for (final weightEntry in entry.value.entries) {
-        final value = weightEntry.value;
-        if (!value.isFinite || value <= 0) continue;
+        if (!weightEntry.value.isFinite || weightEntry.value <= 0) continue;
         final resolvedKey = canonicalKey(weightEntry.key);
+        final value =
+            weightEntry.value - (_resetOffsets[entry.key]?[resolvedKey] ?? 0);
+        if (value <= 0) continue;
         final existing = localPeerMap[resolvedKey] ?? 0;
         if (value > existing + 1e-6) {
           localPeerMap[resolvedKey] = value;
           changed = true;
         }
+      }
+    }
+
+    final mappedPeerLastLearned = <String, int>{};
+    for (final entry in peerLastLearnedAt.entries) {
+      if (entry.value <= 0) continue;
+      final k = canonicalKey(entry.key);
+      final prev = mappedPeerLastLearned[k];
+      if (prev == null || entry.value > prev) {
+        mappedPeerLastLearned[k] = entry.value;
       }
     }
 
@@ -393,8 +456,17 @@ class AsmrTagPreferences {
       }
       for (final entry in recomputed.entries) {
         final current = learned[entry.key] ?? 0;
+        final peerTs = mappedPeerLastLearned[entry.key] ?? peerUpdatedAtMs;
         if (entry.value > current + 1e-6) {
           learned[entry.key] = entry.value;
+          if (peerTs != null && peerTs > (_lastLearnedAt[entry.key] ?? 0)) {
+            _lastLearnedAt[entry.key] = peerTs;
+          }
+          changed = true;
+        } else if (peerTs != null &&
+            current > 0 &&
+            peerTs > (_lastLearnedAt[entry.key] ?? 0)) {
+          _lastLearnedAt[entry.key] = peerTs;
           changed = true;
         }
       }
@@ -490,6 +562,7 @@ class AsmrTagPreferences {
     final epoch = batchId.substring(0, split);
     final sequence = int.parse(batchId.substring(split + 1));
     if (sequence <= (consumedSequences[epoch] ?? -1)) return false;
+    final now = DateTime.now().millisecondsSinceEpoch;
     var learnedChanged = false;
     for (final contribution in contributions) {
       final keys = contribution.tags
@@ -503,9 +576,10 @@ class AsmrTagPreferences {
           contribution.duration.inMilliseconds / Duration.millisecondsPerMinute;
       for (final key in keys) {
         learned[key] = (learned[key] ?? 0) + minutes;
+        _lastLearnedAt[key] = now;
       }
     }
-    if (learnedChanged) _updatedAtMs = DateTime.now().millisecondsSinceEpoch;
+    if (learnedChanged) _updatedAtMs = now;
     consumedSequences[epoch] = sequence;
     return true;
   }
@@ -546,12 +620,15 @@ class AsmrTagPreferences {
     final result = <String, double>{};
     final listened = rankedInterests
         .where(
-          (entry) => entry.weight.isFinite && !excluded.contains(entry.tag.key),
+          (entry) =>
+              entry.score.isFinite &&
+              entry.score > 0 &&
+              !excluded.contains(entry.tag.key),
         )
         .toList(growable: false);
-    final maximum = listened.isEmpty ? 0.0 : listened.first.weight;
+    final maximum = listened.isEmpty ? 0.0 : listened.first.score;
     final weights = <String, double>{
-      for (final entry in listened) entry.tag.key: entry.weight / maximum,
+      for (final entry in listened) entry.tag.key: entry.score / maximum,
       for (final key in manualInterests)
         if (!excluded.contains(key)) key: 1,
     };
@@ -572,6 +649,10 @@ class AsmrTagPreferences {
     final next = AsmrTagPreferences(limit: limit)
       .._directory = _directory
       ..learned.addAll(learned)
+      .._lastLearnedAt.addAll(_lastLearnedAt)
+      .._resetOffsets.addAll({
+        for (final e in _resetOffsets.entries) e.key: Map.of(e.value),
+      })
       ..manualInterests.addAll(manualInterests)
       ..excluded.addAll(excluded)
       ..selectionUpdatedAt.addAll(selectionUpdatedAt)
@@ -611,6 +692,8 @@ class AsmrTagPreferences {
 
   Map<String, Object?> _tasteJson() => {
     'learned': learned,
+    if (_lastLearnedAt.isNotEmpty) 'lastLearnedAt': _lastLearnedAt,
+    if (_resetOffsets.isNotEmpty) 'resetOffsets': _resetOffsets,
     'manualInterests': manualInterests.toList(),
     'excluded': excluded.toList(),
     if (selectionUpdatedAt.isNotEmpty) 'selectionUpdatedAt': selectionUpdatedAt,
@@ -668,16 +751,30 @@ class AsmrTagPreferences {
         (key, value) => MapEntry(key.toString(), (value as num).toInt()),
       ),
     );
+    final times = json['lastLearnedAt'] as Map? ?? const {};
+    for (final key in state.learned.keys) {
+      final timestamp = times[key] ?? json[updatedAtMsKey];
+      if (timestamp is int && timestamp > 0) {
+        state._lastLearnedAt[key] = timestamp;
+      }
+    }
     final rawDeviceLearned = json['deviceLearned'];
-    if (rawDeviceLearned is Map) {
+    void readCounters(
+      Object? rawDeviceLearned,
+      Map<String, Map<String, double>> target,
+    ) {
+      if (rawDeviceLearned is! Map) return;
       for (final entry in rawDeviceLearned.entries) {
         final weights = entry.value;
         if (weights is! Map) continue;
-        state.deviceLearned[entry.key.toString()] = weights.map(
+        target[entry.key.toString()] = weights.map(
           (k, v) => MapEntry(k.toString(), (v as num).toDouble()),
         );
       }
     }
+
+    readCounters(rawDeviceLearned, state.deviceLearned);
+    readCounters(json['resetOffsets'], state._resetOffsets);
     state.consumedSequences.addAll(
       (json['sequences'] as Map? ?? {}).map(
         (key, value) => MapEntry(key.toString(), (value as num).toInt()),

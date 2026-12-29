@@ -11,3 +11,7 @@ abstract interface class PlaybackTrackCache {
   void releaseOwner(String ownerId);
   Future<void> dispose();
 }
+
+abstract interface class PlaybackCacheReader {
+  Future<String?> findCachedTrackPath(MusicTrack track, {String? playedPath});
+}

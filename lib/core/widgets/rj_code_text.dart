@@ -1,13 +1,17 @@
 import 'package:flutter/material.dart';
 
-TextSpan rjCodeSpan(String digits, {TextStyle? style, Color? markColor}) =>
+TextSpan rjCodeSpan(
+  String digits, {
+  TextStyle? style,
+  Color? markColor,
+  String prefix = 'RJ',
+}) => TextSpan(
+  style: style,
+  children: [
     TextSpan(
-      style: style,
-      children: [
-        TextSpan(
-          text: 'RJ',
-          style: TextStyle(color: markColor, fontWeight: FontWeight.w900),
-        ),
-        if (digits.isNotEmpty) TextSpan(text: digits),
-      ],
-    );
+      text: prefix,
+      style: TextStyle(color: markColor, fontWeight: FontWeight.w900),
+    ),
+    if (digits.isNotEmpty) TextSpan(text: digits),
+  ],
+);

@@ -77,6 +77,16 @@ List<_SettingsSectionCard> _buildSettingsAsmrSection({
             );
           },
         ),
+        _SettingsDropdownTile<int>(
+          title: i18n.tr('asmr_download_speed_limit'),
+          icon: Icons.speed_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.asmrDownloadSpeedLimitMB ?? 0,
+          values: asmrDownloadSpeedLimits,
+          labelFor: (v) =>
+              v == 0 ? i18n.tr('asmr_download_unlimited') : '$v MB/s',
+          onSave: settings.setAsmrDownloadSpeedLimitMB,
+        ),
         _SettingsDropdownTile<AsmrDownloadConflictPolicy>(
           title: i18n.tr('asmr_download_conflict_setting'),
           icon: Icons.rule_folder_rounded,
@@ -123,6 +133,212 @@ List<_SettingsSectionCard> _buildSettingsAsmrSection({
     _SettingsSectionCard(
       title: i18n.tr('settings_group_download_files'),
       children: [
+        Consumer(
+          builder: (context, ref, _) {
+            final value = ref.watch(
+              settingsStateProvider.select(
+                (s) => s.value?.asmrDownloadGroups ?? 'all',
+              ),
+            );
+            final preset = AsmrDownloadPreset.values
+                .where((p) => p.groups == value)
+                .firstOrNull;
+            String groupLabel(AsmrDownloadFileGroup group) => switch (group) {
+              AsmrDownloadFileGroup.image => i18n.tr(
+                'asmr_download_file_group_image',
+              ),
+              AsmrDownloadFileGroup.subtitle => i18n.tr('subtitles'),
+              _ => group.name.toUpperCase(),
+            };
+            String formatCustomGroups(String raw) {
+              final names = raw.split(',').toSet();
+              final labels = [
+                for (final group in AsmrDownloadFileGroup.values)
+                  if (names.contains(group.name)) groupLabel(group),
+              ];
+              return labels.isEmpty ? raw.toUpperCase() : labels.join(', ');
+            }
+
+            return AppEntryInkWell(
+              borderRadius: AppRadius.borderCard,
+              onTap: () async {
+                var groups = value;
+                final platform = Theme.of(context).platform;
+                final android = platform == TargetPlatform.android;
+                Widget buildPicker(BuildContext context) => StatefulBuilder(
+                  builder: (context, update) {
+                    final names = groups.split(',').toSet();
+                    final title = i18n.tr('asmr_download_preset');
+                    const icon = Icons.checklist_rounded;
+                    const fileTypes = AsmrDownloadFileGroup.values;
+                    const columns = 4;
+                    Widget fileTypeRow(Iterable<AsmrDownloadFileGroup> row) =>
+                        Row(
+                          spacing: 8,
+                          children: [
+                            for (final group in row)
+                              Expanded(
+                                child: appNoPointerInkTheme(
+                                  context: context,
+                                  androidPressHighlight: true,
+                                  child: FilterChip(
+                                    materialTapTargetSize:
+                                        AppControlMetrics.compactTapTargetSize(
+                                          platform,
+                                        ),
+                                    labelPadding: EdgeInsets.zero,
+                                    label: Center(
+                                      child: FittedBox(
+                                        fit: BoxFit.scaleDown,
+                                        child: Text(groupLabel(group)),
+                                      ),
+                                    ),
+                                    selected:
+                                        groups == 'all' ||
+                                        names.contains(group.name),
+                                    onSelected: (checked) => update(() {
+                                      if (groups == 'all') {
+                                        names.addAll(
+                                          AsmrDownloadFileGroup.values.map(
+                                            (g) => g.name,
+                                          ),
+                                        );
+                                      }
+                                      names.remove('all');
+                                      if (checked) {
+                                        names.add(group.name);
+                                      } else {
+                                        names.remove(group.name);
+                                      }
+                                      groups = names.isEmpty
+                                          ? ''
+                                          : normalizeDownloadGroups(
+                                              names.join(','),
+                                            );
+                                    }),
+                                  ),
+                                ),
+                              ),
+                          ],
+                        );
+
+                    final content = SingleChildScrollView(
+                      padding: android ? AppBottomSheet.contentPadding : null,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Theme(
+                            data: AppEntryInkWell.entryTheme(context),
+                            child: ListTileTheme.merge(
+                              minTileHeight:
+                                  AppControlMetrics.modalTileMinHeight(
+                                    platform,
+                                  ),
+                              minVerticalPadding:
+                                  AppControlMetrics.modalTileMinVerticalPadding,
+                              shape: const RoundedRectangleBorder(
+                                borderRadius: AppRadius.borderCard,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  for (final option
+                                      in AsmrDownloadPreset.values)
+                                    ListTile(
+                                      contentPadding:
+                                          AppControlMetrics.modalTilePadding,
+                                      title: Text(
+                                        i18n.tr('asmr_preset_${option.name}'),
+                                      ),
+                                      trailing: groups == option.groups
+                                          ? Icon(
+                                              Icons.check_rounded,
+                                              color: cs.primary,
+                                            )
+                                          : null,
+                                      onTap: () =>
+                                          update(() => groups = option.groups),
+                                    ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(height: AppSpacing.xs),
+                          fileTypeRow(fileTypes.take(columns)),
+                          if (!android) const SizedBox(height: 8),
+                          fileTypeRow(fileTypes.skip(columns)),
+                        ],
+                      ),
+                    );
+                    final actions = AppBottomSheetActions(
+                      cancelLabel: i18n.tr('cancel'),
+                      confirmLabel: i18n.tr('confirm'),
+                      onCancel: () => Navigator.of(context).pop(),
+                      onConfirm: groups.isEmpty
+                          ? null
+                          : () => Navigator.of(context).pop(groups),
+                    );
+                    if (!android) {
+                      return AppDialog(
+                        title: title,
+                        icon: icon,
+                        content: content,
+                        actions: actions,
+                      );
+                    }
+                    return Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        Padding(
+                          padding: AppBottomSheet.headerPadding,
+                          child: AppBottomSheetHeader(icon: icon, title: title),
+                        ),
+                        Flexible(child: content),
+                        Padding(
+                          padding: AppBottomSheet.contentPadding,
+                          child: actions,
+                        ),
+                      ],
+                    );
+                  },
+                );
+                final picker = android
+                    ? AppBottomSheet.show<String>(
+                        context: context,
+                        builder: buildPicker,
+                      )
+                    : showAppDialog<String>(
+                        context: context,
+                        builder: buildPicker,
+                      );
+                final result = await picker;
+                if (result != null && result != value) {
+                  await settings.setAsmrDownloadGroups(result);
+                }
+              },
+              child: ListTile(
+                title: _SettingsTitleBlock(
+                  title: i18n.tr('asmr_download_preset'),
+                  subtitle: Text(
+                    preset == null
+                        ? formatCustomGroups(value)
+                        : i18n.tr('asmr_preset_${preset.name}'),
+                    softWrap: true,
+                  ),
+                ),
+                leading: _settingsIcon(Icons.checklist_rounded, cs.primary),
+                trailing: Icon(
+                  Icons.chevron_right_rounded,
+                  size: AppControlMetrics.standardIconSize,
+                  color: cs.onSurfaceVariant,
+                ),
+                contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+              ),
+            );
+          },
+        ),
         _SettingsSwitchTile(
           title: i18n.tr('asmr_download_save_metadata_setting'),
           icon: Icons.description_outlined,

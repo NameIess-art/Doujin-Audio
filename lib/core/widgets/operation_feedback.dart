@@ -15,6 +15,8 @@ class AppEmptyState extends StatelessWidget {
     this.actionLabel,
     this.onAction,
     this.actionIcon = Icons.add_rounded,
+    this.footer,
+    this.padding,
   });
 
   final IconData icon;
@@ -23,6 +25,8 @@ class AppEmptyState extends StatelessWidget {
   final String? actionLabel;
   final VoidCallback? onAction;
   final IconData actionIcon;
+  final Widget? footer;
+  final EdgeInsetsGeometry? padding;
 
   @override
   Widget build(BuildContext context) {
@@ -35,7 +39,7 @@ class AppEmptyState extends StatelessWidget {
         child: ConstrainedBox(
           constraints: BoxConstraints(maxWidth: tokens.compactContentMaxWidth),
           child: SingleChildScrollView(
-            padding: EdgeInsets.all(tokens.spaceXl),
+            padding: padding ?? EdgeInsets.all(tokens.spaceXl),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -58,12 +62,20 @@ class AppEmptyState extends StatelessWidget {
                 ],
                 if (actionLabel != null && onAction != null) ...[
                   SizedBox(height: tokens.spaceLg),
-                  AppLabelledButton(
-                    FilledButton.icon,
+                  AppPrimaryButton(
+                    expanded: false,
                     onPressed: onAction,
-                    icon: Icon(actionIcon),
-                    label: Text(actionLabel!),
+                    icon: actionIcon,
+                    label: actionLabel!,
                   ),
+                ],
+                if (footer != null) ...[
+                  SizedBox(
+                    height: actionLabel != null && onAction != null
+                        ? tokens.spaceSm
+                        : tokens.spaceLg,
+                  ),
+                  footer!,
                 ],
               ],
             ),

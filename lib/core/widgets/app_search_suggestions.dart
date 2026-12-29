@@ -80,7 +80,13 @@ class AppSearchSuggestionSection extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Padding(
-              padding: const EdgeInsets.only(bottom: 8),
+              padding: EdgeInsets.only(
+                bottom:
+                    theme.platform == TargetPlatform.android &&
+                        (onClear != null || canExpand)
+                    ? 0
+                    : AppSpacing.xs,
+              ),
               child: ConstrainedBox(
                 constraints: const BoxConstraints(minHeight: 32),
                 child: Row(
@@ -137,6 +143,9 @@ class AppSearchSuggestionSection extends StatelessWidget {
                           ),
                           if (onRetry != null)
                             TextButton(
+                              style: appCompactTextButtonStyle(
+                                platform: theme.platform,
+                              ),
                               onPressed: onRetry,
                               child: Text(retryLabel),
                             ),
@@ -166,25 +175,17 @@ class AppSearchSuggestionSection extends StatelessWidget {
     Color accent,
   ) {
     final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-    final dimension = isWindows ? 32.0 : AppControlMetrics.rowIconButtonTouchSize;
-    return SizedBox.square(
-      dimension: dimension,
-      child: IconButton(
-        onPressed: onPressed,
-        tooltip: tooltip,
-        padding: EdgeInsets.zero,
-        visualDensity: VisualDensity.compact,
-        style: appIconButtonStyle(
-          IconButton.styleFrom(
-            foregroundColor: accent,
-            minimumSize: Size.square(dimension),
-            maximumSize: Size.square(dimension),
-            padding: EdgeInsets.zero,
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-        icon: Icon(icon, size: 20),
+    return IconButton(
+      onPressed: onPressed,
+      tooltip: tooltip,
+      style: appCompactIconButtonStyle(
+        size: isWindows
+            ? AppControlMetrics.chipMinHeight
+            : AppControlMetrics.rowIconButtonTouchSize,
+        foregroundColor: accent,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
+      icon: Icon(icon),
     );
   }
 }
@@ -679,7 +680,7 @@ class AppElementChip extends StatelessWidget {
   static const _paddingWidth = 24.0;
   static const _verticalPadding = 12.0;
   static const _minHeight = AppControlMetrics.chipMinHeight;
-  static const _radius = BorderRadius.all(Radius.circular(8));
+  static const _radius = AppRadius.borderSmall;
   final String label;
   final double maxWidth;
   final Color accentColor;
@@ -1182,8 +1183,8 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppSpacing.tight,
+            runSpacing: AppSpacing.tight,
             children: [
               for (final (all, key, count) in [
                 (true, 'search_elements_all', elements?.all.length ?? 0),
@@ -1193,6 +1194,7 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
                   context: context,
                   androidPressHighlight: true,
                   child: ChoiceChip(
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                     mouseCursor: WidgetStateMouseCursor.clickable,
                     label: Text('${translate(key)} $count'),
                     showCheckmark: false,
@@ -1210,6 +1212,7 @@ class _AppSearchElementTabsState extends State<AppSearchElementTabs> {
                         _showFilters || widget.filters != emptySearchFilters;
                     return FilterChip(
                       key: const ValueKey('search_other_filters'),
+                      materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       label: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [

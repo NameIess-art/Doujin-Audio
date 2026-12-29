@@ -454,11 +454,19 @@ class RemoteLibraryController extends ChangeNotifier {
   }
 
   WebDavClient _createWebDavClient(RemoteMediaSource source) =>
-      _webDavClientFactory(
-        baseUri: Uri.parse(source.baseUrl),
-        username: source.username,
-        password: _secretsBySourceId[source.id],
-      );
+      source.allowInsecureTls &&
+          identical(_webDavClientFactory, _defaultWebDavFactory)
+      ? WebDavClient(
+          baseUri: Uri.parse(source.baseUrl),
+          username: source.username,
+          password: _secretsBySourceId[source.id],
+          allowInsecureTls: true,
+        )
+      : _webDavClientFactory(
+          baseUri: Uri.parse(source.baseUrl),
+          username: source.username,
+          password: _secretsBySourceId[source.id],
+        );
 
   Future<T> _withWebDavClient<T>(
     RemoteMediaSource source,
@@ -559,6 +567,7 @@ class RemoteLibraryController extends ChangeNotifier {
     String username = '',
     String? secret,
     String? existingSourceId,
+    bool allowInsecureTls = false,
   }) async {
     await initialize();
     final effectiveSecret = (secret != null && secret.isNotEmpty)
@@ -567,11 +576,20 @@ class RemoteLibraryController extends ChangeNotifier {
     final baseUri = _normalizeSourceBaseUri(baseUrl, type);
 
     if (type == RemoteMediaSourceType.webDav) {
-      final client = _webDavClientFactory(
-        baseUri: baseUri,
-        username: username.trim(),
-        password: effectiveSecret,
-      );
+      final client =
+          allowInsecureTls &&
+              identical(_webDavClientFactory, _defaultWebDavFactory)
+          ? WebDavClient(
+              baseUri: baseUri,
+              username: username.trim(),
+              password: effectiveSecret,
+              allowInsecureTls: true,
+            )
+          : _webDavClientFactory(
+              baseUri: baseUri,
+              username: username.trim(),
+              password: effectiveSecret,
+            );
       try {
         await client.testConnection();
       } finally {
@@ -641,6 +659,8 @@ class RemoteLibraryController extends ChangeNotifier {
     String username = '',
     String? secret,
     bool clearSecret = false,
+    bool? allowInsecureTls,
+    List<String>? extraRootPaths,
   }) async {
     await initialize();
     final baseUri = _normalizeSourceBaseUri(baseUrl, type);
@@ -653,6 +673,8 @@ class RemoteLibraryController extends ChangeNotifier {
         username: username.trim(),
         secret: secret,
         clearSecret: clearSecret,
+        allowInsecureTls: allowInsecureTls,
+        extraRootPaths: extraRootPaths,
       ),
     );
   }
@@ -680,6 +702,8 @@ class RemoteLibraryController extends ChangeNotifier {
     required String username,
     required String? secret,
     required bool clearSecret,
+    bool? allowInsecureTls,
+    List<String>? extraRootPaths,
     _LanInfo? verifiedPeer,
     _LanInfo? pairingCandidate,
   }) async {
@@ -802,6 +826,12 @@ class RemoteLibraryController extends ChangeNotifier {
       allowMetadataEdit:
           info?.allowMetadataEdit ??
           (sameEndpoint && existing.allowMetadataEdit),
+      allowInsecureTls: type == RemoteMediaSourceType.webDav
+          ? (allowInsecureTls ?? existing?.allowInsecureTls ?? false)
+          : false,
+      extraRootPaths: type == RemoteMediaSourceType.webDav
+          ? (extraRootPaths ?? existing?.extraRootPaths ?? const <String>[])
+          : const <String>[],
       pinnedWorkIds: existing?.pinnedWorkIds ?? const <String>[],
       excludedWorkIds: existing?.excludedWorkIds ?? const <String>[],
       createdAtMs:
@@ -821,6 +851,8 @@ class RemoteLibraryController extends ChangeNotifier {
         (existing.type != saved.type ||
             existing.baseUrl != saved.baseUrl ||
             existing.username != saved.username ||
+            existing.allowInsecureTls != saved.allowInsecureTls ||
+            !listEquals(existing.extraRootPaths, saved.extraRootPaths) ||
             previousSecret != effectiveSecret);
     if (existingIndex >= 0) {
       _sources[existingIndex] = saved;
@@ -1349,11 +1381,11 @@ class RemoteLibraryController extends ChangeNotifier {
 
   bool canCollectRemoteWork(RemoteLibraryWork work) {
     final source = sourceById(work.sourceId);
-    return source != null &&
-        source.isLan &&
+    if (source == null || !canEnterSource(source.id)) return false;
+    if (source.isWebDav) return true;
+    return source.isLan &&
         source.allowSync &&
         lanSyncEnabled &&
-        canEnterSource(source.id) &&
         work.collectionId?.startsWith('local:') == true;
   }
 
@@ -1429,12 +1461,29 @@ class RemoteLibraryController extends ChangeNotifier {
         }
         return await _syncService.syncWithLanServer(
           serverBaseUri: address,
+          sourceId: source.id,
           bearerToken: _lanToken(source),
         );
       } finally {
         unawaited(_syncExchanges.remove(sourceId));
       }
     });
+  }
+
+  Future<List<SyncChannelResult>> syncNow() async {
+    await ensureCredentialsLoaded();
+    await _syncService.initialize();
+    if (_disposed) return const [];
+    return _syncService.syncNow(
+      lanSources: {
+        if (lanSyncEnabled)
+          for (final source in sources)
+            if (source.isLan && source.allowSync)
+              source.id: () => syncWithLanSource(source.id),
+      },
+      webDav: webDavSyncEnabled,
+      resolveSources: usesLegacyWebDavSync ? null : _webDavSyncSources,
+    );
   }
 
   Future<CrossPlatformSyncSummary?> syncWithWebDavSources() async {
@@ -1521,6 +1570,7 @@ class RemoteLibraryController extends ChangeNotifier {
         baseUri: baseUri,
         username: source.username,
         password: _secretsBySourceId[source.id],
+        allowInsecureTls: source.allowInsecureTls,
       );
     }
   }

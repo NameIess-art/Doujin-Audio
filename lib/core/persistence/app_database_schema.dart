@@ -276,6 +276,42 @@ Future<void> _onUpgrade(Database db, int oldVersion, int newVersion) async {
     await _migrateToV31(db);
   }
   if (oldVersion < 32 && newVersion >= 32) await _createOnlineSubtitles(db);
+  if (oldVersion < 33 && newVersion >= 33) {
+    await _migrateAudioEffectsV33(db);
+  }
+}
+
+Future<void> _migrateAudioEffectsV33(Database db) async {
+  await _addColumnIfMissing(
+    db,
+    'session_audio_effects',
+    'pitch',
+    'REAL NOT NULL DEFAULT 1.0',
+  );
+  await _addColumnIfMissing(
+    db,
+    'session_audio_effects',
+    'stereo_width',
+    'REAL NOT NULL DEFAULT 1.0',
+  );
+  await _addColumnIfMissing(
+    db,
+    'session_audio_effects',
+    'peak_limiter_enabled',
+    'INTEGER NOT NULL DEFAULT 0',
+  );
+  await _addColumnIfMissing(
+    db,
+    'session_audio_effects',
+    'auto_orbit_enabled',
+    'INTEGER NOT NULL DEFAULT 0',
+  );
+  await _addColumnIfMissing(
+    db,
+    'session_audio_effects',
+    'auto_orbit_speed',
+    'REAL NOT NULL DEFAULT 1.0',
+  );
 }
 
 Future<void> _createOnlineSubtitles(DatabaseExecutor db) async {
@@ -812,7 +848,12 @@ Future<void> _createSessionDetailTables(Database db) async {
         eq_enabled INTEGER NOT NULL DEFAULT 0,
         eq_preset_id TEXT,
         panning REAL NOT NULL DEFAULT 0.0,
-        front_back REAL NOT NULL DEFAULT 0.0
+        front_back REAL NOT NULL DEFAULT 0.0,
+        pitch REAL NOT NULL DEFAULT 1.0,
+        stereo_width REAL NOT NULL DEFAULT 1.0,
+        peak_limiter_enabled INTEGER NOT NULL DEFAULT 0,
+        auto_orbit_enabled INTEGER NOT NULL DEFAULT 0,
+        auto_orbit_speed REAL NOT NULL DEFAULT 1.0
       )
     ''');
   await db.execute('''

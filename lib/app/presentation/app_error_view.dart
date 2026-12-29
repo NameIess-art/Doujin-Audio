@@ -189,7 +189,7 @@ class _AppErrorViewState extends State<AppErrorView> {
                                 ? cs.error
                                 : AppDesignTokens.of(context).success,
                           ),
-                          const SizedBox(width: 6),
+                          const SizedBox(width: AppSpacing.tight),
                           Flexible(
                             child: Text(
                               _exportStatusMessage!,

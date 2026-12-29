@@ -137,7 +137,10 @@ extension _TimerTabBody on _TimerTabState {
 
           return _TimerPanelCard(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(16, 14, 16, 12),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.md,
+                vertical: AppSpacing.sm,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -149,7 +152,7 @@ extension _TimerTabBody on _TimerTabState {
                             : Icons.gpp_maybe_rounded,
                         color: toneColor,
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: AppSpacing.xs),
                       Expanded(
                         child: Text(
                           summary,
@@ -159,7 +162,7 @@ extension _TimerTabBody on _TimerTabState {
                       ),
                     ],
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: AppSpacing.xs),
                   Text(detail, style: Theme.of(context).textTheme.bodySmall),
                   if (!status.isStronglyReliable) ...[
                     const SizedBox(height: 12),
@@ -246,7 +249,7 @@ extension _TimerTabBody on _TimerTabState {
         Wrap(
           alignment: WrapAlignment.center,
           spacing: 8,
-          runSpacing: 6,
+          runSpacing: AppSpacing.tight,
           children: [
             for (final minutes in const [15, 30, 45, 60])
               ValueListenableBuilder<Duration>(
@@ -354,7 +357,9 @@ extension _TimerTabBody on _TimerTabState {
             AnimatedSectionReveal(
               visible: duration == Duration.zero,
               builder: (context) => Padding(
-                padding: EdgeInsets.only(top: compactMode ? 6 : 8),
+                padding: EdgeInsets.only(
+                  top: compactMode ? AppSpacing.tight : AppSpacing.xs,
+                ),
                 child: Text(
                   i18n.tr('set_duration_first'),
                   textAlign: compactMode ? TextAlign.center : null,
@@ -377,13 +382,13 @@ extension _TimerTabBody on _TimerTabState {
       }
       return _TimerPanelCard(
         child: Padding(
-          padding: const EdgeInsets.all(18),
+          padding: const EdgeInsets.all(AppSpacing.md),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               ...sectionChildren,
-              const SizedBox(height: 14),
+              const SizedBox(height: AppControlMetrics.sectionGap),
               confirmControls,
             ],
           ),
@@ -474,7 +479,8 @@ extension _TimerTabBody on _TimerTabState {
                                         final remaining =
                                             ref.watch(
                                               timerStateProvider.select(
-                                                (state) => state.value?.remaining,
+                                                (state) =>
+                                                    state.value?.remaining,
                                               ),
                                             ) ??
                                             ref
@@ -509,7 +515,9 @@ extension _TimerTabBody on _TimerTabState {
                                 ],
                               ),
                               if (timerActive || timerWaitingTrigger)
-                                const SizedBox(height: 14),
+                                const SizedBox(
+                                  height: AppControlMetrics.sectionGap,
+                                ),
                               AppDeferredFade(
                                 visible:
                                     timerActive ||
@@ -551,7 +559,9 @@ extension _TimerTabBody on _TimerTabState {
                                     buildConfiguratorSection(
                                       compactMode: false,
                                     ),
-                                    const SizedBox(height: 14),
+                                    const SizedBox(
+                                      height: AppControlMetrics.sectionGap,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -573,7 +583,9 @@ extension _TimerTabBody on _TimerTabState {
                                       icon: Icons.stop_circle_outlined,
                                       label: i18n.tr('cancel_timer'),
                                     ),
-                                    const SizedBox(height: 14),
+                                    const SizedBox(
+                                      height: AppControlMetrics.sectionGap,
+                                    ),
                                   ],
                                 ),
                               ),
@@ -728,7 +740,7 @@ extension _TimerTabBody on _TimerTabState {
                                 child: Center(
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
-                                      horizontal: 28,
+                                      horizontal: AppSpacing.xl,
                                     ),
                                     child: _TimerSummaryChip(
                                       icon: Icons.info_outline_rounded,

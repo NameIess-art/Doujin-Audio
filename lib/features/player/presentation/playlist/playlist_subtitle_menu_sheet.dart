@@ -10,8 +10,11 @@ import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/app_language.dart';
 import '../../../../core/logging/app_log_service.dart';
+import '../../../../core/media/music_track.dart';
 import '../../../../core/media/path_matcher.dart';
+import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/translation/translation_service_settings.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
 import '../../../../core/widgets/app_dialog.dart';
@@ -42,6 +45,7 @@ Future<void> showSubtitleMenuBottomSheet({
       child: SubtitleMenuSheet(
         session: session,
         onToggleGlobalSubtitle: onToggleGlobalSubtitle,
+        showBatchWorkAction: true,
       ),
     ),
   );
@@ -53,11 +57,13 @@ class SubtitleMenuSheet extends ConsumerStatefulWidget {
     required this.session,
     this.onToggleGlobalSubtitle,
     this.generationUnavailableReason,
+    this.showBatchWorkAction = false,
   });
 
   final PlaybackSessionSnapshot session;
   final VoidCallback? onToggleGlobalSubtitle;
   final String? Function()? generationUnavailableReason;
+  final bool showBatchWorkAction;
 
   @override
   ConsumerState<SubtitleMenuSheet> createState() => _SubtitleMenuSheetState();
@@ -602,38 +608,41 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     return confirmed ? true : null;
   }
 
-  Future<void> _translateSubtitle(SubtitleLanguage language) async {
-    final trackPath = _currentTrackPath;
+  Future<String?> _showLanguageOptionDialog({
+    required String title,
+    required String hint,
+    required IconData icon,
+    required List<
+      ({
+        String code,
+        String badge,
+        Color Function(ColorScheme cs) badgeColor,
+        String title,
+        String subtitle,
+      })
+    >
+    options,
+  }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    if (language == SubtitleLanguage.unknown) {
-      final confirmed = await showConfirmActionDialog(
-        context: context,
-        title: i18n.tr('subtitle_source_confirm_japanese'),
-        message: i18n.tr('subtitle_source_confirm_japanese_hint'),
-        cancelLabel: i18n.tr('cancel'),
-        confirmLabel: i18n.tr('confirm'),
-        icon: Icons.translate_rounded,
-        isDestructive: false,
-      );
-      if (!mounted || !confirmed || _currentTrackPath != trackPath) return;
-    }
-    final targetLanguage = await showAppDialog<String>(
+    return showAppDialog<String>(
       context: context,
       builder: (dialogContext) {
         final theme = Theme.of(dialogContext);
         final cs = theme.colorScheme;
         final tokens = AppDesignTokens.of(dialogContext);
         final cardRadius = BorderRadius.circular(tokens.radiusCard);
-        final zhSubtitle = i18n.tr('subtitle_language_zh_secondary');
-        final enSubtitle = i18n.tr('subtitle_language_en_secondary');
 
-        Widget buildLanguageOption({
-          required String code,
-          required String badge,
-          required Color badgeColor,
-          required String title,
-          required String subtitle,
-        }) {
+        Widget buildOption(
+          ({
+            String code,
+            String badge,
+            Color Function(ColorScheme cs) badgeColor,
+            String title,
+            String subtitle,
+          })
+          option,
+        ) {
+          final color = option.badgeColor(cs);
           return Material(
             color: cs.surfaceContainerHighest.withValues(alpha: 0.4),
             shape: RoundedRectangleBorder(
@@ -646,42 +655,42 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             clipBehavior: Clip.antiAlias,
             child: AppEntryInkWell(
               borderRadius: cardRadius,
-              onTap: () => Navigator.pop(dialogContext, code),
+              onTap: () => Navigator.pop(dialogContext, option.code),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
+                  horizontal: AppSpacing.sm,
                   vertical: 12,
                 ),
                 child: Row(
                   children: [
                     Container(
-                      width: 36,
+                      width: 40,
                       height: 36,
                       decoration: BoxDecoration(
-                        color: badgeColor.withValues(alpha: 0.14),
+                        color: color.withValues(alpha: 0.14),
                         borderRadius: BorderRadius.circular(
                           tokens.radiusControl,
                         ),
                       ),
                       child: Center(
                         child: Text(
-                          badge,
+                          option.badge,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 12,
                             fontWeight: FontWeight.w700,
-                            color: badgeColor,
-                            letterSpacing: 0.5,
+                            color: color,
+                            letterSpacing: 0.4,
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 14),
+                    const SizedBox(width: AppSpacing.sm),
                     Expanded(
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Text(
-                            title,
+                            option.title,
                             style: theme.textTheme.bodyLarge?.copyWith(
                               fontWeight: FontWeight.w600,
                               color: cs.onSurface,
@@ -689,7 +698,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                           ),
                           const SizedBox(height: 1),
                           Text(
-                            subtitle,
+                            option.subtitle,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: cs.onSurfaceVariant,
                             ),
@@ -709,49 +718,25 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
           );
         }
 
-        final subtitlesForHint = ref.read(playbackSubtitleServiceProvider);
-        final customTranslation = subtitlesForHint.translationService
-            .usesCustomBackendFor(TextTranslationScene.subtitle);
-        final customModel = subtitlesForHint.translationService.settings.model
-            .trim();
-        final translateHint = customTranslation
-            ? i18n.tr('subtitle_translate_custom_hint', {
-                'model': customModel.isEmpty
-                    ? i18n.tr('translation_provider_custom')
-                    : customModel,
-              })
-            : i18n.tr('subtitle_translate_hint');
-
         return AppDialog(
-          title: i18n.tr('subtitle_choose_language'),
-          icon: Icons.translate_rounded,
+          title: title,
+          icon: icon,
           scrollable: true,
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Text(
-                translateHint,
+                hint,
                 style: theme.textTheme.bodyMedium?.copyWith(
                   color: cs.onSurfaceVariant,
                 ),
               ),
               const SizedBox(height: AppSpacing.md),
-              buildLanguageOption(
-                code: 'zh',
-                badge: 'ZH',
-                badgeColor: cs.primary,
-                title: i18n.tr('subtitle_language_zh'),
-                subtitle: zhSubtitle,
-              ),
-              const SizedBox(height: AppSpacing.sm),
-              buildLanguageOption(
-                code: 'en',
-                badge: 'EN',
-                badgeColor: cs.secondary,
-                title: i18n.tr('subtitle_language_en'),
-                subtitle: enSubtitle,
-              ),
+              for (var index = 0; index < options.length; index++) ...[
+                if (index > 0) const SizedBox(height: AppSpacing.sm),
+                buildOption(options[index]),
+              ],
             ],
           ),
           actions: AppDialogActions(
@@ -765,20 +750,144 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
         );
       },
     );
+  }
+
+  Future<void> _translateSubtitle() async {
+    final trackPath = _currentTrackPath;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final subtitles = ref.read(playbackSubtitleServiceProvider);
+    final detectedSource = await subtitles.detectSubtitleSourceLanguageForTrack(
+      trackPath,
+    );
+    if (!mounted || _currentTrackPath != trackPath) return;
+    final customTranslation = subtitles.translationService.usesCustomBackendFor(
+      TextTranslationScene.subtitle,
+    );
+    final customModel = subtitles.translationService.settings.model.trim();
+    final translateHint = customTranslation
+        ? i18n.tr('subtitle_translate_custom_hint', {
+            'model': customModel.isEmpty
+                ? i18n.tr('translation_provider_custom')
+                : customModel,
+          })
+        : i18n.tr('subtitle_translate_hint');
+
+    final allTargets = [
+      (
+        code: 'zh',
+        badge: 'ZH',
+        badgeColor: (ColorScheme cs) => cs.primary,
+        title: i18n.tr('subtitle_language_zh'),
+        subtitle: i18n.tr('subtitle_language_zh_secondary'),
+      ),
+      (
+        code: 'zh-TW',
+        badge: '繁',
+        badgeColor: (ColorScheme cs) => cs.tertiary,
+        title: i18n.tr('subtitle_language_zh_tw'),
+        subtitle: i18n.tr('subtitle_language_zh_tw_secondary'),
+      ),
+      (
+        code: 'en',
+        badge: 'EN',
+        badgeColor: (ColorScheme cs) => cs.secondary,
+        title: i18n.tr('subtitle_language_en'),
+        subtitle: i18n.tr('subtitle_language_en_secondary'),
+      ),
+      (
+        code: 'ja',
+        badge: 'JA',
+        badgeColor: (ColorScheme cs) => cs.primary,
+        title: i18n.tr('subtitle_language_ja'),
+        subtitle: i18n.tr('subtitle_language_ja_secondary'),
+      ),
+    ];
+    final targetOptions = allTargets
+        .where(
+          (option) =>
+              (detectedSource != 'en' && detectedSource != 'ja') ||
+              option.code != detectedSource,
+        )
+        .toList(growable: false);
+
+    final targetLanguage = await _showLanguageOptionDialog(
+      title: i18n.tr('subtitle_choose_language'),
+      hint: translateHint,
+      icon: Icons.translate_rounded,
+      options: targetOptions,
+    );
     if (!mounted || targetLanguage == null || _currentTrackPath != trackPath) {
       return;
     }
-    final subtitles = ref.read(playbackSubtitleServiceProvider);
     final settings = ref.read(subtitleSettingsProvider.notifier);
     final sessionId = widget.session.id;
     if (subtitles.startTranslationGeneration(
       trackPath,
       targetLanguage,
-      sourceJapaneseConfirmed: language == SubtitleLanguage.unknown,
+      sourceLanguage: detectedSource,
       onApplied: () => settings.ensureSubtitlesEnabled(sessionId),
     )) {
       await _showGeneration(subtitles);
     }
+  }
+
+  Future<String?> _pickAsrLanguage(SubtitleAsrModelOption model) async {
+    if (model.supportedLanguages.length <= 1) {
+      return model.supportedLanguages.first;
+    }
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final options =
+        <
+          ({
+            String code,
+            String badge,
+            Color Function(ColorScheme cs) badgeColor,
+            String title,
+            String subtitle,
+          })
+        >[
+          (
+            code: 'auto',
+            badge: 'AUTO',
+            badgeColor: (ColorScheme cs) => cs.tertiary,
+            title: i18n.tr('subtitle_asr_language_auto'),
+            subtitle: i18n.tr('subtitle_asr_language_auto_secondary'),
+          ),
+        ];
+    for (final lang in model.supportedLanguages) {
+      switch (lang) {
+        case 'ja':
+          options.add((
+            code: 'ja',
+            badge: 'JA',
+            badgeColor: (ColorScheme cs) => cs.primary,
+            title: i18n.tr('subtitle_language_ja'),
+            subtitle: i18n.tr('subtitle_language_ja_secondary'),
+          ));
+        case 'zh':
+          options.add((
+            code: 'zh',
+            badge: 'ZH',
+            badgeColor: (ColorScheme cs) => cs.secondary,
+            title: i18n.tr('subtitle_language_zh'),
+            subtitle: i18n.tr('subtitle_language_zh_secondary'),
+          ));
+        case 'en':
+          options.add((
+            code: 'en',
+            badge: 'EN',
+            badgeColor: (ColorScheme cs) => cs.secondary,
+            title: i18n.tr('subtitle_language_en'),
+            subtitle: i18n.tr('subtitle_language_en_secondary'),
+          ));
+      }
+    }
+    return _showLanguageOptionDialog(
+      title: i18n.tr('subtitle_asr_choose_language'),
+      hint: i18n.tr('subtitle_asr_choose_language_hint'),
+      icon: Icons.graphic_eq_rounded,
+      options: options,
+    );
   }
 
   Future<void> _transcribeAudio(PlaybackSubtitleService subtitles) async {
@@ -807,6 +916,12 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
         );
         if (!confirmed || !mounted || _currentTrackPath != trackPath) return;
       }
+      final selectedLanguage = await _pickAsrLanguage(subtitles.activeAsrModel);
+      if (selectedLanguage == null ||
+          !mounted ||
+          _currentTrackPath != trackPath) {
+        return;
+      }
       final asrSpecs = subtitles.activeAsrModel.bundleSpecs;
       if (!await _confirmModelsDownload(
         asrSpecs,
@@ -824,6 +939,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
       if (subtitles.startTranscriptionGeneration(
         trackPath,
         expectedPrimary: primary,
+        language: selectedLanguage,
         onApplied: () => settings.ensureSubtitlesEnabled(sessionId),
       )) {
         if (!downloadingInBackground) {
@@ -839,6 +955,161 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
       _showTaskFailure();
     } finally {
       _transcribingEntry = false;
+    }
+  }
+
+  bool _hasMultipleWorkAudioTracks() {
+    if (widget.showBatchWorkAction) return true;
+    final custom = widget.session.customQueueTracks;
+    if (custom != null) {
+      return custom.where((t) => !t.isVideo).length > 1;
+    }
+    final queue = widget.session.playbackQueue;
+    if (queue != null) {
+      var count = 0;
+      for (final entry in queue.entries) {
+        for (final track in entry.tracks) {
+          if (!track.isVideo && ++count > 1) return true;
+        }
+      }
+    }
+    return false;
+  }
+
+  Future<void> _startBatchWorkSubtitles(
+    PlaybackSubtitleService subtitles,
+  ) async {
+    if (_importing ||
+        _subtitleBusy ||
+        _transcribingEntry ||
+        _checkingModelKey != null ||
+        subtitles.generationJob?.status == SubtitleGenerationStatus.running ||
+        subtitles.isBatchRunning) {
+      return;
+    }
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final playback = ref.read(playbackFacadeProvider);
+    final runtimeSession = playback.sessionById(widget.session.id);
+    final seen = <String>{};
+    final trackPaths = <String>[];
+    void addPath(String candidate) {
+      if (candidate.isEmpty) return;
+      if (seen.add(PathMatcher.equivalenceKey(candidate))) {
+        trackPaths.add(candidate);
+      }
+    }
+
+    final customTracks = runtimeSession?.customQueueTracks;
+    MusicTrack? currentCustomTrack;
+    if (customTracks != null && _currentTrackPath.isNotEmpty) {
+      for (final track in customTracks) {
+        if (PathMatcher.equalsNormalized(track.path, _currentTrackPath)) {
+          currentCustomTrack = track;
+          break;
+        }
+      }
+    }
+    if (currentCustomTrack != null && currentCustomTrack.isRemoteMedia) {
+      final workKey =
+          currentCustomTrack.remoteMetadata?['workKey']?.toString() ??
+          currentCustomTrack.remoteSourceId ??
+          '';
+      for (final track in customTracks!) {
+        final candidateKey =
+            track.remoteMetadata?['workKey']?.toString() ??
+            track.remoteSourceId ??
+            '';
+        if (!track.isVideo && (workKey.isEmpty || candidateKey == workKey)) {
+          addPath(track.path);
+        }
+      }
+    } else if (_currentTrackPath.isNotEmpty) {
+      final library = ref.read(libraryFacadeProvider);
+      final target = library.audioDetailTargetForPath(_currentTrackPath);
+      final folder = target.isLibraryRootFolder
+          ? target.targetPath
+          : PathMatcher.parentPath(target.targetPath);
+      if (customTracks != null && folder != null) {
+        for (final track in customTracks) {
+          if (!track.isVideo &&
+              PathMatcher.isWithinOrEqual(track.path, folder)) {
+            addPath(track.path);
+          }
+        }
+      }
+      if (trackPaths.isEmpty && folder != null) {
+        for (final track in library.library) {
+          if (!track.isVideo &&
+              PathMatcher.isWithinOrEqual(track.path, folder)) {
+            addPath(track.path);
+          }
+        }
+      }
+      if (trackPaths.isEmpty) addPath(_currentTrackPath);
+    }
+    if (trackPaths.isEmpty) return;
+
+    final selectedLanguage = await _pickAsrLanguage(subtitles.activeAsrModel);
+    if (selectedLanguage == null || !mounted) return;
+    final asrSpecs = subtitles.activeAsrModel.bundleSpecs;
+    if (!await _confirmModelsDownload(
+      asrSpecs,
+      checkKey: 'batch_work',
+      titleKey: 'subtitle_asr_model_download_title',
+      messageKey: 'subtitle_asr_model_download_message',
+    )) {
+      return;
+    }
+    if (!mounted) return;
+    final includeTranslation = await showAppDialog<bool?>(
+      context: context,
+      builder: (dialogContext) => AppDialog(
+        title: i18n.tr('subtitle_batch_work_title'),
+        icon: Icons.queue_music_rounded,
+        content: Text(
+          i18n.tr('subtitle_batch_work_confirm', {
+            'count': '${trackPaths.length}',
+          }),
+        ),
+        actions: AppDialogActions(
+          children: [
+            AppSecondaryButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              label: i18n.tr('cancel'),
+            ),
+            AppSecondaryButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              label: i18n.tr('subtitle_batch_asr_only'),
+            ),
+            AppPrimaryButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              label: i18n.tr('subtitle_batch_asr_and_translate'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (includeTranslation == null || !mounted) return;
+    String? translateTarget;
+    if (includeTranslation) {
+      translateTarget = switch (i18n.language) {
+        AppLanguage.zh => 'zh',
+        AppLanguage.en => 'en',
+        AppLanguage.ja => 'ja',
+      };
+    }
+    final started = subtitles.startBatchWorkSubtitles(
+      trackPaths,
+      asrLanguage: selectedLanguage,
+      translateTargetLanguage: translateTarget,
+    );
+    if (started && mounted) {
+      showAppSnackBar(
+        context,
+        i18n.tr('subtitle_batch_started', {'count': '${trackPaths.length}'}),
+        tone: AppFeedbackTone.success,
+        icon: Icons.queue_music_rounded,
+      );
     }
   }
 
@@ -901,11 +1172,12 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final subtitles = ref.watch(playbackSubtitleServiceProvider);
-    final (showSubtitles, globalSubtitles) = ref.watch(
+    final (showSubtitles, globalSubtitles, displayMode) = ref.watch(
       subtitleSettingsProvider.select(
         (state) => (
           state.isShowEnabled(widget.session.id),
           state.isGlobalEnabled(widget.session.id),
+          state.displayMode,
         ),
       ),
     );
@@ -947,7 +1219,6 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
         final canEditSubtitle =
             activeTrack?.cues.isNotEmpty == true &&
             subtitles.canEditSubtitle(trackPath);
-        final subtitleLanguage = subtitles.classifyCurrentSubtitle(trackPath);
         final generationJob = subtitles.generationJob;
         final generationBusy =
             generationJob?.status == SubtitleGenerationStatus.running;
@@ -959,6 +1230,11 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             trackPath.isNotEmpty &&
             (activeTrack?.cues.isNotEmpty == true ||
                 subtitles.hasKnownSubtitle(trackPath));
+        final availableDisplayModes =
+            activeTrack?.availableDisplayModes ?? const <SubtitleDisplayMode>{};
+        final selectedModes = availableDisplayModes.length <= 1
+            ? availableDisplayModes
+            : {displayMode};
         final online = subtitles.managesOnline(trackPath);
         final importEnabled =
             trackPath.isNotEmpty &&
@@ -983,8 +1259,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             importEnabled &&
             !generationBusy &&
             _checkingModelKey == null &&
-            activeTrack?.cues.isNotEmpty == true &&
-            subtitleLanguage != SubtitleLanguage.other;
+            activeTrack?.cues.isNotEmpty == true;
         final isOffsetZero = activeOffset == Duration.zero;
         final scriptFiles = _scriptFiles;
         final subtitleFiles = _subtitleFiles;
@@ -1016,11 +1291,24 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
             'transcription' => i18n.tr('subtitle_transcribe_generate'),
             'script' => i18n.tr('subtitle_script_generate'),
             'edited' => i18n.tr('subtitle_edit'),
-            'translation' => i18n.tr(
-              item.name.endsWith('.en.srt')
-                  ? 'subtitle_language_en'
-                  : 'subtitle_language_zh',
-            ),
+            'translation' => () {
+              final lower = item.name.toLowerCase();
+              if (lower.endsWith('.srt')) {
+                final stem = lower.substring(0, lower.length - 4);
+                final dot = stem.lastIndexOf('.');
+                final langTag = dot >= 0 ? stem.substring(dot + 1) : '';
+                final normalized = normalizeSubtitleTargetLanguage(langTag);
+                if (normalized != null) {
+                  return i18n.tr(switch (normalized) {
+                    'en' => 'subtitle_language_en',
+                    'ja' => 'subtitle_language_ja',
+                    'zh-TW' => 'subtitle_language_zh_tw',
+                    _ => 'subtitle_language_zh',
+                  });
+                }
+              }
+              return item.name;
+            }(),
             _ => item.name,
           };
           return '${index + 1}. $label';
@@ -1072,8 +1360,10 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                         ? 'subtitle_selection_back'
                         : 'subtitle_script_back',
                   ),
-                  style: appIconButtonStyle(
-                    IconButton.styleFrom(foregroundColor: cs.primary),
+                  style: appCompactIconButtonStyle(
+                    iconSize: 24,
+                    foregroundColor: cs.primary,
+                    platform: Theme.of(context).platform,
                   ),
                   icon: const Icon(Icons.arrow_back_rounded),
                   tooltip: i18n.tr('back'),
@@ -1354,8 +1644,51 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                   enabled: translateEnabled,
                   icon: Icons.translate_rounded,
                   title: i18n.tr('subtitle_translate'),
-                  onTap: () => _translateSubtitle(subtitleLanguage),
+                  onTap: _translateSubtitle,
                 ),
+                if (subtitles.batchProgress != null ||
+                    _hasMultipleWorkAudioTracks()) ...[
+                  cardDivider(),
+                  actionTile(
+                    key: const ValueKey('subtitle_batch_work_tile'),
+                    enabled: generateEnabled && !subtitles.isBatchRunning,
+                    icon: Icons.queue_music_rounded,
+                    title: i18n.tr('subtitle_batch_work_title'),
+                    subtitle: subtitles.batchProgress == null
+                        ? null
+                        : Text(
+                            subtitles.batchProgress!.active
+                                ? i18n.tr('subtitle_batch_progress', {
+                                    'done':
+                                        '${subtitles.batchProgress!.completed}',
+                                    'total':
+                                        '${subtitles.batchProgress!.total}',
+                                  })
+                                : i18n.tr('subtitle_batch_done', {
+                                    'ok':
+                                        '${subtitles.batchProgress!.succeeded}',
+                                    'skip':
+                                        '${subtitles.batchProgress!.skipped}',
+                                    'fail':
+                                        '${subtitles.batchProgress!.failed}',
+                                  }),
+                          ),
+                    trailingOverride: subtitles.isBatchRunning
+                        ? IconButton(
+                            style: appCompactIconButtonStyle(
+                              size: AppControlMetrics.compactIconButtonSize,
+                              platform: theme.platform,
+                            ),
+                            tooltip: i18n.tr('subtitle_cancel_task'),
+                            icon: const Icon(Icons.stop_circle_outlined),
+                            onPressed: subtitles.cancelBatchGeneration,
+                          )
+                        : (_checkingModelKey == 'batch_work'
+                              ? busyIndicator
+                              : null),
+                    onTap: () => _startBatchWorkSubtitles(subtitles),
+                  ),
+                ],
                 if (generationJob != null) ...[
                   cardDivider(),
                   actionTile(
@@ -1448,6 +1781,66 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                           ),
                           const SizedBox(height: 12),
 
+                          SegmentedButton<SubtitleDisplayMode>(
+                            key: const ValueKey(
+                              'subtitle_display_mode_segmented',
+                            ),
+                            showSelectedIcon: false,
+                            emptySelectionAllowed:
+                                availableDisplayModes.isEmpty,
+                            style: appSegmentedButtonStyle(
+                              colorScheme: cs,
+                              platform: theme.platform,
+                              style: ButtonStyle(
+                                foregroundColor:
+                                    WidgetStateProperty.resolveWith(
+                                      (states) =>
+                                          states.contains(WidgetState.disabled)
+                                          ? disabledColor
+                                          : null,
+                                    ),
+                                shape: WidgetStatePropertyAll(
+                                  RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      cardRadius,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            segments: [
+                              for (final mode in SubtitleDisplayMode.values)
+                                ButtonSegment(
+                                  value: mode,
+                                  enabled: availableDisplayModes.contains(mode),
+                                  label: FittedBox(
+                                    fit: BoxFit.scaleDown,
+                                    child: Text(
+                                      i18n.tr(switch (mode) {
+                                        SubtitleDisplayMode.bilingual =>
+                                          'subtitle_mode_bilingual',
+                                        SubtitleDisplayMode.originalOnly =>
+                                          'subtitle_mode_original',
+                                        SubtitleDisplayMode.translationOnly =>
+                                          'subtitle_mode_translation',
+                                      }),
+                                    ),
+                                  ),
+                                ),
+                            ],
+                            selected: selectedModes,
+                            onSelectionChanged: availableDisplayModes.isEmpty
+                                ? null
+                                : (modes) {
+                                    if (availableDisplayModes.length == 1) {
+                                      return;
+                                    }
+                                    ref
+                                        .read(subtitleSettingsProvider.notifier)
+                                        .setDisplayMode(modes.single);
+                                  },
+                          ),
+                          const SizedBox(height: 12),
                           importCard,
                           const SizedBox(height: 12),
 
@@ -1477,7 +1870,10 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
 
                     // Subtitle Sync Controls Card
                     Container(
-                      padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: AppSpacing.md,
+                        vertical: AppSpacing.sm,
+                      ),
                       decoration: cardDecoration,
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1517,7 +1913,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                               ),
                               Container(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
+                                  horizontal: AppSpacing.xs,
                                   vertical: 4,
                                 ),
                                 decoration: BoxDecoration(
@@ -1547,14 +1943,14 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                               ),
                             ],
                           ),
-                          const SizedBox(height: 14),
+                          const SizedBox(height: AppSpacing.sm),
 
                           Row(
                             children: [
                               offsetButton('-0.5s', -500),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                               offsetButton('-0.1s', -100),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                               Expanded(
                                 flex: 5,
                                 child: _SyncControlButton(
@@ -1565,9 +1961,9 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                       : () => _resetOffset(subtitles),
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                               offsetButton('+0.1s', 100),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                               offsetButton('+0.5s', 500),
                             ],
                           ),
@@ -1634,10 +2030,10 @@ class _SyncControlButton extends StatelessWidget {
     final enabled = onPressed != null;
     final isAndroid = theme.platform == TargetPlatform.android;
     final tokens = AppDesignTokens.of(context);
-    final style = OutlinedButton.styleFrom(
-      minimumSize: Size(0, isAndroid ? 44 : AppControlMetrics.buttonHeight),
-      visualDensity: VisualDensity.standard,
-      padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 8),
+    final style = appCompactOutlinedButtonStyle(
+      context,
+      minHeight: isAndroid ? 44 : AppControlMetrics.buttonHeight,
+      padding: const EdgeInsets.all(AppSpacing.xs),
       tapTargetSize: isAndroid
           ? MaterialTapTargetSize.padded
           : MaterialTapTargetSize.shrinkWrap,

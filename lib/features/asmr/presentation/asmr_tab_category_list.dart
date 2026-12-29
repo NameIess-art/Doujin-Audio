@@ -454,7 +454,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     final request = (
       category: widget.category,
       searchQuery: normalizedSearchQuery,
-      searchSession: widget.searchSession && normalizedSearchQuery.isNotEmpty,
+      searchSession: widget.searchSession,
     );
     final categoryProvider = asmrCategoryStateProvider(request);
     final snapshot = ref.watch(categoryProvider);
@@ -651,6 +651,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
     ref.watch(appLanguageStateProvider);
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final theme = Theme.of(context);
+    final isAndroid = theme.platform == TargetPlatform.android;
     final primaryColor = Theme.of(context).colorScheme.primary;
     final mediaPadding = MediaQuery.paddingOf(context);
     final leftPadding =
@@ -798,13 +799,11 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                           : () => _loadMore(
                               expectedPaginationToken: state.paginationToken,
                             ),
-                      style: appTextButtonStyle(
-                        style: isWindows
+                      style: appCompactTextButtonStyle(
+                        platform: theme.platform,
+                        foregroundColor: isWindows
                             ? null
-                            : TextButton.styleFrom(
-                                foregroundColor:
-                                    theme.colorScheme.onSurfaceVariant,
-                              ),
+                            : theme.colorScheme.onSurfaceVariant,
                       ),
                       child: Text(
                         i18n.tr('asmr_load_more_failed'),
@@ -881,7 +880,9 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                                       key: const ValueKey<String>(
                                         'asmr_category_error_retry',
                                       ),
-                                      style: appTextButtonStyle(),
+                                      style: appCompactTextButtonStyle(
+                                        platform: theme.platform,
+                                      ),
                                       onPressed: () =>
                                           unawaited(_handleRefresh()),
                                       icon: const Icon(
@@ -928,12 +929,14 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                                       child: Text(i18n.tr('my_load_more')),
                                     ),
                                   if (widget.onClearFilters != null) ...[
-                                    const SizedBox(height: 8),
+                                    if (!isAndroid)
+                                      const SizedBox(height: AppSpacing.xs),
                                     TextButton.icon(
                                       key: const ValueKey(
                                         'asmr_filtered_clear_filters',
                                       ),
-                                      style: appTextButtonStyle(
+                                      style: appCompactTextButtonStyle(
+                                        platform: theme.platform,
                                         scaleOnPress: true,
                                       ),
                                       onPressed: widget.onClearFilters,
@@ -1104,7 +1107,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                   Widget scrollView = CustomScrollView(
                       key: PageStorageKey(widget.category),
                       controller: widget.scrollController,
-                      cacheExtent: widget.searchSession ? 120 : 160,
+                      cacheExtent: widget.searchSession ? 60 : 160,
                       physics: AlwaysScrollableScrollPhysics(
                         parent: GlassRefreshIndicatorScrollPhysics(
                           isIndicatorVisible: () =>
@@ -1289,7 +1292,7 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
         ?.loadMoreCategory(
           widget.category,
           searchQuery: widget.searchQuery,
-          searchSession: widget.searchSession && widget.searchQuery.isNotEmpty,
+          searchSession: widget.searchSession,
           expectedPaginationToken: expectedPaginationToken,
         );
   }

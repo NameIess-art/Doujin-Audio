@@ -5,6 +5,9 @@ typedef _CatalogStream = (AsmrCatalogSource, String);
 /// One cursor per category/query snapshot. Failed or cancelled requests never
 /// advance another source's offset or discard its unconsumed results.
 class AsmrCatalogCursor {
+  AsmrCatalogCursor({this.ascending = false, this.hasSubtitle = false});
+  final bool ascending;
+  final bool hasSubtitle;
   // Recommendation categories keep separate offsets, but share identical source
   // requests only within their refresh; cancellation cannot affect later loads.
   Map<(String, int, int), Future<AsmrWorkPage>>? _japanesePages;
@@ -29,14 +32,15 @@ class AsmrCatalogCursor {
   bool _hasEmitted(String key) =>
       _emitted.contains(key) || _stagedEmissions?.contains(key) == true;
 
-  AsmrCatalogCursor _copyProgress() => AsmrCatalogCursor()
-    .._japanesePages = _japanesePages
-    .._pages = Map.of(_pages)
-    .._more = Map.of(_more)
-    .._totals = Map.of(_totals)
-    .._pending = {
-      for (final entry in _pending.entries) entry.key: List.of(entry.value),
-    };
+  AsmrCatalogCursor _copyProgress() =>
+      AsmrCatalogCursor(ascending: ascending, hasSubtitle: hasSubtitle)
+        .._japanesePages = _japanesePages
+        .._pages = Map.of(_pages)
+        .._more = Map.of(_more)
+        .._totals = Map.of(_totals)
+        .._pending = {
+          for (final entry in _pending.entries) entry.key: List.of(entry.value),
+        };
 
   void _commit(AsmrCatalogCursor next, Iterable<String> emittedKeys) {
     _pages = next._pages;
@@ -95,7 +99,10 @@ extension on AsmrRemoteCatalogService {
     final streams = [
       for (final query in queries) ...[
         (AsmrCatalogSource.asmrOne, query),
-        if (includeJapanese && _usesJapaneseCatalog(category))
+        if (includeJapanese &&
+            !next.ascending &&
+            !next.hasSubtitle &&
+            _usesJapaneseCatalog(category))
           (AsmrCatalogSource.japaneseAsmr, query),
       ],
     ];
@@ -132,6 +139,7 @@ extension on AsmrRemoteCatalogService {
               ? await _loadOnePage(
                   category,
                   searchQuery: searchQuery,
+                  cursor: next,
                   page: sourcePage,
                   language: language,
                   token: token,
@@ -207,7 +215,7 @@ extension on AsmrRemoteCatalogService {
         };
         if (numericOrder != null) {
           return numericOrder != 0
-              ? numericOrder
+              ? (next.ascending ? -numericOrder : numericOrder)
               : a.workKey.compareTo(b.workKey);
         }
         final aDate = category == AsmrCategoryType.collected
@@ -219,7 +227,9 @@ extension on AsmrRemoteCatalogService {
         if (aDate == null && bDate != null) return 1;
         if (bDate == null && aDate != null) return -1;
         final order = aDate == null ? 0 : bDate!.compareTo(aDate);
-        return order != 0 ? order : a.workKey.compareTo(b.workKey);
+        return order != 0
+            ? (next.ascending ? -order : order)
+            : a.workKey.compareTo(b.workKey);
       });
     final selected = sorted.take(pageSize).toList(growable: false);
     final selectedIds = {for (final work in selected) work.workKey};

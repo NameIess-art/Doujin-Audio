@@ -9,6 +9,21 @@ import '../domain/playback_persistence_repository.dart';
 import 'playback_facade.dart';
 import 'playback_track_resolver.dart';
 
+class TempAbLoopState {
+  const TempAbLoopState({
+    required this.trackKey,
+    this.pointA,
+    this.pointB,
+  });
+
+  final String trackKey;
+  final Duration? pointA;
+  final Duration? pointB;
+
+  bool get isActive =>
+      pointA != null && pointB != null && pointB! > pointA!;
+}
+
 final class PlaybackTimeSegmentService {
   PlaybackTimeSegmentService({
     required PlaybackPersistenceRepository database,
@@ -41,15 +56,21 @@ final class PlaybackTimeSegmentService {
   final Random _random;
   final Map<String, _TimeSegmentLoopRuntime> _loops =
       <String, _TimeSegmentLoopRuntime>{};
+  final Map<String, TempAbLoopState> _tempLoops =
+      <String, TempAbLoopState>{};
   final Map<String, StreamSubscription<Duration>> _positionSubscriptions =
       <String, StreamSubscription<Duration>>{};
   final Set<String> _pendingSeeks = <String>{};
   late final StreamSubscription<Object?> _playbackSubscription;
   final _labelsChanged = StreamController<void>.broadcast();
+  final _loopStateChanged = StreamController<void>.broadcast();
   late final StreamSubscription<void>? _syncSubscription;
   bool _disposed = false;
 
+  static const String _tempLoopLabelId = '__temp_ab_loop__';
+
   Stream<void> get labelsChanged => _labelsChanged.stream;
+  Stream<void> get loopStateChanged => _loopStateChanged.stream;
 
   Future<void> _refreshSyncedLabels() async {
     final active = Map.of(_loops);
@@ -68,6 +89,7 @@ final class PlaybackTimeSegmentService {
       }
       if (_disposed) return;
       for (final MapEntry(key: sessionId, value: loop) in active.entries) {
+        if (loop.labelId == _tempLoopLabelId) continue;
         // A manual seek or a new loop may have replaced this one during I/O.
         if (loop.trackKey != key || !identical(_loops[sessionId], loop)) {
           continue;
@@ -78,7 +100,10 @@ final class PlaybackTimeSegmentService {
         if (label == null) {
           _clearLoop(sessionId);
         } else {
-          _loops[sessionId] = _TimeSegmentLoopRuntime.fromLabel(label);
+          final updated = _TimeSegmentLoopRuntime.fromLabel(label);
+          _loops[sessionId] = updated;
+          _syncNativeAbLoop(sessionId, updated);
+          _notifyLoopStateChanged();
         }
       }
     }
@@ -114,13 +139,16 @@ final class PlaybackTimeSegmentService {
         final resolved = trackPath != null && trackPath.isNotEmpty
             ? _resolveSessionTrackKey(entry.key, trackPath)
             : null;
-        _loops[entry.key] = _TimeSegmentLoopRuntime.fromLabel(
+        final updated = _TimeSegmentLoopRuntime.fromLabel(
           label,
           cachedTrackPath: resolved?.cacheable == true ? trackPath : null,
           cachedTrackKey: resolved?.cacheable == true
               ? resolved!.trackKey
               : null,
         );
+        _loops[entry.key] = updated;
+        _syncNativeAbLoop(entry.key, updated);
+        _notifyLoopStateChanged();
       }
     }
     return await _exportLabels?.call(label.trackKey) ?? true;
@@ -141,7 +169,118 @@ final class PlaybackTimeSegmentService {
 
   String? loopLabelIdForSession(String sessionId, {required String? trackKey}) {
     final loop = _loops[sessionId];
-    return loop == null || loop.trackKey != trackKey ? null : loop.labelId;
+    if (loop == null ||
+        loop.trackKey != trackKey ||
+        loop.labelId == _tempLoopLabelId) {
+      return null;
+    }
+    return loop.labelId;
+  }
+
+  TempAbLoopState? tempLoopForSession(
+    String sessionId, {
+    required String? trackKey,
+  }) {
+    final state = _tempLoops[sessionId];
+    if (state == null || state.trackKey != trackKey) return null;
+    return state;
+  }
+
+  void setTempLoopPointA(String sessionId, {Duration? position}) {
+    final session = _playback.sessionById(sessionId);
+    if (session == null || session.currentTrackPath.isEmpty) return;
+    final resolved = _resolveSessionTrackKey(sessionId, session.currentTrackPath);
+    final pos = position ?? session.position;
+    final existing = _tempLoops[sessionId];
+    final existingB = existing?.trackKey == resolved.trackKey
+        ? existing?.pointB
+        : null;
+    final nextB = existingB != null && existingB > pos ? existingB : null;
+    _tempLoops[sessionId] = TempAbLoopState(
+      trackKey: resolved.trackKey,
+      pointA: pos,
+      pointB: nextB,
+    );
+    if (nextB != null) {
+      _activateLoopRuntime(
+        sessionId: sessionId,
+        runtime: _TimeSegmentLoopRuntime(
+          trackKey: resolved.trackKey,
+          labelId: _tempLoopLabelId,
+          start: pos,
+          end: nextB,
+          cachedTrackPath: resolved.cacheable ? session.currentTrackPath : null,
+          cachedTrackKey: resolved.cacheable ? resolved.trackKey : null,
+        ),
+        seekIfOutside: true,
+      );
+    } else {
+      if (_loops[sessionId]?.labelId == _tempLoopLabelId) {
+        _clearLoop(sessionId, keepTempPoints: true);
+      }
+      _notifyLoopStateChanged();
+    }
+  }
+
+  void setTempLoopPointB(String sessionId, {Duration? position}) {
+    final session = _playback.sessionById(sessionId);
+    if (session == null || session.currentTrackPath.isEmpty) return;
+    final resolved = _resolveSessionTrackKey(sessionId, session.currentTrackPath);
+    final pos = position ?? session.position;
+    final existing = _tempLoops[sessionId];
+    final pointA = existing?.trackKey == resolved.trackKey
+        ? existing?.pointA
+        : null;
+    if (pointA == null || pos <= pointA) {
+      _tempLoops[sessionId] = TempAbLoopState(
+        trackKey: resolved.trackKey,
+        pointA: pos,
+      );
+      if (_loops[sessionId]?.labelId == _tempLoopLabelId) {
+        _clearLoop(sessionId, keepTempPoints: true);
+      }
+      _notifyLoopStateChanged();
+      return;
+    }
+    setTempLoopRange(sessionId, start: pointA, end: pos);
+  }
+
+  void setTempLoopRange(
+    String sessionId, {
+    required Duration start,
+    required Duration end,
+  }) {
+    final session = _playback.sessionById(sessionId);
+    if (session == null || session.currentTrackPath.isEmpty || end <= start) {
+      return;
+    }
+    final resolved = _resolveSessionTrackKey(sessionId, session.currentTrackPath);
+    _tempLoops[sessionId] = TempAbLoopState(
+      trackKey: resolved.trackKey,
+      pointA: start,
+      pointB: end,
+    );
+    _activateLoopRuntime(
+      sessionId: sessionId,
+      runtime: _TimeSegmentLoopRuntime(
+        trackKey: resolved.trackKey,
+        labelId: _tempLoopLabelId,
+        start: start,
+        end: end,
+        cachedTrackPath: resolved.cacheable ? session.currentTrackPath : null,
+        cachedTrackKey: resolved.cacheable ? resolved.trackKey : null,
+      ),
+      seekIfOutside: true,
+    );
+  }
+
+  void clearTempLoop(String sessionId) {
+    final hadTemp = _tempLoops.remove(sessionId) != null;
+    if (_loops[sessionId]?.labelId == _tempLoopLabelId) {
+      _clearLoop(sessionId);
+    } else if (hadTemp) {
+      _notifyLoopStateChanged();
+    }
   }
 
   void toggleLoop({
@@ -155,20 +294,58 @@ final class PlaybackTimeSegmentService {
       _clearLoop(sessionId);
       return;
     }
+    _tempLoops.remove(sessionId);
     final trackPath = session.currentTrackPath;
     final resolved = trackPath.isNotEmpty
         ? _resolveSessionTrackKey(sessionId, trackPath)
         : null;
-    _loops[sessionId] = _TimeSegmentLoopRuntime.fromLabel(
-      label,
-      cachedTrackPath: resolved?.cacheable == true ? trackPath : null,
-      cachedTrackKey: resolved?.cacheable == true ? resolved!.trackKey : null,
+    _activateLoopRuntime(
+      sessionId: sessionId,
+      runtime: _TimeSegmentLoopRuntime.fromLabel(
+        label,
+        cachedTrackPath: resolved?.cacheable == true ? trackPath : null,
+        cachedTrackKey: resolved?.cacheable == true ? resolved!.trackKey : null,
+      ),
+      seekIfOutside: resolved?.trackKey == label.trackKey,
     );
+  }
+
+  void _activateLoopRuntime({
+    required String sessionId,
+    required _TimeSegmentLoopRuntime runtime,
+    required bool seekIfOutside,
+  }) {
+    final session = _playback.sessionById(sessionId);
+    _loops[sessionId] = runtime;
     _syncBackgroundProgressRequirement();
     _bindPosition(sessionId);
-    if (resolved?.trackKey == label.trackKey &&
-        !label.contains(session.position)) {
-      _seekToStart(sessionId, label.start);
+    _syncNativeAbLoop(sessionId, runtime);
+    if (seekIfOutside &&
+        session != null &&
+        !runtime.contains(session.position)) {
+      _seekToStart(sessionId, runtime.start);
+    }
+    _notifyLoopStateChanged();
+  }
+
+  void _syncNativeAbLoop(String sessionId, _TimeSegmentLoopRuntime? runtime) {
+    if (_disposed) return;
+    unawaited(
+      _playback.nativeRepository
+          .setAbLoop(sessionId, start: runtime?.start, end: runtime?.end)
+          .then((result) {
+            if (_disposed) return;
+            if (runtime != null && identical(_loops[sessionId], runtime)) {
+              runtime.nativeEnforced = result.isOk && result.valueOrNull == true;
+            }
+          })
+          .catchError((_) {}),
+    );
+  }
+
+  void _notifyLoopStateChanged() {
+    if (!_disposed && !_loopStateChanged.isClosed) {
+      _loopStateChanged.add(null);
     }
   }
 
@@ -218,6 +395,7 @@ final class PlaybackTimeSegmentService {
     _playback.removeManualSeekListener(handleManualSeek);
     await _syncSubscription?.cancel();
     await _labelsChanged.close();
+    await _loopStateChanged.close();
     await _playbackSubscription.cancel();
     await _clearAll();
   }
@@ -251,7 +429,21 @@ final class PlaybackTimeSegmentService {
 
   void _handlePosition(String sessionId, Duration position) {
     final loop = _loops[sessionId];
-    if (loop == null || !_matchesLoopTrackKey(sessionId, loop)) return;
+    if (loop == null) return;
+    if (!_matchesLoopTrackKey(sessionId, loop)) {
+      _clearLoop(sessionId);
+      return;
+    }
+    if (loop.nativeEnforced) {
+      const overshootTolerance = Duration(milliseconds: 1500);
+      if (position > loop.end + overshootTolerance &&
+          !_pendingSeeks.contains(sessionId)) {
+        loop.nativeEnforced = false;
+        _syncNativeAbLoop(sessionId, loop);
+        _seekToStart(sessionId, loop.start);
+      }
+      return;
+    }
     const tolerance = Duration(milliseconds: 1500);
     if (position < loop.start - tolerance || position > loop.end + tolerance) {
       _seekToStart(sessionId, loop.start);
@@ -287,17 +479,29 @@ final class PlaybackTimeSegmentService {
     }
   }
 
-  void _clearLoop(String sessionId) {
-    _loops.remove(sessionId);
+  void _clearLoop(String sessionId, {bool keepTempPoints = false}) {
+    final removed = _loops.remove(sessionId);
+    if (!keepTempPoints && removed?.labelId == _tempLoopLabelId) {
+      _tempLoops.remove(sessionId);
+    }
     _pendingSeeks.remove(sessionId);
     _syncBackgroundProgressRequirement();
     final subscription = _positionSubscriptions.remove(sessionId);
     if (subscription != null) unawaited(subscription.cancel());
+    if (removed != null) {
+      _syncNativeAbLoop(sessionId, null);
+      _notifyLoopStateChanged();
+    }
   }
 
   Future<void> _clearAll() async {
+    final sessionIds = _loops.keys.toList(growable: false);
     _loops.clear();
+    _tempLoops.clear();
     _pendingSeeks.clear();
+    for (final sessionId in sessionIds) {
+      _syncNativeAbLoop(sessionId, null);
+    }
     _syncBackgroundProgressRequirement();
     final subscriptions = _positionSubscriptions.values.toList(growable: false);
     _positionSubscriptions.clear();
@@ -341,6 +545,7 @@ final class _TimeSegmentLoopRuntime {
   final Duration end;
   String? cachedTrackPath;
   String? cachedTrackKey;
+  bool nativeEnforced = false;
 
   bool contains(Duration position) => position >= start && position <= end;
 }

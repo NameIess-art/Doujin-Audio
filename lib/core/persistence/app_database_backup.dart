@@ -20,6 +20,52 @@ extension AppDatabaseBackup on AppDatabase {
     await _database;
   }
 
+  /// Reads lightweight summary counts from an already-validated backup
+  /// database candidate for the pre-restore confirmation dialog.
+  Future<
+    ({
+      int workCount,
+      int reviewCount,
+      int listeningDays,
+      int totalListeningMs,
+    })
+  >
+  inspectBackupPreviewStats(String candidatePath) async {
+    final db = await SqliteDatabase.open(candidatePath, readOnly: true);
+    try {
+      Future<int> queryCount(String sql) async {
+        try {
+          return sqliteFirstIntValue(await db.rawQuery(sql)) ?? 0;
+        } on Object {
+          return 0;
+        }
+      }
+
+      final workCount = await queryCount(
+        'SELECT COUNT(DISTINCT group_key) FROM tracks WHERE group_key != \'\'',
+      );
+      final reviewCount = await queryCount(
+        'SELECT COUNT(*) FROM audio_details '
+        'WHERE listen_status IS NOT NULL OR user_rating IS NOT NULL '
+        'OR TRIM(COALESCE(review_text, \'\')) != \'\'',
+      );
+      final listeningDays = await queryCount(
+        'SELECT COUNT(*) FROM listening_days WHERE milliseconds > 0',
+      );
+      final totalListeningMs = await queryCount(
+        'SELECT COALESCE(SUM(milliseconds), 0) FROM listening_days',
+      );
+      return (
+        workCount: workCount,
+        reviewCount: reviewCount,
+        listeningDays: listeningDays,
+        totalListeningMs: totalListeningMs,
+      );
+    } finally {
+      await db.close();
+    }
+  }
+
   Future<File> resolveDatabaseFile({
     Future<String> Function()? databasesPathProvider,
   }) async {
@@ -813,7 +859,15 @@ Future<void> _validateRestoreSchema(
                     }.contains(columnName)),
           'sessions' => version >= 7 || columnName != 'is_temporary',
           'session_audio_effects' =>
-            version >= 17 || columnName != 'front_back',
+            (version >= 17 || columnName != 'front_back') &&
+                (version >= 33 ||
+                    !const {
+                      'pitch',
+                      'stereo_width',
+                      'peak_limiter_enabled',
+                      'auto_orbit_enabled',
+                      'auto_orbit_speed',
+                    }.contains(columnName)),
           'playback_queues' =>
             version >= 16 ||
                 !const {'entry_count', 'track_count'}.contains(columnName),

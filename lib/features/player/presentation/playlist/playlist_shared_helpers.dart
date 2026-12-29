@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../application/playback_facade.dart';
-import '../../domain/audio_effects.dart';
 import '../../../../app/theme/app_styles.dart';
 import '../../../../core/ui/undoable_removal_service.dart';
 import '../../../../core/widgets/app_buttons.dart';
@@ -214,51 +213,6 @@ Color sessionDetailForeground(
   };
 }
 
-List<IconData> sessionFeatureBadgeIcons({
-  required bool showSubtitles,
-  required bool channelSwapEnabled,
-  required AudioEffectsState audioEffects,
-  required double speed,
-}) => [
-  for (final badge in sessionFeatureBadgeVisibility(
-    showSubtitles: showSubtitles,
-    channelSwapEnabled: channelSwapEnabled,
-    audioEffects: audioEffects,
-    speed: speed,
-  ).entries)
-    if (badge.value) badge.key,
-];
-
-Map<IconData, bool> sessionFeatureBadgeVisibility({
-  required bool showSubtitles,
-  required bool channelSwapEnabled,
-  required AudioEffectsState audioEffects,
-  required double speed,
-}) {
-  return {
-    Icons.subtitles_rounded: showSubtitles,
-    Icons.speed_rounded: (speed - 1.0).abs() >= 0.001,
-    Icons.equalizer_rounded: audioEffects.eqEnabled,
-    Icons.keyboard_double_arrow_right_rounded: audioEffects.skipSilenceEnabled,
-    Icons.noise_control_off_rounded: audioEffects.noiseReductionEnabled,
-    Icons.compress_rounded: audioEffects.volumeNormalizationEnabled,
-    Icons.surround_sound_rounded:
-        audioEffects.panning.abs() >= 0.001 ||
-        audioEffects.frontBack.abs() >= 0.001,
-    Icons.swap_horiz_rounded: channelSwapEnabled,
-  };
-}
-
-({List<IconData> top, List<IconData> bottom}) splitSessionFeatureBadgeIcons(
-  List<IconData> icons, {
-  int bottomLimit = 4,
-}) {
-  return (
-    top: icons.skip(bottomLimit).toList(growable: false),
-    bottom: icons.take(bottomLimit).toList(growable: false),
-  );
-}
-
 String formatSpeedValue(double value) {
   final clamped = value.clamp(0.25, 4.0).toDouble();
   final rounded = (clamped * 100).round() / 100.0;
@@ -285,6 +239,7 @@ ButtonStyle sessionDetailResetButtonStyle(
         AppControlMetrics.buttonHeight,
       ),
       padding: AppControlMetrics.pillPadding,
+      tapTargetSize: AppControlMetrics.compactTapTargetSize(theme.platform),
       visualDensity: VisualDensity.standard,
       shape: const StadiumBorder(),
       textStyle: const TextStyle(
@@ -296,6 +251,28 @@ ButtonStyle sessionDetailResetButtonStyle(
   );
 }
 
+// Keep Material icon ink when the control has custom constraints or disabled colors.
+ButtonStyle playbackIconColors({
+  required Color foregroundColor,
+  Color? disabledForegroundColor,
+  Color? backgroundColor,
+  Color? disabledBackgroundColor,
+}) => ButtonStyle(
+  foregroundColor: ButtonStyleButton.defaultColor(
+    foregroundColor,
+    disabledForegroundColor,
+  ),
+  backgroundColor: ButtonStyleButton.defaultColor(
+    backgroundColor,
+    disabledBackgroundColor,
+  ),
+  overlayColor: WidgetStateProperty<Color?>.fromMap({
+    WidgetState.pressed: foregroundColor.withValues(alpha: 0.10),
+    WidgetState.hovered: foregroundColor.withValues(alpha: 0.08),
+    WidgetState.focused: foregroundColor.withValues(alpha: 0.10),
+  }),
+);
+
 ButtonStyle playbackSecondaryControlButtonStyle({
   required Color foregroundColor,
   Color backgroundColor = Colors.transparent,
@@ -303,22 +280,25 @@ ButtonStyle playbackSecondaryControlButtonStyle({
   Axis axis = Axis.horizontal,
 }) {
   return appIconButtonStyle(
-    IconButton.styleFrom(
-      fixedSize: axis == Axis.horizontal
-          ? const Size(
-              playbackSecondaryControlButtonWidth,
-              playbackSecondaryControlButtonHeight,
-            )
-          : const Size.square(playbackSecondaryControlButtonHeight),
-      padding: EdgeInsets.zero,
-      visualDensity: VisualDensity.standard,
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      shape: axis == Axis.horizontal
-          ? const StadiumBorder()
-          : const CircleBorder(),
-      backgroundColor: backgroundColor,
+    playbackIconColors(
       foregroundColor: foregroundColor,
       disabledForegroundColor: disabledForegroundColor,
+      backgroundColor: backgroundColor,
+    ).copyWith(
+      fixedSize: WidgetStatePropertyAll(
+        axis == Axis.horizontal
+            ? const Size(
+                playbackSecondaryControlButtonWidth,
+                playbackSecondaryControlButtonHeight,
+              )
+            : const Size.square(playbackSecondaryControlButtonHeight),
+      ),
+      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+      visualDensity: VisualDensity.standard,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      shape: WidgetStatePropertyAll<OutlinedBorder>(
+        axis == Axis.horizontal ? const StadiumBorder() : const CircleBorder(),
+      ),
     ),
   );
 }

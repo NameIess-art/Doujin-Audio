@@ -10,6 +10,8 @@ import com.doujin.audio.player.notification.*
 import com.doujin.audio.player.recovery.*
 import com.doujin.audio.player.session.*
 import com.doujin.audio.player.effects.NativePlaybackResumeFade
+import com.doujin.audio.player.tile.PlaybackQuickSettingsTileService
+import com.doujin.audio.player.tile.QuickSettingsTileSnapshot
 import com.doujin.audio.player.video.*
 import com.doujin.audio.player.widget.PlaybackWidget
 import com.doujin.audio.storage.*
@@ -45,6 +47,8 @@ class NativePlaybackService : MediaSessionService() {
         private val pendingCommandDeliveries = AtomicInteger(0)
         private val controllerListeners =
             ConcurrentHashMap<String, (NativePlaybackService?) -> Unit>()
+        private val quickSettingsListeners =
+            ConcurrentHashMap<String, () -> Unit>()
 
         @Volatile
         private var instance: NativePlaybackService? = null
@@ -78,10 +82,25 @@ class NativePlaybackService : MediaSessionService() {
             controllerListeners.remove(ownerId)
         }
 
+        internal fun addQuickSettingsListener(ownerId: String, listener: () -> Unit) {
+            quickSettingsListeners[ownerId] = listener
+        }
+
+        internal fun removeQuickSettingsListener(ownerId: String) {
+            quickSettingsListeners.remove(ownerId)
+        }
+
+        internal fun notifyQuickSettingsListeners() {
+            quickSettingsListeners.values.forEach { listener ->
+                runCatching { listener() }
+            }
+        }
+
         internal fun publishController(service: NativePlaybackService?) {
             controllerListeners.values.forEach { listener ->
                 runCatching { listener(service) }
             }
+            notifyQuickSettingsListeners()
         }
 
         internal fun beginCommandDelivery() {
@@ -163,6 +182,7 @@ class NativePlaybackService : MediaSessionService() {
     @Volatile
     private var stoppingForIdleExit = false
     private var pendingIdleExit: Any? = null
+    private var disconnectWindowIdleRunnable: Runnable? = null
     private val statePublisher by lazy {
         NativePlaybackStatePublisher(
             mainHandler = mainHandler,
@@ -400,6 +420,10 @@ class NativePlaybackService : MediaSessionService() {
                     sessionManager.get(sessionId)?.let { ensureFocusedPlayer(it).play() }
                 }
                 override fun focus(sessionId: String) = focusSession(sessionId)
+                override fun resumeFromHeadphoneReconnect(sessionId: String): Boolean {
+                    cancelDisconnectWindowIdleExit()
+                    return this@NativePlaybackService.play(sessionId)["ok"] == true
+                }
                 override fun clearPlaybackIntent(sessionId: String) =
                     this@NativePlaybackService.clearPlaybackIntent(sessionId)
                 override fun clearAllPlaybackRecovery() = playbackRecovery.clearAll()
@@ -551,7 +575,9 @@ class NativePlaybackService : MediaSessionService() {
             }
         }
         audioDeviceDisconnectMonitor.start()
-        audioDeviceDisconnectMonitor.watchHeadphones(playbackBehavior.headphonesOnly)
+        audioDeviceDisconnectMonitor.watchHeadphones(
+            playbackBehavior.headphonesOnly || playbackBehavior.resumeOnHeadphoneReconnect
+        )
         progressHeartbeat.start()
         videoOutputs.setScreenInteractive(progressHeartbeat.isScreenInteractive())
         notificationHost.initialize()
@@ -619,12 +645,20 @@ class NativePlaybackService : MediaSessionService() {
         playbackBehavior = next
         playbackBehaviorReady = true
         if (persist) NativePlaybackStateStore.savePlaybackBehaviorAsync(applicationContext, next)
-        audioDeviceDisconnectMonitor.watchHeadphones(next.headphonesOnly)
+        if (!next.resumeOnHeadphoneReconnect) {
+            focusRecovery.clearDisconnectPendingResume()
+            cancelDisconnectWindowIdleExit()
+        }
+        audioDeviceDisconnectMonitor.watchHeadphones(
+            next.headphonesOnly || next.resumeOnHeadphoneReconnect
+        )
         enforcePlaybackOutput()
         if (!privacyChanged) return
         mediaSessionHost.refreshPrivacy(notificationHost.pausedSession)
         foregroundCoordinator.sync()
         notificationHost.syncWidgetForDesktop()
+        notifyQuickSettingsListeners()
+        PlaybackQuickSettingsTileService.requestSync(applicationContext)
     }
 
     internal fun updatePlaybackSubtitle(sessionId: String, path: String, text: String?): Map<String, Any?> {
@@ -712,6 +746,7 @@ class NativePlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         pendingIdleExit = null
+        cancelDisconnectWindowIdleExit()
         usage.finish()
         logInfo(
             "on_destroy_begin sessions=${sessionManager.size} " +
@@ -746,6 +781,7 @@ class NativePlaybackService : MediaSessionService() {
                         instance = null
                         publishController(null)
                     }
+                    PlaybackQuickSettingsTileService.requestSync(applicationContext)
                 }
             )
         )
@@ -947,6 +983,12 @@ class NativePlaybackService : MediaSessionService() {
             playerBeforePlay.playerError != null
         markPlaybackIntended(sessionId)
         timerResumeFade.cancel()
+        cancelSoftFade(sessionId)
+        if (playbackBehavior.softTransitionFade) {
+            session.applySoftTransitionMultiplier(0.15f)
+        } else {
+            session.applySoftTransitionMultiplier(1f)
+        }
         session.applyFadeMultiplier(1f)
         focusSession(sessionId)
         explicitPlaybackError(sessionId)?.let { return errorResult(it) }
@@ -965,6 +1007,9 @@ class NativePlaybackService : MediaSessionService() {
             playbackRecovery.retryNow(sessionId, "user_retry")
         } else {
             ensureFocusedPlayer(session).play()
+            if (playbackBehavior.softTransitionFade) {
+                startSoftFadeIn(sessionId)
+            }
         }
         if (transportCommandId == 0L) {
             PlaybackTimerAlarmScheduler.startWaitingTriggerTimerIfNeeded(
@@ -1011,6 +1056,7 @@ class NativePlaybackService : MediaSessionService() {
         queuePreparation.cancel(sessionId)
         restoreCoordinator.excludeSessionFromRestartRestore(sessionId)
         timerResumeFade.cancel()
+        cancelSoftFade(sessionId)
         val session = sessionManager.get(sessionId) ?: return okResult(null)
         if (transportCommandId > 0L) session.transportCommandId = transportCommandId
         val wasActiveOrNotified = retainPausedNotification && (
@@ -1022,7 +1068,13 @@ class NativePlaybackService : MediaSessionService() {
         }
         focusRecovery.removePending(sessionId)
         clearPlaybackIntent(sessionId)
-        session.playerOrNull()?.pause()
+        val livePlayer = session.playerOrNull()
+        if (playbackBehavior.softTransitionFade && livePlayer != null && livePlayer.isPlaying) {
+            startSoftFadeOutAndPause(sessionId, session, wasActiveOrNotified)
+            return okResult(session.snapshot())
+        }
+        session.applySoftTransitionMultiplier(1f)
+        livePlayer?.pause()
         if (wasActiveOrNotified) {
             notificationHost.capturePausedNotificationIfIdle(session)
         }
@@ -1139,6 +1191,85 @@ class NativePlaybackService : MediaSessionService() {
         return okResult(snapshot)
     }
 
+    internal fun setAbLoop(sessionId: String, startMs: Long?, endMs: Long?): Map<String, Any?> {
+        val session = sessionManager.get(sessionId) ?: return okResult(false)
+        val supported = session.setAbLoop(startMs, endMs)
+        return okResult(supported)
+    }
+
+    private val softFadeRunnables = HashMap<String, Runnable>()
+    private val softFadeGenerations = HashMap<String, Int>()
+
+    private fun cancelSoftFade(sessionId: String) {
+        softFadeGenerations[sessionId] = (softFadeGenerations[sessionId] ?: 0) + 1
+        softFadeRunnables.remove(sessionId)?.let { mainHandler.removeCallbacks(it) }
+    }
+
+    private fun startSoftFadeIn(sessionId: String) {
+        cancelSoftFade(sessionId)
+        val gen = softFadeGenerations[sessionId] ?: 0
+        val totalSteps = 6
+        val stepDelayMs = 30L
+        var step = 1
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            if (softFadeGenerations[sessionId] != gen) return@Runnable
+            val session = sessionManager.get(sessionId)
+            if (session == null || !playbackRecovery.isIntended(sessionId)) {
+                softFadeRunnables.remove(sessionId)
+                return@Runnable
+            }
+            val fraction = (step.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f)
+            val multiplier = 0.15f + 0.85f * fraction * fraction
+            session.applySoftTransitionMultiplier(multiplier)
+            if (step < totalSteps) {
+                step++
+                mainHandler.postDelayed(runnable, stepDelayMs)
+            } else {
+                softFadeRunnables.remove(sessionId)
+            }
+        }
+        softFadeRunnables[sessionId] = runnable
+        mainHandler.postDelayed(runnable, stepDelayMs)
+    }
+
+    private fun startSoftFadeOutAndPause(
+        sessionId: String,
+        session: NativePlaybackSession,
+        wasActiveOrNotified: Boolean
+    ) {
+        cancelSoftFade(sessionId)
+        val gen = softFadeGenerations[sessionId] ?: 0
+        val totalSteps = 6
+        val stepDelayMs = 28L
+        var step = 1
+        lateinit var runnable: Runnable
+        runnable = Runnable {
+            if (softFadeGenerations[sessionId] != gen) return@Runnable
+            val liveSession = sessionManager.get(sessionId)
+            if (liveSession !== session || playbackRecovery.isIntended(sessionId)) {
+                softFadeRunnables.remove(sessionId)
+                return@Runnable
+            }
+            val remaining = (1f - step.toFloat() / totalSteps.toFloat()).coerceIn(0f, 1f)
+            liveSession.applySoftTransitionMultiplier(remaining * remaining)
+            if (step < totalSteps) {
+                step++
+                mainHandler.postDelayed(runnable, stepDelayMs)
+            } else {
+                softFadeRunnables.remove(sessionId)
+                liveSession.playerOrNull()?.pause()
+                liveSession.applySoftTransitionMultiplier(1f)
+                if (wasActiveOrNotified) {
+                    notificationHost.capturePausedNotificationIfIdle(liveSession)
+                }
+                finishRetirement(retirePausedSession(liveSession, allowWarmAudioRetention = true))
+            }
+        }
+        softFadeRunnables[sessionId] = runnable
+        mainHandler.postDelayed(runnable, stepDelayMs)
+    }
+
     internal fun setRepeatOne(args: NativeRepeatOneArguments): Map<String, Any?> {
         val session = sessionManager.get(args.sessionId) ?: return errorResult("Unknown session.")
         session.setRepeatOne(args)
@@ -1250,11 +1381,51 @@ class NativePlaybackService : MediaSessionService() {
     private fun isPlaybackOutputAllowed() =
         !playbackBehavior.headphonesOnly || audioDeviceDisconnectMonitor.hasHeadphoneRoute()
 
+    internal fun quickSettingsTileSnapshot(): QuickSettingsTileSnapshot {
+        val active = foregroundSession()
+        val paused = notificationHost.pausedSession
+        val session = active ?: paused?.sessionId?.let(sessionManager::get)
+        val isPlaying = active != null && (
+            playbackRecovery.isIntended(active.sessionId) ||
+                active.playerOrNull()?.let { it.isPlaying || it.playWhenReady } == true
+            )
+        val title = active?.title ?: paused?.title ?: session?.title
+        val hasSession = active != null || paused != null || session != null
+        return QuickSettingsTileSnapshot(
+            hasSession = hasSession,
+            isPlaying = isPlaying,
+            title = title,
+            privatePlayback = playbackBehavior.privatePlayback
+        )
+    }
+
+    internal fun togglePrimaryFromQuickSettings(): Boolean {
+        val active = foregroundSession()
+        val paused = notificationHost.pausedSession
+        val targetId = active?.sessionId ?: paused?.sessionId ?: return false
+        val isPlaying = active != null && (
+            playbackRecovery.isIntended(active.sessionId) ||
+                active.playerOrNull()?.let { it.isPlaying || it.playWhenReady } == true
+            )
+        val command = if (isPlaying) NATIVE_PLAYBACK_TRANSPORT_PAUSE else NATIVE_PLAYBACK_TRANSPORT_PLAY
+        notificationHost.handleTransport(command, targetId)
+        PlaybackQuickSettingsTileService.requestSync(applicationContext)
+        return true
+    }
+
     private fun enforcePlaybackOutput() {
         if (playbackBehavior.headphonesOnly &&
             (hasActivePlayback() || focusRecovery.hasPendingResume() || playbackRecovery.intendedSessionIds.isNotEmpty()) &&
             !isPlaybackOutputAllowed()
-        ) focusRecovery.onAudioDeviceDisconnected()
+        ) {
+            focusRecovery.onAudioDeviceDisconnected()
+            return
+        }
+        if (playbackBehavior.resumeOnHeadphoneReconnect &&
+            audioDeviceDisconnectMonitor.hasHeadphoneRoute()
+        ) {
+            focusRecovery.onHeadphoneRouteConnected()
+        }
     }
 
     private fun rejectSpeakerPlayback(sessionId: String): Map<String, Any?> {
@@ -1265,7 +1436,9 @@ class NativePlaybackService : MediaSessionService() {
 
     fun setPlaybackBehavior(
         privatePlayback: Boolean, pauseOnAudioDeviceDisconnect: Boolean, requestAudioFocus: Boolean,
-        pauseOnTransientAudioFocusLoss: Boolean, resumeAfterTransientAudioFocusGain: Boolean, headphonesOnly: Boolean
+        pauseOnTransientAudioFocusLoss: Boolean, resumeAfterTransientAudioFocusGain: Boolean,
+        headphonesOnly: Boolean, softTransitionFade: Boolean = false,
+        resumeOnHeadphoneReconnect: Boolean = false
     ): Map<String, Any?> {
         val previouslyRequestedAudioFocus = playbackBehavior.requestAudioFocus
         playbackBehaviorExplicitlySet = true
@@ -1273,7 +1446,10 @@ class NativePlaybackService : MediaSessionService() {
             StoredPlaybackBehavior(
                 privatePlayback = privatePlayback, headphonesOnly = headphonesOnly,
                 pauseOnAudioDeviceDisconnect = pauseOnAudioDeviceDisconnect, requestAudioFocus = requestAudioFocus,
-                pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss, resumeAfterTransientAudioFocusGain = resumeAfterTransientAudioFocusGain
+                pauseOnTransientAudioFocusLoss = pauseOnTransientAudioFocusLoss,
+                resumeAfterTransientAudioFocusGain = resumeAfterTransientAudioFocusGain,
+                softTransitionFade = softTransitionFade,
+                resumeOnHeadphoneReconnect = resumeOnHeadphoneReconnect
             ),
             persist = true
         )
@@ -1650,34 +1826,73 @@ class NativePlaybackService : MediaSessionService() {
         mediaSessionHost.release(reason)
     }
 
+    private fun cancelDisconnectWindowIdleExit() {
+        disconnectWindowIdleRunnable?.let(mainHandler::removeCallbacks)
+        disconnectWindowIdleRunnable = null
+    }
+
+    private fun scheduleDisconnectWindowIdleExit(startId: Int, delayMs: Long) {
+        cancelDisconnectWindowIdleExit()
+        val runnable = Runnable {
+            disconnectWindowIdleRunnable = null
+            if (hasPlaybackToKeepAlive() || focusRecovery.hasActiveDisconnectPendingResume()) {
+                return@Runnable
+            }
+            stopIdleServiceAfterRestore(startId, "disconnect_resume_window_expired")
+        }
+        disconnectWindowIdleRunnable = runnable
+        mainHandler.postDelayed(runnable, delayMs.coerceAtLeast(1_000L))
+    }
+
     private fun stopIdleServiceAfterRestore(startId: Int, reason: String, preserveVideo: Boolean = true) {
         usage.stop()
         val retainVideo = preserveVideo && statePublisher.hasListeners &&
             sessionManager.allSessions.any(::shouldRetainVideoPlayer)
         val paused = if (preserveVideo) notificationHost.pausedSession else null
-        if (retainVideo || paused != null) {
+        val reconnectRemainingMs = if (reason == "idle_no_playback") {
+            focusRecovery.remainingDisconnectResumeWindowMs()
+        } else {
+            null
+        }
+        val keepForReconnect = reconnectRemainingMs != null
+        if (retainVideo || paused != null || keepForReconnect) {
             // A paused video still belongs to the attached UI, even without a surface.
             // Release paused decoders after the grace period. Keep the notified queue in
             // memory so resuming can promote foreground during the system play request.
-            sessionManager.allSessions
-                .filterNot { (retainVideo && shouldRetainVideoPlayer(it)) ||
-                    (it.sessionId == paused?.sessionId && it.playerOrNull() == null)
+            // When waiting within the headphone-reconnect window, release active decoders
+            // and wake locks while keeping session metadata & route monitoring alive.
+            if (keepForReconnect && !retainVideo && paused == null) {
+                sessionManager.allSessions.forEach { session ->
+                    session.releasePlayer()
                 }
-                .forEach { retireSession(it, "idle") }
+                mediaSessionHost.release(reason)
+            } else {
+                sessionManager.allSessions
+                    .filterNot { (retainVideo && shouldRetainVideoPlayer(it)) ||
+                        (it.sessionId == paused?.sessionId && it.playerOrNull() == null) ||
+                        (keepForReconnect && it.playerOrNull() == null)
+                    }
+                    .forEach { retireSession(it, "idle") }
+            }
             progressHeartbeat.stop()
             statePersistence.stopTicker()
             statePersistence.persistNow()
         } else {
             releaseIdlePlaybackResources(reason)
         }
-        focusRecovery.abandon(reason = reason)
+        focusRecovery.abandon(reason = reason, preserveDisconnectResume = keepForReconnect)
         if (paused != null) {
             notificationHost.attachPaused(paused)
             foregroundCoordinator.demoteToPaused(reason = reason)
         } else {
             foregroundCoordinator.stop(reason = reason)
         }
-        if (!retainVideo && paused == null) stopServiceForIdleExit(reason, startId)
+        if (keepForReconnect) {
+            scheduleDisconnectWindowIdleExit(startId, reconnectRemainingMs!!)
+        } else {
+            cancelDisconnectWindowIdleExit()
+            if (!retainVideo && paused == null) stopServiceForIdleExit(reason, startId)
+        }
     }
 
     private fun logInfo(message: String, session: NativePlaybackSession? = null) {

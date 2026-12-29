@@ -68,7 +68,6 @@ class WorkUserReviewSection extends StatelessWidget {
       rating: userRating,
       starSize: 20,
       minTargetHeight: isAndroid ? 36 : null,
-      flushStart: true,
       keyPrefix: 'work_review_star',
       onChanged: (next) {
         unawaited(
@@ -101,7 +100,10 @@ class WorkUserReviewSection extends StatelessWidget {
         onTap: onOpenNoteEditor,
         borderRadius: BorderRadius.circular(tokens.radiusSmall),
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.xs,
+            vertical: AppSpacing.tight,
+          ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
@@ -110,7 +112,7 @@ class WorkUserReviewSection extends StatelessWidget {
                 size: 16,
                 color: cs.primary,
               ),
-              const SizedBox(width: 4),
+              const SizedBox(width: AppSpacing.xxs),
               Flexible(
                 child: Text(
                   translate(
@@ -137,7 +139,7 @@ class WorkUserReviewSection extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           children: [
             ratingStars,
-            const SizedBox(width: 6),
+            const SizedBox(width: AppSpacing.tight),
             Flexible(child: ratingLabel),
           ],
         ),
@@ -164,7 +166,7 @@ class WorkUserReviewSection extends StatelessWidget {
                     index < WorkListenStatus.values.length;
                     index++
                   ) ...[
-                    if (index > 0) const SizedBox(width: 6),
+                    if (index > 0) const SizedBox(width: AppSpacing.tight),
                     Builder(
                       builder: (context) {
                         final status = WorkListenStatus.values[index];
@@ -348,6 +350,7 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isAndroid = theme.platform == TargetPlatform.android;
     final showClear =
         _hasAnyValue ||
         widget.initialStatus != null ||
@@ -355,7 +358,7 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
         widget.initialReviewText.trim().isNotEmpty;
 
     return SingleChildScrollView(
-      padding: const EdgeInsets.all(AppSpacing.lg),
+      padding: const EdgeInsets.all(AppControlMetrics.dialogContentInset),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         mainAxisSize: MainAxisSize.min,
@@ -369,10 +372,10 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
               fontSize: 12,
             ),
           ),
-          const SizedBox(height: AppSpacing.md),
+          const SizedBox(height: AppControlMetrics.dialogSectionGap),
           Wrap(
-            spacing: 6,
-            runSpacing: 6,
+            spacing: AppSpacing.tight,
+            runSpacing: isAndroid ? AppSpacing.micro : AppSpacing.tight,
             children: [
               for (final status in WorkListenStatus.values)
                 _StatusCapsule(
@@ -390,7 +393,9 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
                 ),
             ],
           ),
-          const SizedBox(height: 12),
+          // Android keeps a 48px vertical star target (12px built-in top/bottom
+          // clearance around the 24px icon), so omit stacked explicit spacers.
+          if (!isAndroid) const SizedBox(height: AppSpacing.xs),
           Wrap(
             crossAxisAlignment: WrapCrossAlignment.center,
             spacing: AppSpacing.xs,
@@ -400,10 +405,8 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
                 starLabel: widget.translate('work_user_rating_stars'),
                 rating: _rating,
                 starSize: 24,
-                minTargetWidth:
-                    theme.platform == TargetPlatform.android ? 48 : 32,
-                minTargetHeight:
-                    theme.platform == TargetPlatform.android ? 48 : 32,
+                minTargetWidth: isAndroid ? 40 : 32,
+                minTargetHeight: isAndroid ? 48 : 32,
                 keyPrefix: 'work_review_panel_star',
                 onChanged: (next) => setState(() => _rating = next),
               ),
@@ -422,7 +425,7 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          if (!isAndroid) const SizedBox(height: AppSpacing.xs),
           TextField(
             key: const ValueKey<String>('work_review_panel_note_input'),
             controller: _noteController,
@@ -436,7 +439,7 @@ class _WorkReviewEditFormState extends State<_WorkReviewEditForm> {
               alignLabelWithHint: true,
             ),
           ),
-          const SizedBox(height: AppSpacing.lg),
+          const SizedBox(height: AppControlMetrics.dialogSectionGap),
           AppDialogActions(
             leading: showClear
                 ? AppSecondaryButton(
@@ -530,7 +533,7 @@ class _StatusCapsule extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: [
               Icon(workListenStatusIcon(status), size: 15, color: fg),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.tight),
               Text(
                 label,
                 // Keep fontWeight constant across selection states so toggling
@@ -643,7 +646,6 @@ class _InteractiveStarBar extends StatelessWidget {
     required this.starLabel,
     required this.keyPrefix,
     required this.onChanged,
-    this.flushStart = false,
     this.minTargetWidth,
     this.minTargetHeight,
   });
@@ -653,7 +655,6 @@ class _InteractiveStarBar extends StatelessWidget {
   final String starLabel;
   final String keyPrefix;
   final ValueChanged<int?> onChanged;
-  final bool flushStart;
   final double? minTargetWidth;
   final double? minTargetHeight;
 
@@ -673,19 +674,10 @@ class _InteractiveStarBar extends StatelessWidget {
             : defaultTarget;
     final horizontalPad = (targetWidth - starSize) / 2;
     final verticalPad = (targetHeight - starSize) / 2;
-    // Keep every star's interactive box identical while aligning the first
-    // glyph flush to the start edge when flushStart is enabled.
-    final starPadding = flushStart
-        ? EdgeInsetsDirectional.fromSTEB(
-            0,
-            verticalPad,
-            horizontalPad * 2,
-            verticalPad,
-          )
-        : EdgeInsets.symmetric(
-            horizontal: horizontalPad,
-            vertical: verticalPad,
-          );
+    final starPadding = EdgeInsets.symmetric(
+      horizontal: horizontalPad,
+      vertical: verticalPad,
+    );
     String label(int star) => starLabel.replaceAll('{count}', '$star');
     return Row(
       mainAxisSize: MainAxisSize.min,
@@ -701,7 +693,7 @@ class _InteractiveStarBar extends StatelessWidget {
               child: AppEntryInkWell(
                 key: ValueKey<String>('${keyPrefix}_$star'),
                 onTap: () => onChanged(current == star ? null : star),
-                borderRadius: BorderRadius.circular(999),
+                borderRadius: AppRadius.borderCapsule,
                 child: Padding(
                   padding: starPadding,
                   child: Icon(

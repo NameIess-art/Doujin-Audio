@@ -1173,6 +1173,43 @@ final class TimerFacade {
     _service.timerWaitingForPlayback = false;
   }
 
+  static const List<int> fadeOutDurationOptionsSeconds = <int>[30, 60, 180, 300];
+
+  /// Smooth cosine-power sleep fade curve so loudness drops gently without
+  /// staying flat early and plunging abruptly in the final few seconds.
+  static double sleepFadeOutMultiplier(double remainingFraction) {
+    final clamped = remainingFraction.clamp(0.0, 1.0);
+    final cosine = 0.5 * (1.0 - math.cos(math.pi * clamped));
+    return math.pow(cosine, 1.35).toDouble().clamp(0.0, 1.0);
+  }
+
+  int _fadeOutDurationSeconds = 30;
+  int get fadeOutDurationSeconds => _fadeOutDurationSeconds;
+
+  void setFadeOutDurationSeconds(int seconds) {
+    final clamped = seconds.clamp(10, 600);
+    if (_fadeOutDurationSeconds == clamped) return;
+    _fadeOutDurationSeconds = clamped;
+    final duration = _service.timerDuration;
+    final remaining = _service.timerRemaining;
+    if (_service.timerActive &&
+        duration != null &&
+        remaining != null &&
+        !stopAfterCurrentTrack) {
+      final fadeDurationMs = math.min(
+        _fadeOutDurationSeconds * 1000,
+        duration.inMilliseconds ~/ 2,
+      );
+      if (fadeDurationMs <= 0 || remaining.inMilliseconds > fadeDurationMs) {
+        _setFadeMultiplier(1.0);
+      } else {
+        final fraction = (remaining.inMilliseconds / fadeDurationMs.toDouble())
+            .clamp(0.0, 1.0);
+        _setFadeMultiplier(sleepFadeOutMultiplier(fraction));
+      }
+    }
+  }
+
   void _tickCountdown() {
     final tick = _runtimeCalculator.countdownTick(
       active: _service.timerActive,
@@ -1192,11 +1229,17 @@ final class TimerFacade {
     final duration = _service.timerDuration;
     if (duration != null && !stopAfterCurrentTrack) {
       final remainingMs = _service.timerRemaining!.inMilliseconds;
-      final fadeDurationMs = math.min(30000, duration.inMilliseconds ~/ 2);
+      final configuredFadeMs = _fadeOutDurationSeconds * 1000;
+      final fadeDurationMs = math.min(
+        configuredFadeMs,
+        duration.inMilliseconds ~/ 2,
+      );
       if (fadeDurationMs > 0 && remainingMs <= fadeDurationMs) {
-        _setFadeMultiplier(
-          (remainingMs / fadeDurationMs.toDouble()).clamp(0.0, 1.0),
+        final fraction = (remainingMs / fadeDurationMs.toDouble()).clamp(
+          0.0,
+          1.0,
         );
+        _setFadeMultiplier(sleepFadeOutMultiplier(fraction));
       }
     }
     _changed();

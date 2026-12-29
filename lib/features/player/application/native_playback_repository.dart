@@ -191,6 +191,14 @@ class NativePlaybackRepository {
     return _bridge.setAudioEffects(sessionId, effects);
   }
 
+  Future<NativeResult<bool>> setAbLoop(
+    String sessionId, {
+    Duration? start,
+    Duration? end,
+  }) {
+    return _bridge.setAbLoop(sessionId, start: start, end: end);
+  }
+
   Future<NativeResult<NativePlaybackSnapshot>> updateQueue(
     String sessionId, {
     required List<Map<String, Object?>> queue,
@@ -281,6 +289,8 @@ class NativePlaybackRepository {
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
+    bool softTransitionFade = false,
+    bool resumeOnHeadphoneReconnect = false,
   }) {
     return _bridge.setPlaybackBehavior(
       headphonesOnly: headphonesOnly,
@@ -289,6 +299,8 @@ class NativePlaybackRepository {
       requestAudioFocus: requestAudioFocus,
       pauseOnTransientAudioFocusLoss: pauseOnTransientAudioFocusLoss,
       resumeAfterTransientAudioFocusGain: resumeAfterTransientAudioFocusGain,
+      softTransitionFade: softTransitionFade,
+      resumeOnHeadphoneReconnect: resumeOnHeadphoneReconnect,
     );
   }
 

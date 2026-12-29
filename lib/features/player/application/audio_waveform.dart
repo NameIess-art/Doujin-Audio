@@ -76,6 +76,28 @@ typedef WaveformSource = ({
   int? size,
 });
 
+Future<WaveformSource?> localWaveformSource(
+  String? path,
+  int durationMs,
+) async {
+  if (path == null || !p.isAbsolute(path) || durationMs <= 0) return null;
+  try {
+    final file = File(path);
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file || stat.size <= 0) return null;
+    final handle = await file.open();
+    await handle.close();
+    return (
+      path: path,
+      durationMs: durationMs,
+      modifiedMs: stat.modified.millisecondsSinceEpoch,
+      size: stat.size,
+    );
+  } on FileSystemException {
+    return null;
+  }
+}
+
 /// FFmpeg measures the loudest channel in each interval, without downmixing
 /// binaural recordings or writing decoded PCM to disk.
 Future<Uint8List?> loadAudioWaveform(

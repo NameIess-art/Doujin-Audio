@@ -290,9 +290,14 @@ void main() {
             greaterThanOrEqualTo(tester.getBottomLeft(capsule).dy),
           );
           final capsuleBounds = tester.getRect(capsule);
+          final filter = tester.getRect(find.byType(FilterChip).first);
           final firstEntry = tester.getRect(find.byType(AppElementChip).first);
           expect(
-            firstEntry.top - tester.getRect(header).bottom,
+            filter.top - tester.getRect(header).bottom,
+            closeTo(16, .1),
+          );
+          expect(
+            firstEntry.top - filter.bottom,
             closeTo(8, .1),
           );
           expect(firstEntry.left, closeTo(16, .1));

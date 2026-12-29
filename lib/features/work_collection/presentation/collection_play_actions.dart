@@ -100,8 +100,8 @@ Future<CollectionWork?> lookupCollectionWork(
   String code,
 ) async {
   final language = ref.read(appLanguageProviderInstanceProvider);
-  final digits = AudioDetail.rjCodeDigits(code);
-  if (digits == null || AudioDetail.findRjCodeInText('RJ$digits') == null) {
+  final rj = AudioDetail.parseWorkCode(code);
+  if (rj == null) {
     showAppSnackBar(
       context,
       language.tr('collection_invalid_code'),
@@ -109,7 +109,6 @@ Future<CollectionWork?> lookupCollectionWork(
     );
     return null;
   }
-  final rj = 'RJ$digits';
   final online = ref.read(asmrLibraryControllerProvider);
   try {
     if (online == null) throw StateError('Online catalog unavailable');

@@ -8,6 +8,8 @@ class _AiSettingsDraft {
     required this.apiKey,
     required this.model,
     required this.prompt,
+    required this.glossary,
+    required this.fallbackToGoogle,
     required this.clearStoredApiKey,
     required this.validateCustom,
   });
@@ -18,6 +20,8 @@ class _AiSettingsDraft {
   final String apiKey;
   final String model;
   final String prompt;
+  final String glossary;
+  final bool fallbackToGoogle;
   final bool clearStoredApiKey;
   final bool validateCustom;
 }
@@ -48,6 +52,8 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
   late final TextEditingController _apiKey;
   late final TextEditingController _model;
   late final TextEditingController _prompt;
+  late final TextEditingController _glossary;
+  bool _fallbackToGoogle = false;
   bool _obscureApiKey = true;
   bool _clearStoredApiKey = false;
   bool _saving = false;
@@ -68,6 +74,8 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         _endpoint.text.trim() != saved.apiBaseUrl ||
         _model.text.trim() != saved.model ||
         normalizeCustomTranslationPrompt(_prompt.text) != saved.customPrompt ||
+        _glossary.text.trim() != saved.glossary ||
+        _fallbackToGoogle != saved.fallbackToGoogleOnLlmFailure ||
         _apiKey.text.trim().isNotEmpty ||
         _clearStoredApiKey;
   }
@@ -79,6 +87,8 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
     apiKey: _apiKey.text,
     model: _model.text,
     prompt: _prompt.text,
+    glossary: _glossary.text,
+    fallbackToGoogle: _fallbackToGoogle,
     clearStoredApiKey: _clearStoredApiKey,
     validateCustom: _validateCustom,
   );
@@ -146,6 +156,11 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
     _prompt = TextEditingController(
       text: draft?.prompt ?? initial.effectivePrompt(language),
     );
+    _glossary = TextEditingController(
+      text: draft?.glossary ?? initial.glossary,
+    );
+    _fallbackToGoogle =
+        draft?.fallbackToGoogle ?? initial.fallbackToGoogleOnLlmFailure;
     _clearStoredApiKey = draft?.clearStoredApiKey ?? false;
     _validateCustom = draft?.validateCustom ?? false;
     widget.onRegisterLeaveGuard?.call(this, _confirmLeaveIfNeeded);
@@ -168,7 +183,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
     } else {
       widget.onPreserveDraft?.call(null);
     }
-    for (final controller in [_endpoint, _apiKey, _model, _prompt]) {
+    for (final controller in [_endpoint, _apiKey, _model, _prompt, _glossary]) {
       controller.dispose();
     }
     super.dispose();
@@ -187,6 +202,8 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
         apiBaseUrl: _endpoint.text.trim(),
         model: _model.text.trim(),
         customPrompt: normalizeCustomTranslationPrompt(_prompt.text),
+        glossary: _glossary.text.trim(),
+        fallbackToGoogleOnLlmFailure: _fallbackToGoogle,
       );
 
   String _failureKey(TextTranslationFailure failure) => switch (failure) {
@@ -508,6 +525,46 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
               Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: Theme.of(context).platform ==
+                            TargetPlatform.android
+                        ? 0
+                        : 8,
+                    children: [
+                      for (final template in kBuiltInTranslationProfileTemplates)
+                        appNoPointerInkTheme(
+                          context: context,
+                          androidPressHighlight: true,
+                          child: ActionChip(
+                            key: ValueKey('translation_template_${template.id}'),
+                            materialTapTargetSize:
+                                AppControlMetrics.compactTapTargetSize(
+                                  Theme.of(context).platform,
+                                ),
+                            label: Text(template.name),
+                            onPressed: _saving
+                                ? null
+                                : () => setState(() {
+                                    if (TranslationServiceSettings
+                                            .resolveChatCompletionsUri(
+                                              _endpoint.text,
+                                            ) !=
+                                        TranslationServiceSettings
+                                            .resolveChatCompletionsUri(
+                                              template.apiBaseUrl,
+                                            )) {
+                                      _apiKey.clear();
+                                    }
+                                    _endpoint.text = template.apiBaseUrl;
+                                    _model.text = template.model;
+                                    _testOutcome = null;
+                                  }),
+                          ),
+                        ),
+                    ],
+                  ),
+                  const SizedBox(height: 12),
                   ListenableBuilder(
                     listenable: _endpoint,
                     builder: (context, _) => _settingsTextField(
@@ -557,6 +614,11 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                                     key: const ValueKey(
                                       'translation_clear_api_key',
                                     ),
+                                    style: appCompactIconButtonStyle(
+                                      size:
+                                          AppControlMetrics.compactIconButtonSize,
+                                      platform: Theme.of(context).platform,
+                                    ),
                                     tooltip: i18n.tr(
                                       'translation_api_key_clear',
                                     ),
@@ -597,13 +659,6 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                   const SizedBox(height: 12),
                   LayoutBuilder(
                     builder: (context, constraints) {
-                      final textScale = MediaQuery.textScalerOf(
-                        context,
-                      ).scale(1);
-                      final stacked =
-                          textScale >= 1.25 ||
-                          (constraints.hasBoundedWidth &&
-                              constraints.maxWidth < 340);
                       final modelField =
                           ValueListenableBuilder<TextEditingValue>(
                             valueListenable: _model,
@@ -633,30 +688,24 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                         onPressed: _saving || _fetchingModels
                             ? null
                             : _fetchModels,
-                        child: AppLoadingTitle(
-                          loading: _fetchingModels,
-                          child: Text(i18n.tr('translation_fetch_models')),
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: AppLoadingTitle(
+                            loading: _fetchingModels,
+                            child: Text(i18n.tr('translation_fetch_models')),
+                          ),
                         ),
                       );
-                      if (stacked) {
-                        return Column(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            modelField,
-                            const SizedBox(height: 8),
-                            Align(
-                              alignment: AlignmentDirectional.centerEnd,
-                              child: fetchButton,
-                            ),
-                          ],
-                        );
-                      }
                       return Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                        spacing: AppSpacing.xs,
                         children: [
                           Expanded(child: modelField),
-                          const SizedBox(width: 8),
-                          fetchButton,
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              maxWidth: constraints.maxWidth * 0.42,
+                            ),
+                            child: fetchButton,
+                          ),
                         ],
                       );
                     },
@@ -729,6 +778,38 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       ],
                     ),
                   ),
+                  const SizedBox(height: 10),
+                  TextField(
+                    key: const ValueKey('translation_glossary_field'),
+                    contextMenuBuilder: buildAppEditableTextMenu,
+                    controller: _glossary,
+                    onChanged: (_) => _clearTestOutcome(),
+                    enabled: !_saving,
+                    minLines: 2,
+                    maxLines: 4,
+                    decoration: InputDecoration(
+                      labelText: i18n.tr('translation_glossary_label'),
+                      hintText: i18n.tr('translation_glossary_hint'),
+                      alignLabelWithHint: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  SwitchListTile(
+                    key: const ValueKey('translation_fallback_google_switch'),
+                    contentPadding: AppControlMetrics.modalTilePadding,
+                    shape: const RoundedRectangleBorder(
+                      borderRadius: AppRadius.borderCard,
+                    ),
+                    title: Text(i18n.tr('translation_fallback_google')),
+                    subtitle: Text(i18n.tr('translation_fallback_google_desc')),
+                    value: _fallbackToGoogle,
+                    onChanged: _saving
+                        ? null
+                        : (value) => setState(() {
+                            _fallbackToGoogle = value;
+                            _testOutcome = null;
+                          }),
+                  ),
                   const SizedBox(height: 12),
                   ListenableBuilder(
                     listenable: Listenable.merge([
@@ -736,6 +817,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       _apiKey,
                       _model,
                       _prompt,
+                      _glossary,
                     ]),
                     builder: (context, _) {
                       final hasUnsaved = _hasUnsavedChanges(savedTranslation);
@@ -750,7 +832,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                                 size: 16,
                                 color: tokens.warning,
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                               Expanded(
                                 child: Text(
                                   i18n.tr('translation_unsaved_changes'),
@@ -777,7 +859,7 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                               ? null
                               : () => _testTranslation(savedTranslation),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: AppSpacing.xs),
                         Expanded(
                           child: AppPrimaryButton(
                             key: const ValueKey('translation_save_button'),

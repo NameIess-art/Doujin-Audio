@@ -674,7 +674,9 @@ void main() {
       final manager = AsmrDownloadManager(
         stagingDirectoryProvider: () async => tempDir,
         persistenceWriter: (payload) async {
-          if (payload != null) return;
+          if (payload == null || !payload.contains('"status":"completed"')) {
+            return;
+          }
           if (!writeStarted.isCompleted) writeStarted.complete();
           await releaseWrite.future;
           if (rejectWrite) throw StateError('write_failed');
@@ -1512,9 +1514,9 @@ void main() {
     expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.completed,
     );
     expect(completions, isEmpty);
-    expect(manager.taskIds, isEmpty);
+    expect(manager.taskIds, [_key(1)]);
     expect(manager.buttonViewState.visible, isFalse);
-    expect(manager.taskShellViewState.hasTask, isFalse);
+    expect(manager.taskShellViewState.hasTask, isTrue);
     manager.dispose();
   });
 
@@ -1554,14 +1556,14 @@ void main() {
       ),
     );
 
-    expect(manager.taskIds, [_key(2)]);
+    expect(manager.taskIds, [_key(2), _key(1)]);
     expect(manager.buttonViewState.visible, isTrue);
     expect(manager.buttonViewState.progress, 0.25);
     expect(manager.taskShellViewState.hasTask, isTrue);
     manager.dispose();
   });
 
-  test('only the latest completed task snapshot is retained', () {
+  test('completed task snapshots are retained up to history cap and visible', () {
     final manager = _manager();
     final startedAt = DateTime(2026);
 
@@ -1578,17 +1580,17 @@ void main() {
         failedFiles: 0,
         totalBytes: 1024,
         downloadedBytes: 1024,
-        startedAt: startedAt,
+        startedAt: startedAt.add(Duration(seconds: workId)),
       );
     }
 
     manager.debugSetCurrentTaskForTesting(completedTask(1));
     manager.debugSetCurrentTaskForTesting(completedTask(2));
 
-    expect(manager.getTask(_key(1)), isNull);
+    expect(manager.getTask(_key(1))?.status, AsmrDownloadTaskStatus.completed);
     expect(manager.getTask(_key(2))?.status, AsmrDownloadTaskStatus.completed);
-    expect(manager.tasks, hasLength(1));
-    expect(manager.taskIds, isEmpty);
+    expect(manager.tasks, hasLength(2));
+    expect(manager.taskIds, containsAll([_key(1), _key(2)]));
     manager.dispose();
   });
 

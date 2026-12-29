@@ -60,6 +60,11 @@ internal class NativeSessionAudioEffectsRuntime(
         get() = controller.panning
         set(value) { controller.panning = value }
     val frontBack: Float get() = controller.frontBack
+    val pitch: Float get() = controller.pitch
+    val stereoWidth: Float get() = controller.stereoWidth
+    val peakLimiterEnabled: Boolean get() = controller.peakLimiterEnabled
+    val autoOrbitEnabled: Boolean get() = controller.autoOrbitEnabled
+    val autoOrbitSpeed: Float get() = controller.autoOrbitSpeed
 
     fun audioProcessors(): Array<AudioProcessor> = controller.audioProcessors()
 
@@ -151,7 +156,8 @@ internal class NativeSessionAudioEffectsRuntime(
     }
 
     private fun syncEqualizer(audioSessionId: Int) {
-        val needsEqualizer = eqEnabled || noiseReductionEnabled
+        // Noise reduction now runs directly in the PCM DSP pipeline (VolumeBalanceAudioProcessor).
+        val needsEqualizer = eqEnabled
         if (!needsEqualizer || audioSessionId == C.AUDIO_SESSION_ID_UNSET) {
             releaseEqualizer()
             return
@@ -207,15 +213,6 @@ internal class NativeSessionAudioEffectsRuntime(
             eqBandLevels.forEach { (frequencyHz, gainDb) ->
                 val band = nearestEqualizerBand(bands.centerFrequencies, frequencyHz)
                 levelsByBand[band] = (levelsByBand[band] + gainDb).coerceIn(minDb, maxDb)
-            }
-        }
-        if (noiseReductionEnabled) {
-            for (band in 0 until bandCount) {
-                val frequencyHz = bands.centerFrequencies[band]
-                val overlay = noiseReductionGainFor(frequencyHz)
-                if (overlay != 0f) {
-                    levelsByBand[band] = (levelsByBand[band] + overlay).coerceIn(minDb, maxDb)
-                }
             }
         }
         val previous = appliedEqualizerLevels

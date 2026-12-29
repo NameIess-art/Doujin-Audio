@@ -441,6 +441,60 @@ class CollectionController extends ChangeNotifier {
     rows.add(CollectionRow.binding(placeholder.id, local.target!));
   });
 
+  /// Atomically finds or creates a group by name and adds [works] to it in a
+  /// single serialized transaction.
+  Future<String> importGroupWithWorks({
+    required String name,
+    required List<CollectionWork> works,
+  }) async {
+    final trimmed = name.trim();
+    if (trimmed.isEmpty) throw StateError('Invalid group');
+    late String groupId;
+    await _edit((rows, _) {
+      final now = DateTime.now().microsecondsSinceEpoch;
+      final existing = groups
+          .where((g) => g.name.toLowerCase() == trimmed.toLowerCase())
+          .firstOrNull;
+      final existingWorkIds = existing?.workIds ?? const <String>{};
+      if (existing != null) {
+        groupId = existing.id;
+      } else {
+        groupId = _uuid();
+        rows.add(
+          CollectionRow(
+            kind: 'group',
+            id: groupId,
+            data: {'name': trimmed, 'created': '$now'},
+          ),
+        );
+      }
+      final unique = {for (final work in works) identity(work): work};
+      var offset = 1;
+      for (final entry in unique.entries) {
+        var work = _bound[entry.key]?.reference ?? entry.value.withId(entry.key);
+        if (work.isLocal && !work.id.startsWith('local:')) {
+          work = work.withId(
+            localCollectionId?.call(work.target!) ?? 'local:${_uuid()}',
+          );
+          rows.add(CollectionRow.binding(work.id, work.target!));
+        }
+        if (existingWorkIds.contains(work.id)) continue;
+        rows.add(
+          CollectionRow(
+            kind: 'item',
+            id: '$groupId:${work.id}',
+            data: {
+              ...work.toItem(),
+              'group': groupId,
+              'created': '${now + offset++}',
+            },
+          ),
+        );
+      }
+    });
+    return groupId;
+  }
+
   Future<void> setMembership(
     List<CollectionWork> works,
     Map<String, bool> changes,

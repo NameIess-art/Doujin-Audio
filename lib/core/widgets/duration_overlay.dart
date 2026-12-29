@@ -38,7 +38,10 @@ class CoverOverlayLabel extends StatelessWidget {
         ),
       ),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 2),
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.xxs,
+          vertical: AppSpacing.micro,
+        ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
@@ -50,7 +53,7 @@ class CoverOverlayLabel extends StatelessWidget {
                 ),
                 child: const SizedBox.square(dimension: 5),
               ),
-              const SizedBox(width: 3),
+              const SizedBox(width: AppSpacing.xxs),
             ],
             Flexible(
               child: Text(

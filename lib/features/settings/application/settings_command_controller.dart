@@ -116,6 +116,18 @@ final class SettingsCommandController {
     afterSave: syncNativePlaybackBehavior,
   );
 
+  Future<void> setSoftTransitionFadeEnabled(bool enabled) =>
+      _settings.setSoftTransitionFadeEnabled(
+        enabled,
+        afterSave: syncNativePlaybackBehavior,
+      );
+
+  Future<void> setResumeOnHeadphoneReconnect(bool enabled) =>
+      _settings.setResumeOnHeadphoneReconnect(
+        enabled,
+        afterSave: syncNativePlaybackBehavior,
+      );
+
   Future<void> syncNativePlaybackBehavior() async {
     final result = await _playback.nativeRepository.setPlaybackBehavior(
       privatePlayback: _settings.privatePlayback,
@@ -131,6 +143,8 @@ final class SettingsCommandController {
       resumeAfterTransientAudioFocusGain:
           _settings.interruptionResumeBehavior ==
           InterruptionResumeBehavior.resume,
+      softTransitionFade: _settings.softTransitionFadeEnabled,
+      resumeOnHeadphoneReconnect: _settings.resumeOnHeadphoneReconnect,
     );
     if (result.isFailure) {
       throw StateError(

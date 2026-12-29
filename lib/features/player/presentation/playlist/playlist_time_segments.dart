@@ -23,6 +23,7 @@ import '../../../../core/widgets/windows_horizontal_wheel_scroll.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
+import '../../application/playback_time_segment_service.dart';
 import 'playlist_audio_features.dart';
 import 'playlist_shared_helpers.dart';
 import 'playlist_speed_controls.dart';
@@ -40,6 +41,10 @@ class TimeSegmentPanel extends StatefulWidget {
     required this.draftStart,
     required this.draftEnd,
     required this.loopSegmentId,
+    this.tempAbLoop,
+    this.onSetTempLoopA,
+    this.onSetTempLoopB,
+    this.onClearTempLoop,
     required this.onSelect,
     required this.onAdd,
     required this.onSetStart,
@@ -61,6 +66,10 @@ class TimeSegmentPanel extends StatefulWidget {
   final Duration? draftStart;
   final Duration? draftEnd;
   final String? loopSegmentId;
+  final TempAbLoopState? tempAbLoop;
+  final VoidCallback? onSetTempLoopA;
+  final VoidCallback? onSetTempLoopB;
+  final VoidCallback? onClearTempLoop;
   final ValueChanged<TimeSegmentLabel> onSelect;
   final VoidCallback onAdd;
   final VoidCallback onSetStart;
@@ -157,8 +166,8 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
     final loopActive = selected != null && selected.id == widget.loopSegmentId;
     const pageTopInset = 12.0;
     final panelRadius = BorderRadius.only(
-      topLeft: const Radius.circular(19),
-      topRight: const Radius.circular(19),
+      topLeft: SegmentPanelPageHeader._corner,
+      topRight: SegmentPanelPageHeader._corner,
       bottomLeft: Radius.circular(tokens.radiusSection),
       bottomRight: Radius.circular(tokens.radiusSection),
     );
@@ -200,6 +209,8 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                   widget.draftStart,
                   widget.draftEnd,
                   widget.loopSegmentId,
+                  widget.tempAbLoop?.pointA,
+                  widget.tempAbLoop?.pointB,
                   pageTopInset,
                   cs,
                   MediaQuery.textScalerOf(context),
@@ -297,9 +308,84 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
     if (selected != null) {
       _retainedSelectedSegment = selected;
     }
+    final tempLoop = widget.tempAbLoop;
+    final hasTempLoop = tempLoop?.pointA != null || tempLoop?.pointB != null;
+    final tokens = AppDesignTokens.of(context);
     return ListView(
       padding: consoleContentPadding.copyWith(top: topInset + 2),
       children: [
+        if (widget.onSetTempLoopA != null && widget.onSetTempLoopB != null) ...[
+          Container(
+            padding: AppControlMetrics.cardInsetPadding,
+            decoration: BoxDecoration(
+              color: tempLoop?.isActive == true
+                  ? cs.primaryContainer.withValues(alpha: 0.55)
+                  : cs.surfaceContainer,
+              borderRadius: BorderRadius.circular(tokens.radiusSection),
+              border: Border.all(color: appOverlayBorderColor(cs, tokens)),
+            ),
+            child: Row(
+              children: [
+                const SizedBox(width: AppSpacing.tight),
+                Icon(
+                  Icons.repeat_rounded,
+                  size: AppControlMetrics.buttonIconSize,
+                  color: tempLoop?.isActive == true
+                      ? cs.primary
+                      : cs.onSurfaceVariant,
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    tempLoop?.isActive == true
+                        ? '${formatDurationCompact(tempLoop!.pointA!)} – ${formatDurationCompact(tempLoop.pointB!)}'
+                        : tempLoop?.pointA != null
+                        ? 'A ${formatDurationCompact(tempLoop!.pointA!)} → B ...'
+                        : i18n.tr('ab_loop_quick_title'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: tempLoop?.isActive == true
+                          ? cs.onPrimaryContainer
+                          : cs.onSurface,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: AppSpacing.tight),
+                AppPillButton.outlined(
+                  key: const ValueKey('temp_ab_loop_set_a'),
+                  style: appCompactOutlinedButtonStyle(context, minWidth: 44),
+                  onPressed: widget.onSetTempLoopA,
+                  child: const Text('A'),
+                ),
+                const SizedBox(width: 4),
+                AppPillButton.outlined(
+                  key: const ValueKey('temp_ab_loop_set_b'),
+                  style: appCompactOutlinedButtonStyle(context, minWidth: 44),
+                  onPressed: widget.onSetTempLoopB,
+                  child: const Text('B'),
+                ),
+                if (hasTempLoop && widget.onClearTempLoop != null) ...[
+                  const SizedBox(width: 4),
+                  IconButton(
+                    key: const ValueKey('temp_ab_loop_clear'),
+                    style: appCompactIconButtonStyle(
+                      size: AppControlMetrics.compactIconButtonSize,
+                      iconSize: AppControlMetrics.buttonIconSize,
+                      platform: theme.platform,
+                    ),
+                    tooltip: i18n.tr('ab_loop_clear'),
+                    onPressed: widget.onClearTempLoop,
+                    icon: const Icon(Icons.close_rounded),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          const SizedBox(height: AppSpacing.xs),
+        ],
         SizedBox(
           height: chipRowHeight,
           child: Row(
@@ -345,15 +431,13 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                         ),
                       ),
               ),
-              const SizedBox(width: 10),
+              const SizedBox(width: AppSpacing.xs),
               IconButton.filledTonal(
-                style: appIconButtonStyle(
-                  IconButton.styleFrom(
-                    fixedSize: const Size.square(40),
-                    padding: EdgeInsets.zero,
-                    backgroundColor: cs.primary.withValues(alpha: 0.12),
-                    foregroundColor: cs.primary,
-                  ),
+                style: appCompactIconButtonStyle(
+                  iconSize: 24,
+                  platform: Theme.of(context).platform,
+                  backgroundColor: cs.primary.withValues(alpha: 0.12),
+                  foregroundColor: cs.primary,
                 ),
                 onPressed: widget.onAdd,
                 icon: const Icon(Icons.add_rounded),
@@ -377,7 +461,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                   hintText: i18n.tr('segment_name_hint'),
                   contentPadding: const EdgeInsets.symmetric(
                     horizontal: 12,
-                    vertical: 10,
+                    vertical: AppSpacing.xs,
                   ),
                 ),
               ),
@@ -447,7 +531,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: AppSpacing.xs),
                         Expanded(
                           child: FilledButton.tonal(
                             style: sessionDetailResetButtonStyle(
@@ -477,6 +561,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
 }
 
 class SegmentPanelPageHeader extends StatelessWidget {
+  // The flush 38 px tab strip and the panel share the same semicircular edge.
+  static const _corner = Radius.circular(AppRadius.dialog - 1);
+
   const SegmentPanelPageHeader({
     super.key,
     required this.pageIndex,
@@ -495,7 +582,7 @@ class SegmentPanelPageHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 38,
+      height: _corner.y * 2,
       child: Material(
         type: MaterialType.transparency,
         child: Row(
@@ -503,9 +590,7 @@ class SegmentPanelPageHeader extends StatelessWidget {
             Expanded(
               // Scrolled tabs end in a semicircle instead of a flat cut.
               child: ClipRRect(
-                borderRadius: const BorderRadius.horizontal(
-                  right: Radius.circular(19),
-                ),
+                borderRadius: const BorderRadius.horizontal(right: _corner),
                 child: SegmentedCategoryPillStrip<int>(
                   items: List<int>.generate(labels.length, (index) => index),
                   selected: pageIndex,
@@ -609,7 +694,7 @@ class SegmentTimeRow extends StatelessWidget {
       child: Padding(
         padding: AppControlMetrics.cardInsetPadding,
         child: Row(
-          spacing: 6,
+          spacing: AppSpacing.tight,
           children: [
             FilledButton.tonal(
               style: sessionDetailResetButtonStyle(context).copyWith(
@@ -632,7 +717,7 @@ class SegmentTimeRow extends StatelessWidget {
                     minHeight: AppControlMetrics.buttonHeight,
                   ),
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
+                    horizontal: AppSpacing.xs,
                     vertical: 8,
                   ),
                   alignment: Alignment.center,
@@ -653,7 +738,7 @@ class SegmentTimeRow extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(width: 6),
+                      const SizedBox(width: AppSpacing.tight),
                       Icon(
                         Icons.edit_rounded,
                         size: 14,

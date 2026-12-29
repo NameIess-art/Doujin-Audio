@@ -194,3 +194,26 @@ String _joinVoiceActors(Iterable<String> voiceActors) {
   }
   return values.join('、');
 }
+
+enum AsmrDownloadFileGroup { image, mp3, wav, flac, m4a, subtitle, txt, pdf }
+
+const asmrDownloadSpeedLimits = [0, 1, 2, 5, 10];
+
+enum AsmrDownloadPreset {
+  all('all'),
+  compact('image,mp3,m4a,subtitle,txt,pdf'),
+  lossless('image,wav,flac,subtitle,txt'),
+  scripts('subtitle,txt,pdf');
+
+  const AsmrDownloadPreset(this.groups);
+  final String groups;
+}
+
+String normalizeDownloadGroups(String? value) {
+  if (value == null || value == 'all') return 'all';
+  final selected = value.split(',').toSet();
+  final names = AsmrDownloadFileGroup.values
+      .map((g) => g.name)
+      .where(selected.contains);
+  return names.isEmpty ? 'all' : names.join(',');
+}

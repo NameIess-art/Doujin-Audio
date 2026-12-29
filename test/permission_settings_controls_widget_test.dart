@@ -53,8 +53,8 @@ void main() {
     expect(find.text(enabledLabel), findsNothing);
     coordinator.cancelInteraction(animation);
     await tester.pumpAndSettle();
-    expect(find.byType(PermissionStatusBadge), findsNWidgets(5));
-    expect(find.text(enabledLabel), findsNWidgets(5));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(6));
+    expect(find.text(enabledLabel), findsNWidgets(6));
     expect(find.byType(TextButton), findsNothing);
   });
 
@@ -119,7 +119,7 @@ void main() {
     navigator.currentState!.pop();
     await tester.pumpAndSettle();
     expect(service.reads, 1);
-    expect(find.byType(PermissionStatusBadge), findsNWidgets(5));
+    expect(find.byType(PermissionStatusBadge), findsNWidgets(6));
     expect(find.byType(TextButton), findsNothing);
   });
 
@@ -151,6 +151,7 @@ void main() {
     final titles = [
       'allow_background_run',
       'notification_permission_title',
+      'exact_alarm_permission_title',
       'manage_files_permission_title',
       'overlay_permission_title',
       'install_permission_title',
@@ -170,7 +171,7 @@ void main() {
     }
     expect(find.byType(PermissionStatusBadge), findsNWidgets(titles.length));
     expect(find.byType(TextButton), findsNothing);
-    expect(find.text(language.tr('permission_enabled')), findsNWidgets(3));
+    expect(find.text(language.tr('permission_enabled')), findsNWidgets(4));
     expect(find.byIcon(Icons.notifications_rounded), findsOneWidget);
     expect(find.text(language.tr('permission_not_enabled')), findsNWidgets(2));
     final cards = find.byType(Card);
@@ -315,8 +316,18 @@ void main() {
       await tester.pumpAndSettle();
 
       expect(powerService.backgroundSettingsOpens, 1);
-      expect(powerService.exactAlarmChecks, 0);
-      expect(powerService.exactAlarmSettingsOpens, 0);
+      expect(powerService.exactAlarmChecks, greaterThan(0));
+      await tester.tap(find.text(language.tr('exact_alarm_permission_title')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text(language.tr('permission_exact_alarms_description')),
+        findsOneWidget,
+      );
+      await tester.tap(find.text(language.tr('go_settings')));
+      await tester.pumpAndSettle();
+      expect(powerService.exactAlarmSettingsOpens, 1);
+      await tester.pump(const Duration(milliseconds: 800));
+      await tester.pumpAndSettle();
     },
   );
 
@@ -344,13 +355,14 @@ void main() {
       expect(find.byType(CircularProgressIndicator), findsNothing);
 
       final shimmerFinders = find.byType(ShimmerLoader);
-      expect(shimmerFinders, findsNWidgets(5));
+      expect(shimmerFinders, findsNWidgets(6));
 
       final firstPlaceholderRect = tester.getRect(shimmerFinders.first);
       expect(firstPlaceholderRect.height, 32.0);
 
       pending.complete(
         const PermissionStatusSnapshot(
+          exactAlarmsAllowed: true,
           backgroundRunAllowed: false,
           manageFilesAllowed: false,
           overlayAllowed: false,
@@ -362,7 +374,7 @@ void main() {
       final badges = find.byKey(
         const ValueKey('permission_status_badge_content'),
       );
-      expect(badges, findsNWidgets(5));
+      expect(badges, findsNWidgets(6));
       final fades = find.ancestor(
         of: badges,
         matching: find.descendant(
@@ -373,14 +385,14 @@ void main() {
       Iterable<double> opacities() => tester
           .widgetList<FadeTransition>(fades)
           .map((fade) => fade.opacity.value);
-      expect(opacities(), hasLength(5));
+      expect(opacities(), hasLength(6));
       expect(opacities(), everyElement(0));
-      expect(shimmerFinders, findsNWidgets(5));
+      expect(shimmerFinders, findsNWidgets(6));
 
       final halfFade = kPlaceholderContentTransitionDuration ~/ 2;
       await tester.pump(halfFade);
       expect(opacities(), everyElement(inExclusiveRange(0, 1)));
-      expect(shimmerFinders, findsNWidgets(5));
+      expect(shimmerFinders, findsNWidgets(6));
       expect(
         tester.getRect(badges.first).right,
         closeTo(firstPlaceholderRect.right, 0.5),
@@ -391,7 +403,7 @@ void main() {
             halfFade -
             const Duration(milliseconds: 1),
       );
-      expect(shimmerFinders, findsNWidgets(5));
+      expect(shimmerFinders, findsNWidgets(6));
       await tester.pump(const Duration(milliseconds: 1));
       expect(opacities(), everyElement(1));
       await tester.pump(const Duration(milliseconds: 1));
@@ -459,6 +471,7 @@ class _TestPermissionStatusService extends PermissionStatusService {
   int reads = 0;
   int openCalls = 0;
   static const granted = PermissionStatusSnapshot(
+    exactAlarmsAllowed: true,
     backgroundRunAllowed: true,
     manageFilesAllowed: true,
     overlayAllowed: true,

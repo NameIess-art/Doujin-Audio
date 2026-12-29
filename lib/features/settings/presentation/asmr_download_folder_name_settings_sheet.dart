@@ -259,7 +259,7 @@ class _AsmrDownloadFolderNameSettingsSheetState
                           color: cs.onSurfaceVariant,
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: AppSpacing.xs),
                       DecoratedBox(
                         key: const ValueKey(
                           'asmr_download_folder_name_preview',

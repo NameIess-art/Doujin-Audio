@@ -7,6 +7,8 @@ internal const val NATIVE_PLAYBACK_TRANSPORT_PREVIOUS = "previous"
 internal const val NATIVE_PLAYBACK_TRANSPORT_PLAY = "play"
 internal const val NATIVE_PLAYBACK_TRANSPORT_PAUSE = "pause"
 internal const val NATIVE_PLAYBACK_TRANSPORT_NEXT = "next"
+internal const val NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD = "seek_backward"
+internal const val NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD = "seek_forward"
 internal const val NATIVE_PLAYBACK_TRANSPORT_DISMISS = "dismiss"
 
 private val allowedTransportCommands = setOf(
@@ -14,6 +16,8 @@ private val allowedTransportCommands = setOf(
     NATIVE_PLAYBACK_TRANSPORT_PLAY,
     NATIVE_PLAYBACK_TRANSPORT_PAUSE,
     NATIVE_PLAYBACK_TRANSPORT_NEXT,
+    NATIVE_PLAYBACK_TRANSPORT_SEEK_BACKWARD,
+    NATIVE_PLAYBACK_TRANSPORT_SEEK_FORWARD,
     NATIVE_PLAYBACK_TRANSPORT_DISMISS
 )
 

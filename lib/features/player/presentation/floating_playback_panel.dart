@@ -525,7 +525,7 @@ class _FloatingPlaybackPanelState extends ConsumerState<FloatingPlaybackPanel>
                               ),
                               expanded: Padding(
                                 padding: const EdgeInsets.symmetric(
-                                  horizontal: 10,
+                                  horizontal: AppSpacing.xs,
                                 ),
                                 child: Center(child: header),
                               ),
@@ -1081,7 +1081,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               child: IconButton.filled(
                 padding: EdgeInsets.zero,
                 style: appTransportIconButtonStyle(
-                  IconButton.styleFrom(
+                  playbackIconColors(
                     backgroundColor: colors.primary,
                     foregroundColor: colors.onPrimary,
                     disabledBackgroundColor: colors.surfaceContainerHighest,
@@ -1174,7 +1174,12 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
 
     final controls = Padding(
       key: const ValueKey('transport'),
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 6),
+      padding: const EdgeInsets.fromLTRB(
+        AppSpacing.sm,
+        0,
+        AppSpacing.sm,
+        AppSpacing.tight,
+      ),
       child: Column(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
@@ -1376,7 +1381,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 12,
-                            vertical: 6,
+                            vertical: AppSpacing.tight,
                           ),
                           child: Text(
                             "${i18n.tr('volume')} $percent%",
@@ -1401,7 +1406,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
 
   ButtonStyle _toolStyle(ColorScheme colors) => appCompactTextButtonStyle(
     minHeight: 32,
-    padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+    padding: const EdgeInsets.symmetric(
+      horizontal: AppSpacing.xs,
+      vertical: AppSpacing.tight,
+    ),
     foregroundColor: colors.onSurfaceVariant,
     textStyle: const TextStyle(
       fontSize: 12,
@@ -1572,7 +1580,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               ),
             ],
           ),
-          const SizedBox(width: 10),
+          const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1736,7 +1744,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
               ? const SizedBox.shrink()
               : Padding(
                   key: ValueKey(line),
-                  padding: const EdgeInsets.only(top: 2),
+                  padding: const EdgeInsets.only(top: AppSpacing.micro),
                   child: MarqueeText(
                     text: line,
                     edgePadding: 0,
@@ -1867,14 +1875,16 @@ class _FloatingControl extends StatelessWidget {
                 ? SessionDetailForegroundLevel.strong
                 : SessionDetailForegroundLevel.medium,
           );
-    final baseStyle = IconButton.styleFrom(
-      animationDuration: MediaQuery.disableAnimationsOf(context)
-          ? Duration.zero
-          : const Duration(milliseconds: 120),
-      foregroundColor: foreground,
-      disabledForegroundColor: colors.onSurface.withValues(alpha: 0.38),
-      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-    );
+    final baseStyle =
+        playbackIconColors(
+          foregroundColor: foreground,
+          disabledForegroundColor: colors.onSurface.withValues(alpha: 0.38),
+        ).copyWith(
+          animationDuration: MediaQuery.disableAnimationsOf(context)
+              ? Duration.zero
+              : const Duration(milliseconds: 120),
+          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        );
     return SizedBox.square(
       dimension: main ? 36 : 30,
       child: Tooltip(

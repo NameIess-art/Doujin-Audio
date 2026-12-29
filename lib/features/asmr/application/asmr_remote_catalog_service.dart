@@ -84,6 +84,14 @@ class AsmrRemoteCatalogService {
   Map<String, double>? Function() voiceActorWeights = () => null;
   Map<String, double>? Function() circleWeights = () => null;
   Future<void> Function(List<MusicTrack>)? prepareTagInterests;
+  Future<List<AsmrPlaylist>> loadPlaylists(String token) =>
+      _apiService.fetchPlaylists(token: token);
+  Future<List<AsmrWork>> loadPlaylistWorks(
+    String token,
+    String id,
+    AsmrContentLanguage language,
+  ) => _apiService.fetchPlaylistWorks(token: token, id: id, language: language);
+
   Future<List<AsmrTag>> loadTagCatalog() => _apiService.fetchTagCatalog();
   Future<List<AsmrTag>> loadVoiceActorCatalog() =>
       _apiService.fetchVoiceActorCatalog();
@@ -246,8 +254,59 @@ class AsmrRemoteCatalogService {
     }
   }
 
+  Future<AsmrWorkPage> _requestCatalogPage({
+    required String keyword,
+    required ({String order, String sort}) spec,
+    required int page,
+    required int pageSize,
+    required String? token,
+    required AsmrContentLanguage language,
+    required bool hasSubtitle,
+    required AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
+  }) {
+    if (hasSubtitle) {
+      return _apiService.requestWorks(
+        keyword: keyword.isEmpty ? null : keyword,
+        hasSubtitle: true,
+        order: spec.order,
+        sort: spec.sort,
+        page: page,
+        pageSize: pageSize,
+        token: token,
+        language: language,
+        cancellationToken: cancellationToken,
+        attemptTimeout: attemptTimeout,
+      );
+    }
+    if (keyword.isEmpty) {
+      return _apiService.fetchWorks(
+        order: spec.order,
+        sort: spec.sort,
+        page: page,
+        pageSize: pageSize,
+        token: token,
+        language: language,
+        cancellationToken: cancellationToken,
+        attemptTimeout: attemptTimeout,
+      );
+    }
+    return _apiService.searchWorks(
+      keyword: keyword,
+      order: spec.order,
+      sort: spec.sort,
+      page: page,
+      pageSize: pageSize,
+      token: token,
+      language: language,
+      cancellationToken: cancellationToken,
+      attemptTimeout: attemptTimeout,
+    );
+  }
+
   Future<AsmrWorkPage> _loadSecondaryOnePage(
     AsmrCategoryType category, {
+    required AsmrCatalogCursor? cursor,
     required String searchQuery,
     required int page,
     required AsmrContentLanguage language,
@@ -266,7 +325,7 @@ class AsmrRemoteCatalogService {
       childToken.cancel();
     });
     try {
-      final spec = _sortSpecFor(category);
+      final spec = _sortSpecFor(category, cursor?.ascending ?? false);
       final pageSize = _pageSizes[category] ?? 40;
       final keyword = searchElementKeyword(searchQuery);
       // Cap each mirror attempt below the outer timeout so a stalled first
@@ -278,28 +337,17 @@ class AsmrRemoteCatalogService {
         ),
       );
       final result = await childToken.waitFor(
-        keyword.isNotEmpty
-            ? _apiService.searchWorks(
-                keyword: keyword,
-                order: spec.order,
-                sort: spec.sort,
-                page: page,
-                pageSize: pageSize,
-                token: token,
-                language: language,
-                cancellationToken: childToken,
-                attemptTimeout: perMirrorTimeout,
-              )
-            : _apiService.fetchWorks(
-                order: spec.order,
-                sort: spec.sort,
-                page: page,
-                pageSize: pageSize,
-                token: token,
-                language: language,
-                cancellationToken: childToken,
-                attemptTimeout: perMirrorTimeout,
-              ),
+        _requestCatalogPage(
+          keyword: keyword,
+          spec: spec,
+          page: page,
+          pageSize: pageSize,
+          token: token,
+          language: language,
+          hasSubtitle: cursor?.hasSubtitle ?? false,
+          cancellationToken: childToken,
+          attemptTimeout: perMirrorTimeout,
+        ),
       );
       clearOneCatalogCooldown();
       return result;
@@ -354,6 +402,7 @@ class AsmrRemoteCatalogService {
     }
     return _loadOnePage(
       category,
+      cursor: cursor,
       searchQuery: branches.single,
       page: page,
       language: language,
@@ -371,6 +420,7 @@ class AsmrRemoteCatalogService {
 
   Future<AsmrWorkPage> _loadOnePage(
     AsmrCategoryType category, {
+    required AsmrCatalogCursor? cursor,
     required String searchQuery,
     required int page,
     required AsmrContentLanguage language,
@@ -382,6 +432,7 @@ class AsmrRemoteCatalogService {
     if (useSecondaryOneTimeout) {
       return _loadSecondaryOnePage(
         category,
+        cursor: cursor,
         searchQuery: searchQuery,
         page: page,
         language: language,
@@ -389,7 +440,7 @@ class AsmrRemoteCatalogService {
         cancellationToken: cancellationToken,
       );
     }
-    final spec = _sortSpecFor(category);
+    final spec = _sortSpecFor(category, cursor?.ascending ?? false);
     final pageSize = _pageSizes[category] ?? 40;
     try {
       final result = await _retryTransientLoad(
@@ -397,26 +448,16 @@ class AsmrRemoteCatalogService {
         page: page,
         cancellationToken: cancellationToken,
         retryTimeouts: false,
-        load: () => searchQuery.isNotEmpty
-            ? _apiService.searchWorks(
-                keyword: searchElementKeyword(searchQuery),
-                order: spec.order,
-                sort: spec.sort,
-                page: page,
-                pageSize: pageSize,
-                token: token,
-                language: language,
-                cancellationToken: cancellationToken,
-              )
-            : _apiService.fetchWorks(
-                order: spec.order,
-                sort: spec.sort,
-                page: page,
-                pageSize: pageSize,
-                token: token,
-                language: language,
-                cancellationToken: cancellationToken,
-              ),
+        load: () => _requestCatalogPage(
+          keyword: searchElementKeyword(searchQuery),
+          spec: spec,
+          page: page,
+          pageSize: pageSize,
+          token: token,
+          language: language,
+          hasSubtitle: cursor?.hasSubtitle ?? false,
+          cancellationToken: cancellationToken,
+        ),
       );
       clearOneCatalogCooldown();
       return result;
@@ -435,6 +476,7 @@ class AsmrRemoteCatalogService {
     required List<AsmrWork> favoriteWorks,
     required List<AsmrWork> historyWorks,
     required int refreshSeed,
+    bool hasSubtitle = false,
     AsmrRequestCancellationToken? cancellationToken,
     void Function(AsmrPartialCatalogException?)? onPartialError,
     void Function(int?)? onSourceTotalCount,
@@ -466,6 +508,7 @@ class AsmrRemoteCatalogService {
         token: token,
         refreshSeed: refreshSeed,
         japanesePages: japanesePages,
+        hasSubtitle: hasSubtitle,
         semaphore: semaphore,
         cancellationToken: cancellationToken,
       ),
@@ -510,6 +553,7 @@ class AsmrRemoteCatalogService {
           token: token,
           refreshSeed: refreshSeed,
           japanesePages: japanesePages,
+          hasSubtitle: hasSubtitle,
           semaphore: semaphore,
           firstPageOnly: true,
           includeJapanese: false,
@@ -864,6 +908,7 @@ class AsmrRemoteCatalogService {
     required AsmrContentLanguage language,
     required String? token,
     required int refreshSeed,
+    bool hasSubtitle = false,
     required Map<(String, int, int), Future<AsmrWorkPage>> japanesePages,
     required _AsyncSemaphore semaphore,
     bool firstPageOnly = false,
@@ -883,6 +928,7 @@ class AsmrRemoteCatalogService {
             token: token,
             refreshSeed: refreshSeed,
             japanesePages: japanesePages,
+            hasSubtitle: hasSubtitle,
             firstPageOnly: firstPageOnly,
             includeJapanese: resolveIncludeJapanese?.call() ?? includeJapanese,
             cancellationToken: cancellationToken,
@@ -899,13 +945,15 @@ class AsmrRemoteCatalogService {
     required AsmrContentLanguage language,
     required String? token,
     required int refreshSeed,
+    bool hasSubtitle = false,
     required Map<(String, int, int), Future<AsmrWorkPage>> japanesePages,
     bool firstPageOnly = false,
     bool includeJapanese = true,
     AsmrRequestCancellationToken? cancellationToken,
   }) async {
     final pages = <AsmrWorkPage>[];
-    final cursor = AsmrCatalogCursor().._japanesePages = japanesePages;
+    final cursor = AsmrCatalogCursor(hasSubtitle: hasSubtitle)
+      .._japanesePages = japanesePages;
     final useSecondaryOneTimeout = _japaneseApiService != null;
     try {
       final firstPage = await loadPage(
@@ -1022,16 +1070,20 @@ class AsmrRemoteCatalogService {
     return false;
   }
 
-  ({String order, String sort}) _sortSpecFor(AsmrCategoryType category) {
+  ({String order, String sort}) _sortSpecFor(
+    AsmrCategoryType category,
+    bool ascending,
+  ) {
+    final sort = ascending ? 'asc' : 'desc';
     return switch (category) {
       AsmrCategoryType.collected ||
-      AsmrCategoryType.recommendation => (order: 'create_date', sort: 'desc'),
-      AsmrCategoryType.sales => (order: 'dl_count', sort: 'desc'),
-      AsmrCategoryType.rating => (order: 'rate_average_2dp', sort: 'desc'),
-      AsmrCategoryType.reviews => (order: 'review_count', sort: 'desc'),
+      AsmrCategoryType.recommendation => (order: 'create_date', sort: sort),
+      AsmrCategoryType.sales => (order: 'dl_count', sort: sort),
+      AsmrCategoryType.rating => (order: 'rate_average_2dp', sort: sort),
+      AsmrCategoryType.reviews => (order: 'review_count', sort: sort),
       AsmrCategoryType.release ||
       AsmrCategoryType.favorites ||
-      AsmrCategoryType.history => (order: 'release', sort: 'desc'),
+      AsmrCategoryType.history => (order: 'release', sort: sort),
     };
   }
 }

@@ -85,3 +85,17 @@ IconData _fileIcon(AsmrTrackFile track, {required bool expanded}) {
       return Icons.insert_drive_file_rounded;
   }
 }
+
+String formatDownloadRate(
+  AppLanguageProvider i18n,
+  int bytesPerSecond,
+  Duration? remaining,
+) {
+  if (bytesPerSecond <= 0) return '';
+  final speed = '${formatMediaFileSize(bytesPerSecond)}/s';
+  if (remaining == null) return speed;
+  String two(int v) => v.toString().padLeft(2, '0');
+  final time =
+      '${two(remaining.inHours)}:${two(remaining.inMinutes % 60)}:${two(remaining.inSeconds % 60)}';
+  return '$speed · ${i18n.tr('asmr_download_remaining', {'time': time})}';
+}

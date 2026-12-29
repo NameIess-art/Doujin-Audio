@@ -449,12 +449,14 @@ final class _TestBackupService extends DataBackupService {
   final Future<BackupValidationResult> Function(String)? inspect;
 
   @override
-  Future<File> exportBackup(String outputPath) => generate!(outputPath);
+  Future<File> exportBackup(String outputPath, {String? passphrase}) =>
+      generate!(outputPath);
 
   @override
   Future<BackupValidationResult> inspectAndStageRestore(
     String archivePath, {
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) => inspect!(archivePath);
 }
 

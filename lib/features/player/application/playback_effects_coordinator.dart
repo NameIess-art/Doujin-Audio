@@ -421,6 +421,65 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
     }, errorLabel: 'applySessionEqPreset');
   }
 
+  Future<void> setSessionPitch(String sessionId, double pitch) {
+    final normalized = pitch.isFinite ? pitch.clamp(0.5, 2.0) : 1.0;
+    return _updateSessionAudioEffects(
+      sessionId,
+      (state) => state.copyWith(pitch: normalized),
+      errorLabel: 'setSessionPitch',
+    );
+  }
+
+  Future<void> setSessionStereoWidth(String sessionId, double stereoWidth) {
+    final normalized = stereoWidth.isFinite ? stereoWidth.clamp(0.0, 1.0) : 1.0;
+    return _updateSessionAudioEffects(
+      sessionId,
+      (state) => state.copyWith(stereoWidth: normalized),
+      errorLabel: 'setSessionStereoWidth',
+    );
+  }
+
+  Future<void> setSessionPeakLimiter(String sessionId, bool enabled) {
+    return _updateSessionAudioEffects(
+      sessionId,
+      (state) => state.copyWith(peakLimiterEnabled: enabled),
+      errorLabel: 'setSessionPeakLimiter',
+    );
+  }
+
+  Future<void> setSessionAutoOrbit(
+    String sessionId, {
+    bool? enabled,
+    double? speed,
+  }) {
+    final normalizedSpeed = speed == null
+        ? null
+        : (speed.isFinite ? speed.clamp(0.5, 2.0) : 1.0);
+    return _updateSessionAudioEffects(
+      sessionId,
+      (state) => state.copyWith(
+        autoOrbitEnabled: enabled ?? state.autoOrbitEnabled,
+        autoOrbitSpeed: normalizedSpeed ?? state.autoOrbitSpeed,
+      ),
+      errorLabel: 'setSessionAutoOrbit',
+    );
+  }
+
+  Future<void> applySessionAudioEffects(
+    String sessionId, {
+    required AudioEffectsState audioEffects,
+    required bool channelSwapEnabled,
+  }) {
+    final session = _service.sessions[sessionId];
+    if (session == null) return Future<void>.value();
+    return _queueSessionAudioEffectsSync(
+      session,
+      audioEffects: audioEffects,
+      channelSwapEnabled: channelSwapEnabled,
+      errorLabel: 'applySessionAudioEffects',
+    );
+  }
+
   Future<NativeResult<NativePlaybackSnapshot>> _syncSessionAudioEffects(
     PlaybackSession session,
     NativeAudioEffects audioEffects,

@@ -16,11 +16,82 @@ void main() {
     expect(cue.displayLines, (primary: translation, original: source));
     expect(cue.text, '$source\n$translation');
     expect(cue.originalText, source);
+    expect(cue.displayTextForMode(SubtitleDisplayMode.bilingual), '$source\n$translation');
+    expect(cue.displayTextForMode(SubtitleDisplayMode.originalOnly), source);
+    expect(cue.displayTextForMode(SubtitleDisplayMode.translationOnly), translation);
+    for (final mode in SubtitleDisplayMode.values) {
+      expect(parse(source).displayTextForMode(mode), source);
+    }
     for (final value in ['', source]) {
       final repeated = parse('$source\n$subtitleTranslationBoundary$value');
       expect(repeated.displayLines, (primary: source, original: null));
     }
     expect(parse(source).displayLines, (primary: source, original: null));
+  });
+
+  test('SubtitleTrack.availableDisplayModes reflects subtitle content type', () {
+    final emptyTrack = SubtitleTrack(sourcePath: 'a.srt', cues: const []);
+    expect(emptyTrack.availableDisplayModes, isEmpty);
+
+    final originalTrack = SubtitleTrack(
+      sourcePath: 'track.srt',
+      cues: const [
+        SubtitleCue(start: Duration.zero, end: Duration(seconds: 1), text: '原文'),
+      ],
+    );
+    expect(
+      originalTrack.availableDisplayModes,
+      {SubtitleDisplayMode.originalOnly},
+    );
+
+    final translatedOnlyTrack = SubtitleTrack(
+      sourcePath: 'track.translated.zh.srt',
+      cues: const [
+        SubtitleCue(start: Duration.zero, end: Duration(seconds: 1), text: '译文'),
+      ],
+    );
+    expect(
+      translatedOnlyTrack.availableDisplayModes,
+      {SubtitleDisplayMode.translationOnly},
+    );
+
+    final safTranslatedTrack = SubtitleTrack(
+      sourcePath: 'content://provider/doc/work%2Ftrack.translated.en.srt',
+      cues: const [
+        SubtitleCue(start: Duration.zero, end: Duration(seconds: 1), text: 'Translated'),
+      ],
+    );
+    expect(
+      safTranslatedTrack.availableDisplayModes,
+      {SubtitleDisplayMode.translationOnly},
+    );
+
+    for (final source in [
+      'https://example.org/track.translated.zh.srt?version=2',
+      r'C:\字幕\translation-1234.srt',
+    ]) {
+      expect(
+        SubtitleTrack(sourcePath: source, cues: translatedOnlyTrack.cues)
+            .availableDisplayModes,
+        {SubtitleDisplayMode.translationOnly},
+      );
+    }
+
+    final bilingualTrack = SubtitleTrack(
+      sourcePath: 'track.translated.zh.srt',
+      cues: const [
+        SubtitleCue(
+          start: Duration.zero,
+          end: Duration(seconds: 1),
+          text: '原文\n译文',
+          originalText: '原文',
+        ),
+      ],
+    );
+    expect(
+      bilingualTrack.availableDisplayModes,
+      SubtitleDisplayMode.values.toSet(),
+    );
   });
 
   test('parses LRC with leading BOM and offset tag', () async {

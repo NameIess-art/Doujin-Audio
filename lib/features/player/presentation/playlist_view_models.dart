@@ -286,9 +286,6 @@ class PlaylistSessionCardState {
     required this.loopMode,
     required this.isPlaying,
     required this.isLoading,
-    required this.channelSwapEnabled,
-    required this.audioEffects,
-    required this.speed,
     required this.playbackError,
     required this.queueColorValue,
   });
@@ -298,9 +295,6 @@ class PlaylistSessionCardState {
   final SessionLoopMode loopMode;
   final bool isPlaying;
   final bool isLoading;
-  final bool channelSwapEnabled;
-  final AudioEffectsState audioEffects;
-  final double speed;
   final String? playbackError;
   final int? queueColorValue;
 
@@ -312,9 +306,6 @@ class PlaylistSessionCardState {
         other.loopMode == loopMode &&
         other.isPlaying == isPlaying &&
         other.isLoading == isLoading &&
-        other.channelSwapEnabled == channelSwapEnabled &&
-        other.audioEffects == audioEffects &&
-        other.speed == speed &&
         other.playbackError == playbackError &&
         other.queueColorValue == queueColorValue;
   }
@@ -326,9 +317,6 @@ class PlaylistSessionCardState {
     loopMode,
     isPlaying,
     isLoading,
-    channelSwapEnabled,
-    audioEffects,
-    speed,
     playbackError,
     queueColorValue,
   );
@@ -377,9 +365,6 @@ PlaylistSessionCardState playlistSessionCardStateFromSession(
     loopMode: session.loopMode,
     isPlaying: session.playbackRequested,
     isLoading: session.isPlaybackLoading,
-    channelSwapEnabled: session.channelSwapEnabled,
-    audioEffects: session.audioEffects,
-    speed: session.speed,
     playbackError: session.playbackError,
     queueColorValue: session.playbackQueue?.colorValue,
   );

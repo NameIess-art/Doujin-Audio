@@ -682,7 +682,7 @@ void main() {
       final date = tester.getRect(find.text('2026-06-09'));
       final rating = tester.getRect(find.text('4.5'));
       expect(title.top, cover.top);
-      expect(title.left, cover.right + 10);
+      expect(title.left, cover.right + AppSpacing.xs);
       expect(date.left, greaterThan(cover.right));
       expect(date.bottom, closeTo(cover.bottom, 0.001));
       for (final value in [
@@ -905,13 +905,13 @@ void main() {
       ),
     );
 
-    expect(LibraryLikeCardMetrics.rootTileHeight, 106);
+    expect(LibraryLikeCardMetrics.rootTileHeight, 98);
     expect(
       LibraryLikeCardMetrics.contentHeight,
       LibraryLikeCardMetrics.coverHeight,
     );
     expect(LibraryLikeCardMetrics.coverRadius, 8);
-    expect(LibraryLikeCardMetrics.coverDistance, 8);
+    expect(LibraryLikeCardMetrics.coverDistance, 4);
     expect(
       LibraryLikeCardMetrics.cardRadius,
       LibraryLikeCardMetrics.coverRadius + LibraryLikeCardMetrics.coverDistance,
@@ -1147,6 +1147,7 @@ void main() {
           key: tileKey,
           contentPadding: LibraryLikeCardMetrics.rootTilePadding,
           minTileHeight: LibraryLikeCardMetrics.rootTileHeight,
+          minVerticalPadding: LibraryLikeCardMetrics.coverDistance,
           title: _buildFeaturedCard(
             title: 'Work',
             coverKey: const ValueKey('library-like-cover'),
@@ -1185,10 +1186,10 @@ void main() {
     );
     final tile = tester.getRect(find.byKey(tileKey));
     final content = tester.getRect(find.byType(LibraryLikeWorkCardContent));
-    expect(content.top - tile.top, AppSpacing.xs);
-    expect(tile.bottom - content.bottom, AppSpacing.xs);
-    expect(content.left - tile.left, AppSpacing.xs);
-    expect(tile.right - content.right, AppSpacing.xs);
+    expect(content.top - tile.top, LibraryLikeCardMetrics.coverDistance);
+    expect(tile.bottom - content.bottom, LibraryLikeCardMetrics.coverDistance);
+    expect(content.left - tile.left, LibraryLikeCardMetrics.coverDistance);
+    expect(tile.right - content.right, LibraryLikeCardMetrics.coverDistance);
     final title = tester.getRect(
       find.byWidgetPredicate(
         (widget) => widget is LibraryLikeCardText && widget.text == 'Work',

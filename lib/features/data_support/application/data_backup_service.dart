@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 import '../../../core/persistence/app_database.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/logging/app_log_service.dart';
+import '../../../core/security/backup_crypto.dart';
 import '../../asmr/application/asmr_auth_service.dart';
 import '../../asmr/application/asmr_preferences.dart';
 import '../../../core/persistence/app_preferences.dart';
@@ -40,8 +41,6 @@ const _portablePlaybackSettingKeys = <String>{
   'startupPage',
   'autoCheckUpdates',
   'recordPlaybackProgress',
-  'smartListenStatusEnabled',
-  'autoPostponeStaleListening',
   'allowVideoPlayback',
   'asmrPlaybackCacheEnabled',
   'hapticFeedbackEnabled',
@@ -57,6 +56,8 @@ const _portablePlaybackSettingKeys = <String>{
   'asmrDownloadConflictPolicy',
   'asmrDownloadRetryCount',
   'asmrDownloadThreadCount',
+  'asmrDownloadSpeedLimitMB',
+  'asmrDownloadGroups',
   'asmrDownloadSaveMetadata',
   'asmrDownloadSaveCover',
   'asmrDownloadFolderNameFields',
@@ -74,6 +75,12 @@ const _portablePlaybackSettingKeys = <String>{
   'interruptionResumeBehavior',
   'reduceAnimations',
   'sleepModeAutoTrigger',
+  'selectedAsrModelId',
+  'privatePlayback',
+  'headphonesOnly',
+  'timerFadeOutDurationSeconds',
+  'softTransitionFadeEnabled',
+  'rememberWorkEffectsEnabled',
 };
 
 const _backupFormatVersion = 1;
@@ -179,30 +186,51 @@ class BackupValidationResult {
   final BackupManifest manifest;
 }
 
+class BackupPreviewStats {
+  const BackupPreviewStats({
+    this.workCount = 0,
+    this.reviewCount = 0,
+    this.listeningDays = 0,
+    this.totalListeningMs = 0,
+    this.encrypted = false,
+  });
+
+  final int workCount;
+  final int reviewCount;
+  final int listeningDays;
+  final int totalListeningMs;
+  final bool encrypted;
+}
+
 class BackupInspectionResult {
   const BackupInspectionResult({
     required this.manifest,
     required this.isSamePlatform,
     required this.hasAccountData,
     this.accountName,
+    this.previewStats = const BackupPreviewStats(),
   }) : _candidate = null;
 
-  BackupInspectionResult._prepared(_DecodedBackup candidate, String platform)
-    : _candidate = candidate,
-      manifest = candidate.manifest,
-      isSamePlatform = candidate.manifest.platform == platform,
-      hasAccountData =
-          candidate.account.hasCredentials ||
-          (candidate.account.token?.trim().isNotEmpty ?? false),
-      accountName = candidate.account.name?.trim().isNotEmpty == true
-          ? candidate.account.name!.trim()
-          : null;
+  BackupInspectionResult._prepared(
+    _DecodedBackup candidate,
+    String platform, {
+    required this.previewStats,
+  }) : _candidate = candidate,
+       manifest = candidate.manifest,
+       isSamePlatform = candidate.manifest.platform == platform,
+       hasAccountData =
+           candidate.account.hasCredentials ||
+           (candidate.account.token?.trim().isNotEmpty ?? false),
+       accountName = candidate.account.name?.trim().isNotEmpty == true
+           ? candidate.account.name!.trim()
+           : null;
 
   final _DecodedBackup? _candidate;
   final BackupManifest manifest;
   final bool isSamePlatform;
   final bool hasAccountData;
   final String? accountName;
+  final BackupPreviewStats previewStats;
 
   Future<void> dispose() async {
     final directory = _candidate?.databaseFile.parent;
@@ -335,13 +363,14 @@ class DataBackupService {
 
   int get maximumArchiveBytes => _maximumArchiveBytes;
 
-  Future<File> exportBackup(String outputPath) async {
+  Future<File> exportBackup(String outputPath, {String? passphrase}) async {
     await _beforeExport?.call();
     await _database.ensureSyncDeviceIdWhenListeningPresent();
     final workDirectory = await _newWorkDirectory('export');
     final databaseFile = File(path.join(workDirectory.path, _databaseName));
     final output = File(outputPath);
     final temporaryOutput = File('$outputPath.part');
+    final trimmedPassphrase = passphrase?.trim() ?? '';
     try {
       await _database.createPortableSnapshot(databaseFile.path);
       final preferences = await AppPreferences.snapshot(
@@ -367,6 +396,7 @@ class DataBackupService {
         'maximumManifestBytes': _maximumManifestBytes,
         'maximumPreferencesBytes': _maximumPreferencesBytes,
         'maximumAccountBytes': _maximumAccountBytes,
+        if (trimmedPassphrase.isNotEmpty) 'passphrase': trimmedPassphrase,
       };
       await Isolate.run(() => _exportBackupArchive(workerRequest));
       if (await temporaryOutput.length() > _maximumArchiveBytes) {
@@ -384,14 +414,42 @@ class DataBackupService {
   Future<BackupInspectionResult> prepareBackup(
     String sourcePath, {
     bool allowCrossPlatform = true,
+    String? passphrase,
   }) async {
     final directory = await _newWorkDirectory('validation');
     final candidate = await _decodeAndValidate(
       File(sourcePath),
       directory,
       allowCrossPlatform: allowCrossPlatform,
+      passphrase: passphrase,
     );
-    return BackupInspectionResult._prepared(candidate, _platformName);
+    try {
+      final stats = await _database.inspectBackupPreviewStats(
+        candidate.databaseFile.path,
+      );
+      return BackupInspectionResult._prepared(
+        candidate,
+        _platformName,
+        previewStats: BackupPreviewStats(
+          workCount: stats.workCount,
+          reviewCount: stats.reviewCount,
+          listeningDays: stats.listeningDays,
+          totalListeningMs: stats.totalListeningMs,
+          encrypted: candidate.encrypted,
+        ),
+      );
+    } catch (_) {
+      try {
+        await _deleteDirectory(directory);
+      } catch (cleanupError, cleanupStack) {
+        AppLogService.warning(
+          'backup_prepare_cleanup_failed',
+          error: cleanupError,
+          stackTrace: cleanupStack,
+        );
+      }
+      rethrow;
+    }
   }
 
   Future<BackupMergeResult> mergeBackup(
@@ -399,10 +457,11 @@ class DataBackupService {
     required CrossPlatformSyncService syncService,
     bool syncAccountAndPortableSettings = false,
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) async {
     final prepared = inspection?._candidate != null
         ? inspection!
-        : await prepareBackup(sourcePath);
+        : await prepareBackup(sourcePath, passphrase: passphrase);
     try {
       final decoded = prepared._candidate!;
       final fallbackDeviceId = 'legacy-backup:${decoded.manifest.platform}';
@@ -549,10 +608,15 @@ class DataBackupService {
   Future<BackupValidationResult> inspectAndStageRestore(
     String sourcePath, {
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) async {
     final prepared = inspection?._candidate != null
         ? inspection!
-        : await prepareBackup(sourcePath, allowCrossPlatform: false);
+        : await prepareBackup(
+            sourcePath,
+            allowCrossPlatform: false,
+            passphrase: passphrase,
+          );
     try {
       final decoded = prepared._candidate!;
       if (decoded.manifest.platform != _platformName) {
@@ -914,8 +978,10 @@ class DataBackupService {
     File source,
     Directory decodeDirectory, {
     bool allowCrossPlatform = false,
+    String? passphrase,
   }) async {
     try {
+      final trimmedPassphrase = passphrase?.trim() ?? '';
       final workerRequest = <String, Object?>{
         'sourcePath': source.path,
         'decodeDirectoryPath': decodeDirectory.path,
@@ -927,6 +993,7 @@ class DataBackupService {
         'maximumManifestBytes': _maximumManifestBytes,
         'maximumPreferencesBytes': _maximumPreferencesBytes,
         'maximumAccountBytes': _maximumAccountBytes,
+        if (trimmedPassphrase.isNotEmpty) 'passphrase': trimmedPassphrase,
       };
       final workerResult = await Isolate.run(
         () => _decodeBackupArchive(workerRequest),
@@ -945,6 +1012,7 @@ class DataBackupService {
         account: AsmrAccountBackupSnapshot.fromJson(
           Map<String, Object?>.from(workerResult['account']! as Map),
         ),
+        encrypted: workerResult['encrypted'] == true,
       );
     } catch (_) {
       await _deleteDirectory(decodeDirectory);
@@ -1320,7 +1388,11 @@ Future<void> _exportBackupArchive(Map<String, Object?> request) async {
     maximumExpandedBytes,
   );
 
-  final outputStream = OutputFileStream(temporaryOutput.path);
+  final passphrase = request['passphrase'] as String?;
+  final plainArchive = passphrase != null && passphrase.isNotEmpty
+      ? File(path.join(workDirectoryPath, 'archive.plain.zip'))
+      : temporaryOutput;
+  final outputStream = OutputFileStream(plainArchive.path);
   final inputStreams = <InputFileStream>[];
   try {
     final encoder = ZipEncoder()..startEncode(outputStream);
@@ -1350,6 +1422,14 @@ Future<void> _exportBackupArchive(Map<String, Object?> request) async {
       stream.closeSync();
     }
     await outputStream.close();
+  }
+  if (passphrase != null && passphrase.isNotEmpty) {
+    await BackupCrypto.encryptFile(
+      inputFile: plainArchive,
+      outputFile: temporaryOutput,
+      passphrase: passphrase,
+    );
+    if (await plainArchive.exists()) await plainArchive.delete();
   }
   if (await temporaryOutput.length() > maximumArchiveBytes) {
     throw const FormatException('backup_too_large');
@@ -1458,12 +1538,36 @@ Future<Map<String, Object?>> _decodeBackupArchive(
   if (archiveLength > maximumArchiveBytes) {
     throw const FormatException('backup_too_large');
   }
-  _preflightBackupArchive(source, archiveLength, request);
   if (decodeDirectory.existsSync()) {
     decodeDirectory.deleteSync(recursive: true);
   }
   decodeDirectory.createSync(recursive: true);
-  final input = InputFileStream(source.path);
+
+  final encrypted = BackupCrypto.isEncryptedFileSync(source);
+  File archiveSource = source;
+  File? decryptedArchive;
+  var effectiveArchiveLength = archiveLength;
+  if (encrypted) {
+    final passphrase = request['passphrase'] as String?;
+    if (passphrase == null || passphrase.isEmpty) {
+      throw const FormatException('backup_passphrase_required');
+    }
+    decryptedArchive = File(
+      path.join(decodeDirectory.path, '_decrypted_backup.zip'),
+    );
+    BackupCrypto.decryptFileSync(
+      inputFile: source,
+      outputFile: decryptedArchive,
+      passphrase: passphrase,
+    );
+    archiveSource = decryptedArchive;
+    effectiveArchiveLength = decryptedArchive.lengthSync();
+    if (effectiveArchiveLength > maximumArchiveBytes) {
+      throw const FormatException('backup_too_large');
+    }
+  }
+  _preflightBackupArchive(archiveSource, effectiveArchiveLength, request);
+  final input = InputFileStream(archiveSource.path);
   Archive? archive;
   try {
     archive = ZipDecoder().decodeStream(input);
@@ -1561,6 +1665,7 @@ Future<Map<String, Object?>> _decodeBackupArchive(
       'databasePath': extractedFiles[_databaseName]!.path,
       'preferences': preferences,
       'account': Map<String, Object?>.from(accountRaw),
+      'encrypted': encrypted,
     };
   } catch (_) {
     if (decodeDirectory.existsSync()) {
@@ -1570,6 +1675,9 @@ Future<Map<String, Object?>> _decodeBackupArchive(
   } finally {
     archive?.clearSync();
     input.closeSync();
+    if (decryptedArchive != null && decryptedArchive.existsSync()) {
+      decryptedArchive.deleteSync();
+    }
   }
 }
 
@@ -1688,12 +1796,14 @@ class _DecodedBackup {
     required this.databaseFile,
     required this.preferences,
     required this.account,
+    this.encrypted = false,
   });
 
   final BackupManifest manifest;
   final File databaseFile;
   final Map<String, Object?> preferences;
   final AsmrAccountBackupSnapshot account;
+  final bool encrypted;
 }
 
 class _LimitedOutputFileStream extends OutputFileStream {

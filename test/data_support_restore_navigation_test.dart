@@ -266,7 +266,10 @@ class _DeferredRestoreFileService extends DataSupportFileService {
   }
 
   @override
-  Future<BackupInspectionResult> inspectBackupPath(String sourcePath) {
+  Future<BackupInspectionResult> inspectBackupPath(
+    String sourcePath, {
+    String? passphrase,
+  }) {
     inspectCalls++;
     return pendingInspect.future;
   }
@@ -275,6 +278,7 @@ class _DeferredRestoreFileService extends DataSupportFileService {
   Future<BackupValidationResult> stageRestorePath(
     String sourcePath, {
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) {
     stageCalls++;
     return pendingStage.future;
@@ -286,6 +290,7 @@ class _DeferredRestoreFileService extends DataSupportFileService {
     required CrossPlatformSyncService syncService,
     bool syncAccountAndPortableSettings = false,
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) {
     mergeCalls++;
     return pendingMerge.future;

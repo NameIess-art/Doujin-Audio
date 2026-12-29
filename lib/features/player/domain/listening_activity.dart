@@ -58,6 +58,20 @@ final class ListeningHistoryEntry {
     ].join(' '));
   }
 
+  bool matchesKeyword(String keyword) {
+    if (keyword.isEmpty) return true;
+    return [
+      track.groupTitle,
+      track.groupSubtitle,
+      track.displayName,
+      workKey,
+      track.remoteMetadata?['title'],
+      track.remoteMetadata?['sourceId'],
+      track.remoteMetadata?['rjCode'],
+      rjCode,
+    ].any((value) => value?.toString().toLowerCase().contains(keyword) == true);
+  }
+
   MusicTrack get snapshot {
     final code = rjCode;
     if (code == null || track.remoteMetadata?['rjCode'] == code) return track;
@@ -100,6 +114,23 @@ final class ListeningDayContribution {
   final String date;
   final int totalMs;
   final List<ListeningWorkContribution> works;
+}
+
+typedef ListeningWorkDuration = ({
+  ListeningHistoryEntry entry,
+  Duration duration,
+});
+
+abstract interface class ListeningActivityDetailsRepository {
+  Future<List<ListeningHistoryEntry>> searchHistory(
+    String keyword, {
+    HistoryRange? range,
+    ListeningHistoryEntry? after,
+    required int limit,
+  });
+  Future<List<ListeningWorkDuration>> loadWorkDurationsForDate(DateTime date);
+  Future<double?> loadOtherDeviceShare();
+  Future<void> removeHistoryEntries(Set<String>? keys);
 }
 
 typedef HistoryRange = ({DateTime start, DateTime endExclusive});

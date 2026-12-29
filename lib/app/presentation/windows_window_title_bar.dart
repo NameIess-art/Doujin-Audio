@@ -313,6 +313,9 @@ class _WindowsWindowTitleBarState extends ConsumerState<WindowsWindowTitleBar> {
       final captionPressColor = colors.onSurface.withValues(
         alpha: isDark ? 0.16 : 0.12,
       );
+      const captionSize = WidgetStatePropertyAll(
+        Size(46, WindowsWindowTitleBar.height),
+      );
       final nativePressed = nativeState == 'pressed';
       final nativeHovered = nativeState == 'hovered';
       return IconButton(
@@ -330,61 +333,58 @@ class _WindowsWindowTitleBarState extends ConsumerState<WindowsWindowTitleBar> {
             ),
           ),
         ),
-        style: appIconButtonStyle(
-          IconButton.styleFrom(
-            padding: EdgeInsets.zero,
-            fixedSize: const Size(46, WindowsWindowTitleBar.height),
-            minimumSize: const Size(46, WindowsWindowTitleBar.height),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-            visualDensity: VisualDensity.standard,
-            shape: const RoundedRectangleBorder(),
-          ).copyWith(
-            animationDuration: hoverDuration,
-            backgroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.disabled)) {
+        style:
+            appCompactIconButtonStyle(
+              iconSize: 16,
+              shape: const RoundedRectangleBorder(),
+              allowThemeHighlight: false,
+            ).copyWith(
+              fixedSize: captionSize,
+              minimumSize: captionSize,
+              maximumSize: captionSize,
+              animationDuration: hoverDuration,
+              backgroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return Colors.transparent;
+                }
+                if (nativePressed || states.contains(WidgetState.pressed)) {
+                  return isClose ? closePressColor : captionPressColor;
+                }
+                if (nativeHovered || states.contains(WidgetState.hovered)) {
+                  return isClose ? closeHoverColor : captionHoverColor;
+                }
                 return Colors.transparent;
-              }
-              if (nativePressed || states.contains(WidgetState.pressed)) {
-                return isClose ? closePressColor : captionPressColor;
-              }
-              if (nativeHovered || states.contains(WidgetState.hovered)) {
-                return isClose ? closeHoverColor : captionHoverColor;
-              }
-              return Colors.transparent;
-            }),
-            foregroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.disabled)) {
-                return colors.onSurface.withValues(alpha: 0.38);
-              }
-              if (isClose &&
-                  (nativeHovered ||
-                      nativePressed ||
-                      states.contains(WidgetState.hovered) ||
-                      states.contains(WidgetState.pressed))) {
-                return Colors.white;
-              }
-              return colors.onSurface;
-            }),
-            side: WidgetStateProperty.resolveWith((states) {
-              if (!states.contains(WidgetState.focused) ||
-                  states.contains(WidgetState.disabled)) {
-                return BorderSide.none;
-              }
-              final onRedCloseSurface =
-                  isClose &&
-                  (nativeHovered ||
-                      nativePressed ||
-                      states.contains(WidgetState.hovered) ||
-                      states.contains(WidgetState.pressed));
-              return BorderSide(
-                color: onRedCloseSurface ? Colors.white : colors.primary,
-                width: 2,
-              );
-            }),
-          ),
-          null,
-          false,
-        ),
+              }),
+              foregroundColor: WidgetStateProperty.resolveWith((states) {
+                if (states.contains(WidgetState.disabled)) {
+                  return colors.onSurface.withValues(alpha: 0.38);
+                }
+                if (isClose &&
+                    (nativeHovered ||
+                        nativePressed ||
+                        states.contains(WidgetState.hovered) ||
+                        states.contains(WidgetState.pressed))) {
+                  return Colors.white;
+                }
+                return colors.onSurface;
+              }),
+              side: WidgetStateProperty.resolveWith((states) {
+                if (!states.contains(WidgetState.focused) ||
+                    states.contains(WidgetState.disabled)) {
+                  return BorderSide.none;
+                }
+                final onRedCloseSurface =
+                    isClose &&
+                    (nativeHovered ||
+                        nativePressed ||
+                        states.contains(WidgetState.hovered) ||
+                        states.contains(WidgetState.pressed));
+                return BorderSide(
+                  color: onRedCloseSurface ? Colors.white : colors.primary,
+                  width: 2,
+                );
+              }),
+            ),
       );
     }
 
@@ -412,12 +412,14 @@ class _WindowsWindowTitleBarState extends ConsumerState<WindowsWindowTitleBar> {
                   runCommand: runCommand,
                   allowSystemMenu: true,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: AppSpacing.xs,
+                    ),
                     child: Row(
                       children: [
                         // The asset's transparent margins halve its visible size.
                         const AppBrandIcon(size: WindowsWindowTitleBar.height),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: AppSpacing.tight),
                         Flexible(
                           child: MediaQuery.withClampedTextScaling(
                             maxScaleFactor: 1.25,

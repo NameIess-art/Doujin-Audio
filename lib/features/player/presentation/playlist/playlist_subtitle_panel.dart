@@ -10,6 +10,7 @@ import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/media/path_matcher.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/logging/app_log_service.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
@@ -52,7 +53,8 @@ class _PlaybackSubtitleCueBuilderState
   late final PlaybackSubtitleService _subtitleService;
   late PlaybackPositionUiGate _positionGate;
   late bool _ownsPositionGate;
-  final SubtitleTextCache _cache = SubtitleTextCache();
+  SubtitleDisplayMode _mode = SubtitleDisplayMode.bilingual;
+  ({SubtitleCue? cue, Duration? validStart, Duration? validEnd})? _window;
   SubtitleTrack? _subtitleTrack;
   String? _loadedPath;
   String? _subtitleText;
@@ -99,6 +101,7 @@ class _PlaybackSubtitleCueBuilderState
         _loadedPath != widget.session.currentTrackPath) {
       _loadTrack();
     } else if (oldWidget.distinguishCueGaps != widget.distinguishCueGaps) {
+      _window = null;
       _updateText(notify: false);
     }
   }
@@ -131,7 +134,7 @@ class _PlaybackSubtitleCueBuilderState
       if (!identical(_subtitleTrack, updated) ||
           _subtitleTrack?.offset != updated?.offset) {
         _subtitleTrack = updated;
-        _cache.clear();
+        _window = null;
         _updateText();
       }
     } else if (!_subtitleService.isLoading(trackPath)) {
@@ -143,7 +146,7 @@ class _PlaybackSubtitleCueBuilderState
     final generation = ++_loadGeneration;
     final trackPath = widget.session.currentTrackPath;
     _loadedPath = trackPath;
-    _cache.clear();
+    _window = null;
     if (trackPath.isEmpty) {
       _subtitleTrack = null;
       _setText(null, notify: notify);
@@ -164,7 +167,7 @@ class _PlaybackSubtitleCueBuilderState
           return;
         }
         _subtitleTrack = track;
-        _cache.clear();
+        _window = null;
         _updateText();
       }),
     );
@@ -172,13 +175,17 @@ class _PlaybackSubtitleCueBuilderState
 
   void _updateText({bool notify = true}) {
     final track = _subtitleTrack;
-    final nextText = track == null
-        ? null
-        : _cache.resolve(
-            trackPath: widget.session.currentTrackPath,
-            position: _positionGate.value.position,
-            track: track,
-          );
+    final position = _positionGate.value.position;
+    final window = _window;
+    if (track != null && window != null) {
+      final time = position - track.offset;
+      if ((window.validStart == null || time >= window.validStart!) &&
+          (window.validEnd == null || time < window.validEnd!)) {
+        return;
+      }
+    }
+    _window = track?.cueWindowAt(position);
+    final nextText = _window?.cue?.displayTextForMode(_mode).trim();
     final gap =
         widget.distinguishCueGaps &&
         nextText == null &&
@@ -197,7 +204,17 @@ class _PlaybackSubtitleCueBuilderState
   }
 
   @override
-  Widget build(BuildContext context) => widget.builder(context, _subtitleText);
+  Widget build(BuildContext context) {
+    final mode = ref.watch(
+      subtitleSettingsProvider.select((s) => s.displayMode),
+    );
+    if (mode != _mode) {
+      _mode = mode;
+      _window = null;
+      _updateText(notify: false);
+    }
+    return widget.builder(context, _subtitleText);
+  }
 }
 
 class SessionSubtitlePanel extends ConsumerStatefulWidget {
@@ -670,25 +687,66 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
       preparingTimeline = identical(_subtitleAwaitingFirstFrame, subtitleTrack);
       // Resuming the same audio can prepare its source again while subtitles
       // are already available.
-      content = TimelineSubtitleView(
-        key: ValueKey<Object>((widget.session.id, subtitleTrack)),
-        cues: subtitleTrack.timelineCues,
-        isLandscape: widget.isLandscape,
-        playbackSubtitleIndexListenable: _playbackSubtitleIndexNotifier,
-        onInitialFrameReady: preparingTimeline
-            ? () {
-                if (mounted &&
-                    identical(_subtitleAwaitingFirstFrame, subtitleTrack)) {
-                  setState(() => _subtitleAwaitingFirstFrame = null);
-                }
+      final segments = ref.watch(playbackTimeSegmentServiceProvider);
+      final mode = ref.watch(
+        subtitleSettingsProvider.select((s) => s.displayMode),
+      );
+      final id = widget.session.id;
+      final track = ref
+          .read(audioPathCoordinatorProvider)
+          .sessionTrackForPath(id, trackPath);
+      final key = track == null
+          ? PathMatcher.normalize(trackPath)
+          : segments.trackKeyForTrack(track);
+      Duration adjusted(Duration time) {
+        final target = time + subtitleTrack.offset;
+        if (target.isNegative) return Duration.zero;
+        final duration = widget.session.duration;
+        return duration != null && duration > Duration.zero && target > duration
+            ? duration
+            : target;
+      }
+
+      content = StreamBuilder<void>(
+        key: ValueKey<Object>((id, subtitleTrack)),
+        stream: segments.loopStateChanged,
+        builder: (context, _) {
+          final loop = segments.tempLoopForSession(id, trackKey: key);
+          bool active(SubtitleCue cue) =>
+              loop != null &&
+              loop.isActive &&
+              loop.pointA == adjusted(cue.start) &&
+              loop.pointB == adjusted(cue.end);
+          return TimelineSubtitleView(
+            displayMode: mode,
+            isRepeating: active,
+            canRepeat: (cue) => adjusted(cue.end) > adjusted(cue.start),
+            onRepeat: (cue) {
+              if (active(cue)) {
+                segments.clearTempLoop(id);
+              } else {
+                segments.setTempLoopRange(
+                  id,
+                  start: adjusted(cue.start),
+                  end: adjusted(cue.end),
+                );
               }
-            : null,
-        onSeek: (position) {
-          final target = position + subtitleTrack.offset;
-          final clamped = target < Duration.zero ? Duration.zero : target;
-          return ref
-              .read(playbackFacadeProvider)
-              .seekSession(widget.session.id, clamped);
+            },
+            cues: subtitleTrack.timelineCues,
+            isLandscape: widget.isLandscape,
+            playbackSubtitleIndexListenable: _playbackSubtitleIndexNotifier,
+            onInitialFrameReady: preparingTimeline
+                ? () {
+                    if (mounted &&
+                        identical(_subtitleAwaitingFirstFrame, subtitleTrack)) {
+                      setState(() => _subtitleAwaitingFirstFrame = null);
+                    }
+                  }
+                : null,
+            onSeek: (position) => ref
+                .read(playbackFacadeProvider)
+                .seekSession(id, adjusted(position)),
+          );
         },
       );
     } else if (!isSubtitlePending) {
@@ -803,7 +861,7 @@ class SessionSubtitlePlaceholder extends StatelessWidget {
                 crossAxisAlignment: isLandscape
                     ? CrossAxisAlignment.start
                     : CrossAxisAlignment.center,
-                spacing: 18,
+                spacing: AppSpacing.md,
                 children: [
                   for (final (index, width) in widths.indexed)
                     Container(

@@ -13,25 +13,25 @@ import 'interaction_effects.dart';
 import 'windows_smooth_scroll_controller.dart';
 
 class AppBottomSheet {
-  static const headerSpacing = 8.0;
-  static const _bottomInset = 16.0;
+  static const headerSpacing = AppControlMetrics.dialogSectionGap;
+  static const _bottomInset = AppControlMetrics.dialogContentInset;
   static const horizontalPadding = EdgeInsets.symmetric(
-    horizontal: AppSpacing.lg,
+    horizontal: AppControlMetrics.dialogContentInset,
   );
   static const headerPadding = EdgeInsets.fromLTRB(
-    AppSpacing.lg,
+    AppControlMetrics.dialogContentInset,
     0,
-    AppSpacing.lg,
+    AppControlMetrics.dialogContentInset,
     headerSpacing,
   );
   static const bottomPadding = EdgeInsets.only(bottom: _bottomInset);
   static const contentPadding = EdgeInsets.fromLTRB(
-    AppSpacing.lg,
+    AppControlMetrics.dialogContentInset,
     0,
-    AppSpacing.lg,
+    AppControlMetrics.dialogContentInset,
     _bottomInset,
   );
-  static const dialogTopPadding = AppSpacing.lg;
+  static const dialogTopPadding = AppControlMetrics.dialogContentInset;
   static const dialogSurfaceKey = ValueKey<String>(
     'app_bottom_sheet_dialog_surface',
   );
@@ -202,11 +202,8 @@ class _AppBottomSheetDialogSurface extends StatelessWidget {
           clipBehavior: clipBehavior,
           child: RepaintBoundary(
             child: Padding(
-              // Match AppDialog's 20px vertical rhythm (bottom +4 aligns with
-              // AppBottomSheet.bottomPadding's 16px).
               padding: EdgeInsets.only(
                 top: showTopPadding ? AppBottomSheet.dialogTopPadding : 0,
-                bottom: AppSpacing.xxs,
               ),
               child: Builder(builder: builder),
             ),

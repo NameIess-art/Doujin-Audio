@@ -409,6 +409,14 @@ abstract interface class NativePlaybackBridgeBase {
     NativeAudioEffects effects,
   );
 
+  /// Sets or clears a native-precision A-B loop range for [sessionId].
+  /// Returns `true` when the platform player enforces the loop natively.
+  Future<NativeResult<bool>> setAbLoop(
+    String sessionId, {
+    Duration? start,
+    Duration? end,
+  }) async => const NativeSuccess<bool>(false);
+
   Future<NativeResult<NativePlaybackSnapshot>> updateQueue(
     String sessionId, {
     required List<Map<String, Object?>> queue,
@@ -448,6 +456,8 @@ abstract interface class NativePlaybackBridgeBase {
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
+    bool softTransitionFade = false,
+    bool resumeOnHeadphoneReconnect = false,
   });
 
   bool get handlesQueueCompletion;
@@ -927,6 +937,25 @@ class NativePlaybackBridge
   }
 
   @override
+  Future<NativeResult<bool>> setAbLoop(
+    String sessionId, {
+    Duration? start,
+    Duration? end,
+  }) {
+    return _invokeValue<bool>(NativePlaybackMethod.setAbLoop, (value) {
+      if (value is bool) return value;
+      if (value is Map && value['supported'] is bool) {
+        return value['supported'] as bool;
+      }
+      return true;
+    }, {
+      'sessionId': sessionId,
+      'startMs': start?.inMilliseconds,
+      'endMs': end?.inMilliseconds,
+    });
+  }
+
+  @override
   Future<NativeResult<NativePlaybackSnapshot>> updateQueue(
     String sessionId, {
     required List<Map<String, Object?>> queue,
@@ -1010,6 +1039,8 @@ class NativePlaybackBridge
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
+    bool softTransitionFade = false,
+    bool resumeOnHeadphoneReconnect = false,
   }) {
     return _invokeVoid(NativePlaybackMethod.setPlaybackBehavior, {
       'headphonesOnly': headphonesOnly,
@@ -1018,6 +1049,8 @@ class NativePlaybackBridge
       'requestAudioFocus': requestAudioFocus,
       'pauseOnTransientAudioFocusLoss': pauseOnTransientAudioFocusLoss,
       'resumeAfterTransientAudioFocusGain': resumeAfterTransientAudioFocusGain,
+      'softTransitionFade': softTransitionFade,
+      'resumeOnHeadphoneReconnect': resumeOnHeadphoneReconnect,
     });
   }
 

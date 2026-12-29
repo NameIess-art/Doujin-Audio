@@ -6044,6 +6044,7 @@ void main() {
               WorkEntryType.folder => AppDesignTokens.folderIcon,
               WorkEntryType.audio => AppDesignTokens.audioFileIcon,
               WorkEntryType.text => AppDesignTokens.textFileIcon,
+              WorkEntryType.subtitle => AppDesignTokens.subtitleFileIcon,
               WorkEntryType.image => AppDesignTokens.imageFileIcon,
             };
             final icon = find.descendant(

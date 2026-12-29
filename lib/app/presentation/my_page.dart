@@ -16,11 +16,14 @@ import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../../core/ui/visual_settings_providers.dart';
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/app_dialog.dart';
+import '../../core/widgets/confirm_action_dialog.dart';
 import '../../core/widgets/app_date_picker_dialog.dart';
 import '../../core/widgets/operation_feedback.dart' show AppEmptyState;
 import '../../core/widgets/shimmer_loading.dart';
 import '../../core/widgets/app_entry_ink_well.dart';
 import '../../core/widgets/app_feedback.dart';
+import '../../core/widgets/app_search_page.dart' show AppSearchCapsule;
 import '../../core/widgets/app_search_suggestions.dart';
 import '../../core/widgets/app_transitions.dart';
 import '../../core/widgets/async_cover_image.dart';
@@ -60,6 +63,7 @@ import '../../features/work_collection/presentation/collection_play_actions.dart
 import '../../features/work_collection/presentation/collection_providers.dart';
 import '../../features/work_collection/presentation/collection_tile.dart';
 import '../application/my_works.dart';
+import '../localization/app_language_provider.dart';
 import '../state/app_runtime_providers.dart';
 import '../state/listening_activity_provider.dart';
 import '../theme/app_design_tokens.dart';
@@ -399,6 +403,114 @@ class _MyPageState extends ConsumerState<MyPage>
     }
   }
 
+  Future<void> _showDay(DateTime day) async {
+    final activity = ref.read(listeningDashboardServiceProvider);
+    if (activity == null) return;
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final origin = readAppRoute(context);
+    late final pending = activity.loadWorkDurationsForDate(day);
+    final selected = await showAppDialog<ListeningHistoryEntry>(
+      context: context,
+      builder: (ctx) => AppDialog(
+        title: MaterialLocalizations.of(ctx).formatMediumDate(day),
+        icon: Icons.headphones_rounded,
+        trailing: IconButton(
+          style: appCompactIconButtonStyle(
+            size: AppControlMetrics.compactIconButtonSize,
+            platform: Theme.of(ctx).platform,
+          ),
+          tooltip: i18n.tr('close'),
+          onPressed: () => Navigator.pop(ctx),
+          icon: const Icon(Icons.close_rounded),
+        ),
+        content: FutureBuilder(
+          future: pending,
+          builder: (context, snapshot) {
+            if (snapshot.hasError) {
+              return AppEmptyState(
+                icon: Icons.error_outline_rounded,
+                title: i18n.tr('my_load_failed'),
+              );
+            }
+            final works = snapshot.data;
+            if (works == null) return const ShimmerContainer(height: 48);
+            if (works.isEmpty) {
+              return AppEmptyState(
+                icon: Icons.history_rounded,
+                title: i18n.tr('my_no_history'),
+              );
+            }
+            return ConstrainedBox(
+              constraints: BoxConstraints(
+                maxHeight: MediaQuery.sizeOf(context).height * .48,
+              ),
+              child: ListView.builder(
+                shrinkWrap: true,
+                itemCount: works.length,
+                itemBuilder: (context, index) {
+                  final (:entry, :duration) = works[index];
+                  final track = entry.track;
+                  final title = track.groupTitle.trim().isEmpty
+                      ? track.displayName
+                      : track.groupTitle;
+                  return AppEntryInkWell(
+                    borderRadius: AppRadius.borderCard,
+                    onTap: () => Navigator.pop(ctx, entry),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: AppControlMetrics.modalTileMinHeight(
+                          Theme.of(context).platform,
+                        ),
+                      ),
+                      child: Padding(
+                        padding: AppControlMetrics.modalTilePadding.copyWith(
+                          top: AppControlMetrics.modalTileMinVerticalPadding,
+                          bottom: AppControlMetrics.modalTileMinVerticalPadding,
+                        ),
+                        child: Row(
+                          spacing: AppSpacing.sm,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                title.isEmpty
+                                    ? i18n.tr('my_untitled_work')
+                                    : title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                              ),
+                            ),
+                            Text(
+                              compactListeningTime(
+                                i18n,
+                                duration.inMilliseconds /
+                                    Duration.millisecondsPerMinute,
+                              ),
+                              style: Theme.of(context).textTheme.labelMedium
+                                  ?.copyWith(
+                                    fontFeatures: const [
+                                      FontFeature.tabularFigures(),
+                                    ],
+                                  ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    bool current() =>
+        mounted && origin?.isCurrent != false && _isActive && _page == 0;
+    if (selected != null && mounted && current()) {
+      await _openListeningWork(context, ref, selected, current);
+    }
+  }
+
   Future<void> _copyInterest(String name) async {
     await Clipboard.setData(ClipboardData(text: name));
     unawaited(
@@ -553,7 +665,7 @@ class _MyPageState extends ConsumerState<MyPage>
         overflow: TextOverflow.ellipsis,
       );
       return Card(
-        margin: const EdgeInsets.only(bottom: 16),
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
         child: Padding(
           padding: EdgeInsets.fromLTRB(side, 0, side, side),
           child: Column(
@@ -565,7 +677,7 @@ class _MyPageState extends ConsumerState<MyPage>
                 title: AppLoadingTitle(loading: loading, child: titleLabel),
                 trailing: trailing,
               ),
-              SizedBox(height: insetList ? 6 : 4),
+              SizedBox(height: insetList ? AppSpacing.tight : AppSpacing.xxs),
               child,
             ],
           ),
@@ -614,6 +726,7 @@ class _MyPageState extends ConsumerState<MyPage>
           return ListeningTimeChart.skeleton(
             i18n: i18n,
             style: style,
+            leading: const _ListeningOverview.skeleton(),
             builder: buildSection,
           );
         }
@@ -628,7 +741,9 @@ class _MyPageState extends ConsumerState<MyPage>
           days: chartState.days!,
           i18n: i18n,
           style: style,
+          leading: _ListeningOverview(days: chartState.days!),
           onStyleChanged: _setChartStyle,
+          onDaySelected: _showDay,
           builder: buildSection,
         );
       },
@@ -720,7 +835,7 @@ class _MyPageState extends ConsumerState<MyPage>
                 }
               },
               child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 8, horizontal: 8),
+                padding: const EdgeInsets.all(AppSpacing.xs),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   mainAxisAlignment: MainAxisAlignment.center,
@@ -746,7 +861,7 @@ class _MyPageState extends ConsumerState<MyPage>
                           size: 15,
                           color: collection ? tokens.folderColor : accent,
                         ),
-                        const SizedBox(width: 5),
+                        const SizedBox(width: AppSpacing.xxs),
                         Flexible(
                           child: Text(
                             i18n.tr(labelKey),
@@ -769,22 +884,24 @@ class _MyPageState extends ConsumerState<MyPage>
       }
 
       return Card(
-        margin: const EdgeInsets.only(bottom: 16),
+        margin: const EdgeInsets.only(bottom: AppSpacing.md),
         child: Padding(
-          padding: const EdgeInsets.all(4),
+          padding: const EdgeInsets.all(AppSpacing.xxs),
           child: LayoutBuilder(
             builder: (context, box) {
               final minWidth = MediaQuery.textScalerOf(
                 context,
               ).scale(84).clamp(84.0, 112.0);
-              final columns = box.maxWidth >= minWidth * 6 + 5 * 4 ? 6 : 3;
+              final columns = box.maxWidth >= minWidth * 6 + 5 * AppSpacing.xxs
+                  ? 6
+                  : 3;
               return Column(
-                spacing: 4,
+                spacing: AppSpacing.xxs,
                 children: [
                   for (var i = 0; i < statuses.length; i += columns)
                     IntrinsicHeight(
                       child: Row(
-                        spacing: 4,
+                        spacing: AppSpacing.xxs,
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           for (final status in statuses.skip(i).take(columns))
@@ -834,8 +951,8 @@ class _MyPageState extends ConsumerState<MyPage>
                     constraints: BoxConstraints(minHeight: windows ? 38 : 48),
                     child: Padding(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
+                        horizontal: AppSpacing.xs,
+                        vertical: AppSpacing.tight,
                       ),
                       child: Row(
                         children: [
@@ -860,6 +977,16 @@ class _MyPageState extends ConsumerState<MyPage>
                               overflow: TextOverflow.ellipsis,
                             ),
                           ),
+                          if (list[index].weight > 0)
+                            Text(
+                              compactListeningTime(i18n, list[index].weight),
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                            ),
                         ],
                       ),
                     ),
@@ -894,6 +1021,9 @@ class _MyPageState extends ConsumerState<MyPage>
             action: overview
                 ? null
                 : TextButton.icon(
+                    style: appCompactTextButtonStyle(
+                      platform: Theme.of(context).platform,
+                    ),
                     icon: const Icon(Icons.add_rounded),
                     label: Text(i18n.tr(type.addKey)),
                     onPressed: () => _openTags(type, false),
@@ -910,7 +1040,7 @@ class _MyPageState extends ConsumerState<MyPage>
         }
         return LayoutBuilder(
           builder: (context, box) {
-            const gap = 8.0;
+            const gap = AppSpacing.xs;
             int fit(Iterable<AsmrTag> tags) => AppElementChip.visibleCount(
               context,
               tags.map((tag) => tag.name),
@@ -940,9 +1070,13 @@ class _MyPageState extends ConsumerState<MyPage>
                       item(index, tag),
                   ],
                 ),
-                if (count < list.length)
+                if (count < list.length) ...[
+                  if (windows) const SizedBox(height: AppSpacing.xxs),
                   Center(
                     child: TextButton.icon(
+                      style: appCompactTextButtonStyle(
+                        platform: Theme.of(context).platform,
+                      ),
                       icon: Icon(
                         expanded
                             ? Icons.expand_less_rounded
@@ -960,6 +1094,7 @@ class _MyPageState extends ConsumerState<MyPage>
                       },
                     ),
                   ),
+                ],
               ],
             );
           },
@@ -995,8 +1130,8 @@ class _MyPageState extends ConsumerState<MyPage>
                   key: viewAllKey,
                   style: appCompactTextButtonStyle(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                      horizontal: AppSpacing.xs,
+                      vertical: AppSpacing.tight,
                     ),
                   ),
                   iconAlignment: IconAlignment.end,
@@ -1011,7 +1146,15 @@ class _MyPageState extends ConsumerState<MyPage>
               }()
             : UnifiedPopupMenuButton<bool>(
                 tooltip: i18n.tr('my_manage_interests'),
-                icon: Icons.tune_rounded,
+                triggerBuilder: (context, onPressed) => IconButton(
+                  tooltip: i18n.tr('my_manage_interests'),
+                  onPressed: onPressed,
+                  style: appCompactIconButtonStyle(
+                    size: AppControlMetrics.compactIconButtonSize,
+                    platform: Theme.of(context).platform,
+                  ),
+                  icon: const Icon(Icons.tune_rounded),
+                ),
                 entries: [
                   for (final excluded in [false, true])
                     UnifiedMenuEntry.action(
@@ -1069,7 +1212,7 @@ class _MyPageState extends ConsumerState<MyPage>
                       TableCellVerticalAlignment.intrinsicHeight,
                   columnWidths: const {
                     0: FlexColumnWidth(52),
-                    1: FixedColumnWidth(16),
+                    1: FixedColumnWidth(AppSpacing.md),
                     2: FlexColumnWidth(48),
                   },
                   children: [
@@ -1091,7 +1234,7 @@ class _MyPageState extends ConsumerState<MyPage>
           builder: (context, box) {
             final isThreeColumn = box.maxWidth >= 720;
             final cardWidth = isThreeColumn
-                ? (box.maxWidth - 32) / 3
+                ? (box.maxWidth - 2 * AppSpacing.md) / 3
                 : box.maxWidth;
             final boxes = [
               for (final type in MyInterestType.values)
@@ -1101,7 +1244,7 @@ class _MyPageState extends ConsumerState<MyPage>
                 ? IntrinsicHeight(
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
-                      spacing: 16,
+                      spacing: AppSpacing.md,
                       children: [for (final box in boxes) Expanded(child: box)],
                     ),
                   )
@@ -1218,10 +1361,10 @@ class _MyPageState extends ConsumerState<MyPage>
             slivers: [
               SliverPadding(
                 padding: EdgeInsets.fromLTRB(
-                  16,
+                  AppSpacing.md,
                   top,
-                  16,
-                  tiles.isEmpty ? bottom : 8,
+                  AppSpacing.md,
+                  tiles.isEmpty ? bottom : AppSpacing.xs,
                 ),
                 sliver: SliverList.builder(
                   itemCount: children.length,
@@ -1400,19 +1543,29 @@ class _MyEmptyState extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final color = theme.colorScheme.onSurfaceVariant;
+    final isWindows = theme.platform == TargetPlatform.windows;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 16),
+      // Parent section cards already add 16px bottom padding; avoid stacking a
+      // second 16px gap below the action button.
+      padding: EdgeInsets.only(
+        top: AppSpacing.md,
+        bottom: action == null
+            ? AppSpacing.md
+            : (isWindows ? AppSpacing.xxs : 0),
+      ),
       child: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
             Icon(icon, color: color),
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               message,
               textAlign: TextAlign.center,
               style: theme.textTheme.bodyMedium?.copyWith(color: color),
             ),
+            if (action != null && isWindows)
+              const SizedBox(height: AppSpacing.tight),
             ?action,
           ],
         ),
@@ -1552,6 +1705,170 @@ class _MyTabsState extends State<_MyTabs> {
   );
 }
 
+class _ListeningOverview extends ConsumerWidget {
+  const _ListeningOverview({required this.days}) : _skeleton = false;
+
+  const _ListeningOverview.skeleton() : days = const [], _skeleton = true;
+
+  final List<ListeningDay> days;
+  final bool _skeleton;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    if (_skeleton) {
+      return const Column(
+        key: ValueKey('listening-overview'),
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        spacing: AppSpacing.xs,
+        children: [
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.xxs,
+            children: [
+              ShimmerContainer(
+                width: 48,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
+              ShimmerContainer(
+                width: 56,
+                height: 16,
+                borderRadius: AppRadius.micro,
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.xxs,
+            children: [
+              ShimmerContainer(
+                width: 48,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
+              ShimmerContainer(
+                width: 52,
+                height: 16,
+                borderRadius: AppRadius.micro,
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.xxs,
+            children: [
+              ShimmerContainer(
+                width: 60,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
+              ShimmerContainer(
+                width: 32,
+                height: 16,
+                borderRadius: AppRadius.micro,
+              ),
+            ],
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            spacing: AppSpacing.xxs,
+            children: [
+              ShimmerContainer(
+                width: 60,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
+              ShimmerContainer(
+                width: 44,
+                height: 16,
+                borderRadius: AppRadius.micro,
+              ),
+            ],
+          ),
+        ],
+      );
+    }
+    final i18n = ref.watch(appLanguageProviderInstanceProvider);
+    final theme = Theme.of(context);
+    final otherShare = days.isEmpty
+        ? null
+        : ref.watch(listeningOtherDeviceShareProvider).value;
+    final today = DateUtils.dateOnly(DateTime.now());
+    var total = 0;
+    var month = 0;
+    final dates = <DateTime>{};
+    for (final day in days) {
+      final date = DateUtils.dateOnly(day.date.toLocal());
+      if (day.duration <= Duration.zero || date.isAfter(today)) continue;
+      dates.add(date);
+      total += day.duration.inMilliseconds;
+      if (DateUtils.isSameMonth(date, today)) {
+        month += day.duration.inMilliseconds;
+      }
+    }
+    var streak = 0;
+    var cursor = dates.contains(today)
+        ? today
+        : DateUtils.addDaysToDate(today, -1);
+    while (dates.contains(cursor)) {
+      streak++;
+      cursor = DateUtils.addDaysToDate(cursor, -1);
+    }
+    final stats = [
+      (
+        'my_time_total',
+        compactListeningTime(i18n, total / Duration.millisecondsPerMinute),
+      ),
+      (
+        'my_time_month',
+        compactListeningTime(i18n, month / Duration.millisecondsPerMinute),
+      ),
+      ('my_streak_days', '$streak'),
+      if (otherShare case final share?)
+        ('my_other_devices', '${(share * 100).toStringAsFixed(1)}%'),
+    ];
+    final labelStyle = theme.textTheme.labelSmall?.copyWith(
+      color: theme.colorScheme.onSurfaceVariant,
+      height: 1.2,
+    );
+    final valueStyle = theme.textTheme.titleSmall?.copyWith(
+      color: theme.colorScheme.primary,
+      fontWeight: FontWeight.w600,
+      height: 1.2,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
+    return Column(
+      key: const ValueKey('listening-overview'),
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      spacing: stats.length == 4 ? AppSpacing.xs : AppSpacing.sm,
+      children: [
+        for (final (key, value) in stats)
+          Column(
+            key: ValueKey('listening-overview-$key'),
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                i18n.tr(key),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: labelStyle,
+              ),
+              const SizedBox(height: 1),
+              FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(value, maxLines: 1, style: valueStyle),
+              ),
+            ],
+          ),
+      ],
+    );
+  }
+}
+
 typedef _ListeningChartSlice = ({
   List<ListeningDay>? days,
   bool hasValue,
@@ -1572,19 +1889,26 @@ _ListeningChartSlice _selectListeningChart(
 class _MyModuleHeader extends MultiChildRenderObjectWidget {
   _MyModuleHeader({
     required Widget title,
+    Widget? besideTitle,
     Widget? trailing,
     required this.titleTopInset,
     this.titleStartInset = 0,
-  }) : super(children: [title, ?trailing]);
+  }) : hasBesideTitle = besideTitle != null,
+       hasTrailing = trailing != null,
+       super(children: [title, ?besideTitle, ?trailing]);
 
   final double titleTopInset;
   final double titleStartInset;
+  final bool hasBesideTitle;
+  final bool hasTrailing;
 
   @override
   _RenderMyModuleHeader createRenderObject(BuildContext context) =>
       _RenderMyModuleHeader(
         titleTopInset: titleTopInset,
         titleStartInset: titleStartInset,
+        hasBesideTitle: hasBesideTitle,
+        hasTrailing: hasTrailing,
         textDirection: Directionality.of(context),
       );
 
@@ -1595,6 +1919,8 @@ class _MyModuleHeader extends MultiChildRenderObjectWidget {
   ) => renderObject.update(
     titleTopInset: titleTopInset,
     titleStartInset: titleStartInset,
+    hasBesideTitle: hasBesideTitle,
+    hasTrailing: hasTrailing,
     textDirection: Directionality.of(context),
   );
 }
@@ -1606,33 +1932,56 @@ class _RenderMyModuleHeader extends RenderBox
         ContainerRenderObjectMixin<RenderBox, _MyModuleHeaderParentData>,
         RenderBoxContainerDefaultsMixin<RenderBox, _MyModuleHeaderParentData> {
   static const double _spacing = AppSpacing.xs;
+  static const double _besideSpacing = AppSpacing.sm;
+  static const double _minBesideWidth = 84.0;
 
   _RenderMyModuleHeader({
     required double titleTopInset,
     required double titleStartInset,
+    required bool hasBesideTitle,
+    required bool hasTrailing,
     required TextDirection textDirection,
   }) : _titleTopInset = titleTopInset,
        _titleStartInset = titleStartInset,
+       _hasBesideTitle = hasBesideTitle,
+       _hasTrailing = hasTrailing,
        _textDirection = textDirection;
 
   double _titleTopInset;
   double _titleStartInset;
+  bool _hasBesideTitle;
+  bool _hasTrailing;
   TextDirection _textDirection;
 
   void update({
     required double titleTopInset,
     required double titleStartInset,
+    required bool hasBesideTitle,
+    required bool hasTrailing,
     required TextDirection textDirection,
   }) {
     if (_titleTopInset == titleTopInset &&
         _titleStartInset == titleStartInset &&
+        _hasBesideTitle == hasBesideTitle &&
+        _hasTrailing == hasTrailing &&
         _textDirection == textDirection) {
       return;
     }
     _titleTopInset = titleTopInset;
     _titleStartInset = titleStartInset;
+    _hasBesideTitle = hasBesideTitle;
+    _hasTrailing = hasTrailing;
     _textDirection = textDirection;
     markNeedsLayout();
+  }
+
+  (RenderBox?, RenderBox?) _extraChildren(RenderBox title) {
+    final second = childAfter(title);
+    if (_hasBesideTitle && _hasTrailing) {
+      return (second, second == null ? null : childAfter(second));
+    }
+    if (_hasBesideTitle) return (second, null);
+    return (null, second);
   }
 
   @override
@@ -1645,12 +1994,21 @@ class _RenderMyModuleHeader extends RenderBox
   double _trailingTop(double titleHeight, double trailingHeight) =>
       math.max(0.0, _titleTopInset + (titleHeight - trailingHeight) / 2);
 
-  ({Size size, Size title, Size trailing, double trailingTop}) _measure(
+  ({
+    Size size,
+    Size title,
+    Size beside,
+    double besideTop,
+    Size trailing,
+    double trailingTop,
+  })
+  _measure(
     BoxConstraints constraints,
-    Size Function(RenderBox child, BoxConstraints childConstraints) measureChild,
+    Size Function(RenderBox child, BoxConstraints childConstraints)
+    measureChild,
   ) {
     final title = firstChild!;
-    final trailing = childAfter(title);
+    final (beside, trailing) = _extraChildren(title);
     final bounded = constraints.hasBoundedWidth;
     final maxWidth = bounded ? constraints.maxWidth : double.infinity;
     final trailingSize = trailing == null
@@ -1664,7 +2022,7 @@ class _RenderMyModuleHeader extends RenderBox
               maxHeight: constraints.maxHeight,
             ),
           );
-    final titleMaxWidth = bounded
+    final leftAvail = bounded
         ? math.max(
             0.0,
             maxWidth -
@@ -1672,25 +2030,62 @@ class _RenderMyModuleHeader extends RenderBox
                 (trailing != null ? trailingSize.width + _spacing : 0.0),
           )
         : double.infinity;
-    final titleSize = measureChild(
+    var titleSize = measureChild(
       title,
-      BoxConstraints(maxWidth: titleMaxWidth, maxHeight: constraints.maxHeight),
+      BoxConstraints(maxWidth: leftAvail, maxHeight: constraints.maxHeight),
     );
+    var besideSize = Size.zero;
+    if (beside != null) {
+      if (bounded) {
+        final reserve = math.min(_minBesideWidth, leftAvail * 0.5);
+        final remaining = leftAvail - titleSize.width - _besideSpacing;
+        if (remaining < reserve && leftAvail > reserve + _besideSpacing) {
+          titleSize = measureChild(
+            title,
+            BoxConstraints(
+              maxWidth: math.max(0.0, leftAvail - reserve - _besideSpacing),
+              maxHeight: constraints.maxHeight,
+            ),
+          );
+        }
+      }
+      final besideMaxWidth = bounded
+          ? math.max(0.0, leftAvail - titleSize.width - _besideSpacing)
+          : double.infinity;
+      besideSize = measureChild(
+        beside,
+        BoxConstraints(
+          maxWidth: besideMaxWidth,
+          maxHeight: constraints.maxHeight,
+        ),
+      );
+    }
     final width = bounded
         ? maxWidth
         : _titleStartInset +
               titleSize.width +
+              (beside != null ? _besideSpacing + besideSize.width : 0.0) +
               (trailing != null ? _spacing + trailingSize.width : 0.0);
     final trailingTop = trailing == null
         ? 0.0
         : _trailingTop(titleSize.height, trailingSize.height);
-    final height = math.max(
-      _titleTopInset + titleSize.height,
-      trailing == null ? 0.0 : trailingTop + trailingSize.height,
-    ).ceilToDouble();
+    final besideTop = beside == null
+        ? 0.0
+        : _trailingTop(titleSize.height, besideSize.height);
+    final height = math
+        .max(
+          math.max(
+            _titleTopInset + titleSize.height,
+            trailing == null ? 0.0 : trailingTop + trailingSize.height,
+          ),
+          beside == null ? 0.0 : besideTop + besideSize.height,
+        )
+        .ceilToDouble();
     return (
       size: constraints.constrain(Size(width, height)),
       title: titleSize,
+      beside: besideSize,
+      besideTop: besideTop,
       trailing: trailingSize,
       trailingTop: trailingTop,
     );
@@ -1699,19 +2094,20 @@ class _RenderMyModuleHeader extends RenderBox
   double _intrinsicWidth(double height, {required bool max}) {
     final title = firstChild;
     if (title == null) return 0;
-    final trailing = childAfter(title);
+    final (beside, trailing) = _extraChildren(title);
     double measure(RenderBox box) => max
         ? box.getMaxIntrinsicWidth(height)
         : box.getMinIntrinsicWidth(height);
     return _titleStartInset +
         measure(title) +
-        (trailing == null ? 0.0 : _spacing + measure(trailing));
+        (beside != null ? _besideSpacing + measure(beside) : 0.0) +
+        (trailing != null ? _spacing + measure(trailing) : 0.0);
   }
 
   double _intrinsicHeight(double width, {required bool max}) {
     final title = firstChild;
     if (title == null) return 0;
-    final trailing = childAfter(title);
+    final (beside, trailing) = _extraChildren(title);
     var trailingWidth = 0.0;
     var trailingHeight = 0.0;
     if (trailing != null) {
@@ -1722,7 +2118,7 @@ class _RenderMyModuleHeader extends RenderBox
           ? trailing.getMaxIntrinsicHeight(trailingWidth)
           : trailing.getMinIntrinsicHeight(trailingWidth);
     }
-    final titleMaxWidth = width.isFinite
+    final leftAvail = width.isFinite
         ? math.max(
             0.0,
             width -
@@ -1731,15 +2127,32 @@ class _RenderMyModuleHeader extends RenderBox
           )
         : double.infinity;
     final titleHeight = max
-        ? title.getMaxIntrinsicHeight(titleMaxWidth)
-        : title.getMinIntrinsicHeight(titleMaxWidth);
+        ? title.getMaxIntrinsicHeight(leftAvail)
+        : title.getMinIntrinsicHeight(leftAvail);
+    var besideHeight = 0.0;
+    if (beside != null) {
+      final besideWidth = max
+          ? beside.getMaxIntrinsicWidth(double.infinity)
+          : beside.getMinIntrinsicWidth(double.infinity);
+      besideHeight = max
+          ? beside.getMaxIntrinsicHeight(besideWidth)
+          : beside.getMinIntrinsicHeight(besideWidth);
+    }
     final trailingTop = trailing == null
         ? 0.0
         : _trailingTop(titleHeight, trailingHeight);
-    return math.max(
-      _titleTopInset + titleHeight,
-      trailing == null ? 0.0 : trailingTop + trailingHeight,
-    ).ceilToDouble();
+    final besideTop = beside == null
+        ? 0.0
+        : _trailingTop(titleHeight, besideHeight);
+    return math
+        .max(
+          math.max(
+            _titleTopInset + titleHeight,
+            trailing == null ? 0.0 : trailingTop + trailingHeight,
+          ),
+          beside == null ? 0.0 : besideTop + besideHeight,
+        )
+        .ceilToDouble();
   }
 
   @override
@@ -1774,7 +2187,7 @@ class _RenderMyModuleHeader extends RenderBox
       child.layout(c, parentUsesSize: true);
       return child.size;
     });
-    final trailing = childAfter(title);
+    final (beside, trailing) = _extraChildren(title);
     final isRtl = _textDirection == TextDirection.rtl;
     (title.parentData! as _MyModuleHeaderParentData).offset = Offset(
       isRtl
@@ -1782,6 +2195,18 @@ class _RenderMyModuleHeader extends RenderBox
           : _titleStartInset,
       _titleTopInset,
     );
+    if (beside != null) {
+      (beside.parentData! as _MyModuleHeaderParentData).offset = Offset(
+        isRtl
+            ? result.size.width -
+                  _titleStartInset -
+                  result.title.width -
+                  _besideSpacing -
+                  result.beside.width
+            : _titleStartInset + result.title.width + _besideSpacing,
+        result.besideTop,
+      );
+    }
     if (trailing != null) {
       (trailing.parentData! as _MyModuleHeaderParentData).offset = Offset(
         isRtl ? 0.0 : result.size.width - result.trailing.width,

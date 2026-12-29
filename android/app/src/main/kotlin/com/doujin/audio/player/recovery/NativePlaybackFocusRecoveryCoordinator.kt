@@ -1,5 +1,6 @@
 package com.doujin.audio.player.recovery
 
+import android.os.SystemClock
 import com.doujin.audio.player.service.NativeAudioFocusAction
 import com.doujin.audio.player.service.nativeAudioFocusAction
 import com.doujin.audio.player.service.nativeFocusDuckMultiplierAfterAction
@@ -24,6 +25,11 @@ internal interface NativePlaybackFocusRecoveryHost {
     fun pause(sessionId: String)
     fun play(sessionId: String)
     fun focus(sessionId: String)
+    fun resumeFromHeadphoneReconnect(sessionId: String): Boolean {
+        focus(sessionId)
+        play(sessionId)
+        return true
+    }
     fun clearPlaybackIntent(sessionId: String)
     fun clearAllPlaybackRecovery()
     fun applyFocusDuckMultiplier(multiplier: Float)
@@ -41,11 +47,18 @@ internal interface NativePlaybackFocusRecoveryHost {
 
 internal class NativePlaybackFocusRecoveryCoordinator(
     private val host: NativePlaybackFocusRecoveryHost,
-    private val audioFocus: NativePlaybackAudioFocusAccess
+    private val audioFocus: NativePlaybackAudioFocusAccess,
+    private val elapsedRealtimeMs: () -> Long = SystemClock::elapsedRealtime
 ) {
+    private companion object {
+        const val HEADPHONE_RECONNECT_RESUME_WINDOW_MS = 10 * 60 * 1000L
+    }
+
     private var transientLossActive = false
     private var duckActive = false
     private val pendingResumeSessionIds = linkedSetOf<String>()
+    private val disconnectPausedSessionIds = linkedSetOf<String>()
+    private var disconnectPausedAtElapsedMs: Long? = null
 
     /**
      * True only while playback is intentionally paused for a transient audio
@@ -75,6 +88,7 @@ internal class NativePlaybackFocusRecoveryCoordinator(
     }
 
     fun requestForExplicitPlayback(): Boolean {
+        clearDisconnectPendingResume()
         if (!host.behavior.requestAudioFocus) return true
         if (duckActive && audioFocus.isHeld) return true
         val granted = audioFocus.requestIfNeeded()
@@ -154,6 +168,50 @@ internal class NativePlaybackFocusRecoveryCoordinator(
 
     fun removePending(sessionId: String) {
         pendingResumeSessionIds -= sessionId
+        disconnectPausedSessionIds -= sessionId
+        if (disconnectPausedSessionIds.isEmpty()) disconnectPausedAtElapsedMs = null
+    }
+
+    fun clearDisconnectPendingResume() {
+        disconnectPausedSessionIds.clear()
+        disconnectPausedAtElapsedMs = null
+    }
+
+    fun hasActiveDisconnectPendingResume(): Boolean =
+        remainingDisconnectResumeWindowMs() != null
+
+    fun remainingDisconnectResumeWindowMs(): Long? {
+        if (!host.behavior.resumeOnHeadphoneReconnect || host.playbackSuspended) {
+            clearDisconnectPendingResume()
+            return null
+        }
+        val pausedAt = disconnectPausedAtElapsedMs ?: return null
+        val remaining = HEADPHONE_RECONNECT_RESUME_WINDOW_MS - (elapsedRealtimeMs() - pausedAt)
+        if (remaining <= 0L || disconnectPausedSessionIds.none(host::sessionExists)) {
+            clearDisconnectPendingResume()
+            return null
+        }
+        return remaining
+    }
+
+    fun onHeadphoneRouteConnected(): Boolean {
+        if (remainingDisconnectResumeWindowMs() == null) return false
+        if (!host.outputAllowed()) return false
+        val sessionIds = disconnectPausedSessionIds.filter(host::sessionExists)
+        clearDisconnectPendingResume()
+        if (sessionIds.isEmpty()) return false
+        host.logInfo("headphone_reconnect_auto_resume sessionCount=${sessionIds.size}")
+        var resumedAny = false
+        for (id in sessionIds) {
+            if (host.resumeFromHeadphoneReconnect(id)) {
+                resumedAny = true
+            }
+        }
+        if (resumedAny) {
+            host.publishAllSessions()
+            host.ensureProgressHeartbeat()
+        }
+        return resumedAny
     }
 
     fun takePendingResumeSessions(): List<String> =
@@ -166,8 +224,11 @@ internal class NativePlaybackFocusRecoveryCoordinator(
         host.applyFocusDuckMultiplier(1f)
     }
 
-    fun abandon(reason: String) {
+    fun abandon(reason: String, preserveDisconnectResume: Boolean = false) {
         clearInterruptionState()
+        if (!preserveDisconnectResume) {
+            clearDisconnectPendingResume()
+        }
         audioFocus.abandon(reason)
     }
 
@@ -182,6 +243,13 @@ internal class NativePlaybackFocusRecoveryCoordinator(
         host.clearAllPlaybackRecovery()
         val cancelledIds = host.cancelPendingPlaybackStartsForDeviceDisconnect()
         val disconnectedIds = (pausedIds + cancelledIds).distinct()
+        if (host.behavior.resumeOnHeadphoneReconnect && pausedIds.isNotEmpty()) {
+            disconnectPausedSessionIds.clear()
+            disconnectPausedSessionIds += pausedIds
+            disconnectPausedAtElapsedMs = elapsedRealtimeMs()
+        } else {
+            clearDisconnectPendingResume()
+        }
         pausedIds.forEach { sessionId ->
             host.clearPlaybackIntent(sessionId)
             host.pause(sessionId)
@@ -197,6 +265,7 @@ internal class NativePlaybackFocusRecoveryCoordinator(
         transientLossActive = false
         duckActive = false
         pendingResumeSessionIds.clear()
+        clearDisconnectPendingResume()
         host.clearAllPlaybackRecovery()
         applyDuck(action)
         host.activePlaybackSessionIds().forEach(host::pause)

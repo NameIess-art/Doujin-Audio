@@ -208,18 +208,25 @@ class SubtitleAiEngine {
     List<SubtitleCue> source,
     String targetLanguage, {
     required String trackPath,
+    String? sourceLanguage,
     SubtitleProgressCallback? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,
   }) async {
-    if (targetLanguage != 'zh' && targetLanguage != 'en') {
+    final normalizedTarget = normalizeSubtitleTargetLanguage(targetLanguage);
+    if (normalizedTarget == null) {
       throw ArgumentError.value(targetLanguage, 'targetLanguage');
     }
+    final effectiveSource =
+        sourceLanguage != null && sourceLanguage.trim().isNotEmpty
+        ? normalizeSubtitleSourceLanguage(sourceLanguage)
+        : detectSubtitleSourceLanguage(source);
     final request = _translations.newRequest(pinConfiguration: true);
     try {
       return await _prepareTranslation(
         source,
-        targetLanguage,
+        normalizedTarget,
+        sourceLanguage: effectiveSource,
         trackPath: trackPath,
         request: request,
         backendSignature: _translations.backendSignatureFor(
@@ -240,6 +247,7 @@ class SubtitleAiEngine {
   Future<SubtitleDraft> _prepareTranslation(
     List<SubtitleCue> source,
     String targetLanguage, {
+    required String sourceLanguage,
     required String trackPath,
     required TextTranslationRequest request,
     required String backendSignature,
@@ -275,9 +283,11 @@ class SubtitleAiEngine {
     final maxBatchChars = useCustomBackend
         ? textTranslationLlmBatchMaxCharacters
         : textTranslationBatchMaxCharacters;
-    final identityPayload = backendSignature == 'google'
-        ? input
-        : <Object>[backendSignature, input];
+    final identityPayload = sourceLanguage == 'ja'
+        ? (backendSignature == 'google'
+              ? input
+              : <Object>[backendSignature, input])
+        : <Object>[backendSignature, sourceLanguage, input];
     final identity = sha256
         .convert(utf8.encode(jsonEncode(identityPayload)))
         .toString();
@@ -306,7 +316,7 @@ class SubtitleAiEngine {
       return SubtitleDraft(
         cues: prior.cues,
         kind: SubtitleDraftKind.translation,
-        sourceLanguage: 'ja',
+        sourceLanguage: sourceLanguage,
         targetLanguage: targetLanguage,
       );
     }
@@ -359,8 +369,8 @@ class SubtitleAiEngine {
             .toList();
         final task = _translations.translateInScene(
           texts,
-          target: targetLanguage == 'zh' ? 'zh-CN' : 'en',
-          source: 'ja',
+          target: subtitleTranslationApiTarget(targetLanguage),
+          source: sourceLanguage,
           scene: TextTranslationScene.subtitle,
           contextBefore: contextBefore,
           request: request,
@@ -432,7 +442,7 @@ class SubtitleAiEngine {
     return SubtitleDraft(
       cues: cues,
       kind: SubtitleDraftKind.translation,
-      sourceLanguage: 'ja',
+      sourceLanguage: sourceLanguage,
       targetLanguage: targetLanguage,
     );
   }
@@ -503,6 +513,7 @@ class SubtitleAiEngine {
 
   Future<SubtitleDraft?> prepareTranscription(
     String trackPath, {
+    String? language,
     SubtitleProgressCallback? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,
@@ -510,6 +521,7 @@ class SubtitleAiEngine {
     _requireSupported();
     _checkCancelled(isCancelled);
     final asrOption = currentAsrModel;
+    final effectiveLanguage = _resolveAsrLanguage(asrOption, language);
     final workDir = Directory(
       path.join(
         (await getApplicationSupportDirectory()).path,
@@ -528,7 +540,13 @@ class SubtitleAiEngine {
     String checkpointFor(String digest) => path.join(
       checkpointRoot,
       sha256
-          .convert(utf8.encode('${asrOption.checkpointSignature}:$digest'))
+          .convert(
+            utf8.encode(
+              effectiveLanguage == 'ja'
+                  ? '${asrOption.checkpointSignature}:$digest'
+                  : '${asrOption.checkpointSignature}:$effectiveLanguage:$digest',
+            ),
+          )
           .toString(),
     );
     _checkCancelled(isCancelled);
@@ -555,7 +573,7 @@ class SubtitleAiEngine {
         return SubtitleDraft(
           cues: cues,
           kind: SubtitleDraftKind.transcription,
-          sourceLanguage: asrOption.supportedLanguages.first,
+          sourceLanguage: effectiveLanguage,
         );
       }
     }
@@ -612,7 +630,7 @@ class SubtitleAiEngine {
         return SubtitleDraft(
           cues: cues,
           kind: SubtitleDraftKind.transcription,
-          sourceLanguage: 'ja',
+          sourceLanguage: effectiveLanguage,
         );
       }
 
@@ -624,6 +642,7 @@ class SubtitleAiEngine {
               asrModelPath,
               vadModelPath,
               backend: asrOption.backend,
+              language: effectiveLanguage,
             );
 
       var frameOffset = prior.nextFrame;
@@ -777,12 +796,29 @@ class SubtitleAiEngine {
       return SubtitleDraft(
         cues: cues,
         kind: SubtitleDraftKind.transcription,
-        sourceLanguage: 'ja',
+        sourceLanguage: effectiveLanguage,
       );
     } finally {
       if (await decoded.exists()) await decoded.delete();
       await temp.delete();
     }
+  }
+
+  static String _resolveAsrLanguage(
+    SubtitleAsrModelOption option,
+    String? requested,
+  ) {
+    final supported = option.supportedLanguages;
+    if (supported.length <= 1) {
+      return supported.first;
+    }
+    final normalized = requested?.trim().toLowerCase();
+    if (normalized == null || normalized.isEmpty) {
+      return supported.first;
+    }
+    if (normalized == 'auto') return 'auto';
+    if (supported.contains(normalized)) return normalized;
+    throw ArgumentError.value(requested, 'language');
   }
 
   static Future<String?> _localFileSignature(String trackPath) async {
@@ -1029,8 +1065,9 @@ class _SubtitleWorker implements SubtitleTranscriptionDriver {
     String asrModel,
     String vadModel, {
     SubtitleAsrBackend backend = SubtitleAsrBackend.whisperWithVad,
+    String language = 'ja',
   }) => _spawn(
-    [asrModel, vadModel, backend.name],
+    [asrModel, vadModel, backend.name, language],
     defaultCloseTimeout: const Duration(seconds: 45),
   );
 
@@ -1227,6 +1264,7 @@ Future<void> _workerMain(List<Object> args) async {
   final asrBackendName = args.length > 3
       ? args[3] as String
       : SubtitleAsrBackend.whisperWithVad.name;
+  final asrLanguage = args.length > 4 ? args[4] as String : 'ja';
   final useQwen3Session =
       asrBackendName == SubtitleAsrBackend.qwen3WithVad.name;
   final incoming = ReceivePort();
@@ -1375,6 +1413,7 @@ Future<void> _workerMain(List<Object> args) async {
               normalized,
               nThreads: nThreads,
               offsetSeconds: offsetSec,
+              language: asrLanguage,
             );
             reply!.send([
               true,
@@ -1902,11 +1941,16 @@ class _NativeWhisperRuntime {
     Float32List pcm, {
     required int nThreads,
     required double offsetSeconds,
+    String language = 'ja',
   }) {
     if (_disposed) throw StateError('ASR runtime is disposed');
     if (pcm.isEmpty) return const <AsrRawSegment>[];
     if (_session != nullptr) {
-      return _transcribeSessionPcm(pcm, offsetSeconds: offsetSeconds);
+      return _transcribeSessionPcm(
+        pcm,
+        offsetSeconds: offsetSeconds,
+        language: language,
+      );
     }
     final samples = _malloc(pcm.length * sizeOf<Float>()).cast<Float>();
     if (samples == nullptr) throw StateError('Native PCM allocation failed');
@@ -1916,7 +1960,7 @@ class _NativeWhisperRuntime {
       _free(samples.cast());
       throw StateError('Whisper params allocation failed');
     }
-    final langPtr = _allocCString('ja');
+    final langPtr = _allocCString(language.isEmpty ? 'auto' : language);
     try {
       _setPrintRealtime!(params, 0);
       _setPrintProgress!(params, 0);
@@ -1977,11 +2021,12 @@ class _NativeWhisperRuntime {
   List<AsrRawSegment> _transcribeSessionPcm(
     Float32List pcm, {
     required double offsetSeconds,
+    String language = 'ja',
   }) {
     final samples = _malloc(pcm.length * sizeOf<Float>()).cast<Float>();
     if (samples == nullptr) throw StateError('Native PCM allocation failed');
     samples.asTypedList(pcm.length).setAll(0, pcm);
-    final langPtr = _allocCString('ja');
+    final langPtr = _allocCString(language.isEmpty ? 'auto' : language);
     Pointer<Void> res = nullptr;
     try {
       res = _sessionTranscribeLang!(_session, samples, pcm.length, langPtr);

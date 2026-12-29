@@ -212,7 +212,9 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
             ),
             if (showRemove)
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppControlMetrics.dialogContentInset,
+                ),
                 child: AppDialogActions(
                   children: [
                     AppSecondaryButton(

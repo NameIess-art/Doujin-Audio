@@ -246,7 +246,15 @@ void main() {
         if (identical(element, contentNavigator)) contentNavigatorBuilds++;
       };
       addTearDown(() => debugOnRebuildDirtyWidget = beforeNavigation);
-      await tester.tap(find.text(fixture.languageProvider.tr(category)));
+      final categoryLabel = find.text(fixture.languageProvider.tr(category));
+      if (categoryLabel.hitTestable().evaluate().isEmpty) {
+        await Scrollable.ensureVisible(
+          tester.element(categoryLabel),
+          alignment: 0.4,
+        );
+        await tester.pumpAndSettle();
+      }
+      await tester.tap(categoryLabel);
       await tester.pumpAndSettle();
       expect(tester.state(carousel), same(carouselState));
 

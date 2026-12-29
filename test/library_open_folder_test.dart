@@ -229,7 +229,8 @@ void main() {
         final expected = switch (tile.item.type) {
           WorkEntryType.folder => '$_root/${tile.item.relativePath}',
           WorkEntryType.audio => tracks.first.path,
-          WorkEntryType.text => _WorkFiles.texts.first.path,
+          WorkEntryType.text ||
+          WorkEntryType.subtitle => tile.item.fullPathOrUrl,
           WorkEntryType.image => _WorkFiles.images.single.sourcePath,
         };
         expect(

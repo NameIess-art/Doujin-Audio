@@ -44,7 +44,12 @@ internal data class NativePrepareSessionArguments(
             repeatOne, repeatAll, shuffle, queueStartIndex,
             NativePlaybackQueue(items).storedItems, audioEffects.channelSwapEnabled,
             playing = false, playWhenReady = false, isTemporary = isTemporary,
-            frontBack = audioEffects.frontBack
+            frontBack = audioEffects.frontBack,
+            pitch = audioEffects.pitch,
+            stereoWidth = audioEffects.stereoWidth,
+            peakLimiterEnabled = audioEffects.peakLimiterEnabled,
+            autoOrbitEnabled = audioEffects.autoOrbitEnabled,
+            autoOrbitSpeed = audioEffects.autoOrbitSpeed
         )
     }
 
@@ -218,6 +223,14 @@ internal object NativePlaybackCommandPayloads {
     }
 
     fun parseAudioEffects(rawEffects: Map<*, *>): NativeAudioEffects {
+        val pitch = (rawEffects["pitch"] as? Number)?.toDouble()
+            ?.takeIf { it.isFinite() }?.coerceIn(0.5, 2.0)?.toFloat() ?: 1f
+        val stereoWidth = (rawEffects["stereoWidth"] as? Number)?.toDouble()
+            ?.takeIf { it.isFinite() }?.coerceIn(0.0, 1.0)?.toFloat() ?: 1f
+        val peakLimiterEnabled = rawEffects["peakLimiterEnabled"] as? Boolean ?: false
+        val autoOrbitEnabled = rawEffects["autoOrbitEnabled"] as? Boolean ?: false
+        val autoOrbitSpeed = (rawEffects["autoOrbitSpeed"] as? Number)?.toDouble()
+            ?.takeIf { it.isFinite() }?.coerceIn(0.5, 2.0)?.toFloat() ?: 1f
         return NativeAudioEffects(
             skipSilenceEnabled = rawEffects.requiredBoolean("skipSilenceEnabled"),
             noiseReductionEnabled = rawEffects.requiredBoolean("noiseReductionEnabled"),
@@ -227,7 +240,12 @@ internal object NativePlaybackCommandPayloads {
             channelSwapEnabled = rawEffects.requiredBoolean("channelSwapEnabled"),
             volumeNormalizationEnabled = rawEffects.requiredBoolean("volumeNormalizationEnabled"),
             panning = rawEffects.requiredFiniteDouble("panning", -1.0..1.0).toFloat(),
-            frontBack = rawEffects.requiredFiniteDouble("frontBack", -1.0..1.0).toFloat()
+            frontBack = rawEffects.requiredFiniteDouble("frontBack", -1.0..1.0).toFloat(),
+            pitch = pitch,
+            stereoWidth = stereoWidth,
+            peakLimiterEnabled = peakLimiterEnabled,
+            autoOrbitEnabled = autoOrbitEnabled,
+            autoOrbitSpeed = autoOrbitSpeed
         )
     }
 

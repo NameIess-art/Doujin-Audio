@@ -47,6 +47,7 @@ ButtonStyle appCompactIconButtonStyle({
 ButtonStyle appCompactTextButtonStyle({
   double minHeight = AppControlMetrics.compactButtonHeight,
   double minWidth = 0,
+  double iconSize = AppControlMetrics.buttonIconSize,
   EdgeInsetsGeometry padding = AppControlMetrics.compactTextButtonPadding,
   Color? foregroundColor,
   TextStyle? textStyle,
@@ -56,9 +57,11 @@ ButtonStyle appCompactTextButtonStyle({
   bool scaleOnPress = false,
 }) => appTextButtonStyle(
   style: TextButton.styleFrom(
+    alignment: Alignment.center,
     foregroundColor: foregroundColor,
     minimumSize: Size(minWidth, minHeight),
     padding: padding,
+    iconSize: iconSize,
     shape: const StadiumBorder(),
     tapTargetSize:
         tapTargetSize ??
@@ -71,20 +74,59 @@ ButtonStyle appCompactTextButtonStyle({
   scaleOnPress: scaleOnPress,
 );
 
+ButtonStyle appCompactOutlinedButtonStyle(
+  BuildContext context, {
+  double minHeight = AppControlMetrics.compactButtonHeight,
+  double minWidth = 0,
+  double iconSize = AppControlMetrics.buttonIconSize,
+  EdgeInsetsGeometry padding = AppControlMetrics.compactTextButtonPadding,
+  Color? foregroundColor,
+  Color? backgroundColor,
+  BorderSide? side,
+  TextStyle? textStyle,
+  OutlinedBorder shape = const StadiumBorder(),
+  MaterialTapTargetSize? tapTargetSize,
+}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  return appSurfaceButtonStyle(
+    style: OutlinedButton.styleFrom(
+      alignment: Alignment.center,
+      foregroundColor: foregroundColor,
+      backgroundColor: backgroundColor,
+      minimumSize: Size(minWidth, minHeight),
+      padding: padding,
+      iconSize: iconSize,
+      side: side,
+      shape: shape,
+      visualDensity: VisualDensity.standard,
+      tapTargetSize:
+          tapTargetSize ?? AppControlMetrics.compactTapTargetSize(theme.platform),
+      textStyle: textStyle,
+    ),
+    colorScheme: cs,
+    platform: theme.platform,
+  );
+}
+
 ButtonStyle appTonalButtonStyle(
   BuildContext context, {
   double minHeight = AppControlMetrics.buttonHeight,
   double minWidth = AppControlMetrics.buttonMinWidth,
+  double iconSize = AppControlMetrics.buttonIconSize,
   EdgeInsetsGeometry padding = AppControlMetrics.pillPadding,
-  MaterialTapTargetSize tapTargetSize = MaterialTapTargetSize.shrinkWrap,
+  MaterialTapTargetSize? tapTargetSize,
 }) {
   final theme = Theme.of(context);
   final cs = theme.colorScheme;
   return appSurfaceButtonStyle(
     style: FilledButton.styleFrom(
+      alignment: Alignment.center,
       minimumSize: Size(minWidth, minHeight),
       padding: padding,
-      tapTargetSize: tapTargetSize,
+      iconSize: iconSize,
+      tapTargetSize:
+          tapTargetSize ?? AppControlMetrics.compactTapTargetSize(theme.platform),
       shape: const StadiumBorder(),
       backgroundColor: cs.secondaryContainer,
       foregroundColor: cs.onSecondaryContainer,
@@ -533,6 +575,9 @@ ButtonStyle appSegmentedButtonStyle({
       minimumSize:
           base.minimumSize ??
           const WidgetStatePropertyAll(Size(0, AppControlMetrics.buttonHeight)),
+      tapTargetSize:
+          base.tapTargetSize ??
+          AppControlMetrics.compactTapTargetSize(platform),
       backgroundColor: WidgetStateProperty.resolveWith(
         (states) =>
             base.backgroundColor?.resolve(states) ??
@@ -1639,9 +1684,8 @@ class AppPrimaryButton extends StatelessWidget {
       disabledForegroundColor: isLoading ? foregroundColor : null,
       minimumSize: _actionPillMinSize(fullWidth),
       padding: _actionPillPadding(fullWidth),
-      tapTargetSize: (compact || !expanded) && isWindows
-          ? MaterialTapTargetSize.shrinkWrap
-          : null,
+      iconSize: AppControlMetrics.buttonIconSize,
+      tapTargetSize: AppControlMetrics.compactTapTargetSize(theme.platform),
       shape: const StadiumBorder(),
       textStyle: theme.textTheme.labelLarge?.copyWith(
         fontWeight: isWindows ? FontWeight.w600 : FontWeight.bold,
@@ -1756,9 +1800,8 @@ class AppSecondaryButton extends StatelessWidget {
       foregroundColor: foregroundColor,
       minimumSize: _actionPillMinSize(expanded),
       padding: _actionPillPadding(expanded),
-      tapTargetSize: !expanded && isWindows
-          ? MaterialTapTargetSize.shrinkWrap
-          : null,
+      iconSize: AppControlMetrics.buttonIconSize,
+      tapTargetSize: AppControlMetrics.compactTapTargetSize(theme.platform),
       side: BorderSide(
         color: isDestructive
             ? colorScheme.error.withValues(alpha: 0.5)

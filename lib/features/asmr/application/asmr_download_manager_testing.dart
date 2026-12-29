@@ -13,7 +13,7 @@ extension AsmrDownloadManagerTesting on AsmrDownloadManager {
         _queue.add(task.work.workKey);
       }
       if (task.status == AsmrDownloadTaskStatus.completed) {
-        _retainOnlyLatestCompletedTask(task.work.workKey);
+        _trimCompletedHistory();
       }
     }
     if (progressOnly && task != null) {

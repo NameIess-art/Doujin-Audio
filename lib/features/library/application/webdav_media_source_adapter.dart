@@ -69,126 +69,176 @@ class WebDavMediaSourceAdapter {
     void Function(List<RemoteLibraryWork>)? onDirectory,
     bool Function()? isActive,
   }) async {
-    final topEntries = await client.listDirectory(client.baseUri);
-    if (isActive?.call() == false) return const [];
-    final directories = topEntries
-        .where(
-          (e) =>
-              e.isDirectory &&
-              !e.name.startsWith('.') &&
-              e.name != 'DoujinAudioSync',
-        )
-        .toList(growable: false);
+    final rootUris = <Uri>[client.baseUri];
+    for (final extra in source.extraRootPaths) {
+      final trimmed = extra.trim();
+      if (trimmed.isEmpty) continue;
+      try {
+        Uri? resolved;
+        if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+          final parsed = WebDavClient.normalizeDirectoryUri(Uri.parse(trimmed));
+          // Strictly enforce same-origin so credentials are never sent to another host.
+          if (WebDavClient.isSameOrigin(parsed, client.baseUri)) {
+            resolved = parsed;
+          }
+        } else if (trimmed.startsWith('/')) {
+          final segments = trimmed
+              .replaceAll('\\', '/')
+              .split('/')
+              .where((s) => s.isNotEmpty && s != '.')
+              .toList(growable: false);
+          if (!segments.any((s) => s == '..')) {
+            final encoded = segments.isEmpty
+                ? '/'
+                : '/${segments.map(Uri.encodeComponent).join('/')}/';
+            resolved = client.baseUri.replace(path: encoded);
+          }
+        } else {
+          resolved = client.resolveRelativePath(trimmed, isDirectory: true);
+        }
+        if (resolved != null &&
+            !rootUris.any((u) => u.toString() == resolved.toString())) {
+          rootUris.add(resolved);
+        }
+      } on Object {
+        // Ignore malformed extra root path entries.
+      }
+    }
 
     final excludedSet = source.excludedWorkIds.toSet();
     final pinnedSet = source.pinnedWorkIds.toSet();
-    final works = <RemoteLibraryWork>[];
+    final worksById = <String, RemoteLibraryWork>{};
     final listedSidecars = <String, WebDavEntry?>{};
     void recordListing(String id, List<WebDavEntry> entries) {
       listedSidecars[id] = entries
-          .where((entry) => !entry.isDirectory && entry.name == audioDetailDocumentName)
+          .where(
+            (entry) =>
+                !entry.isDirectory && entry.name == audioDetailDocumentName,
+          )
           .firstOrNull;
     }
 
-    final nonRjDirs = <WebDavEntry>[];
     final slice = Stopwatch()..start();
 
-    for (final dir in directories) {
-      if (slice.elapsedMicroseconds >= 2000) {
-        await Future<void>.delayed(Duration.zero);
-        if (isActive?.call() == false) return const [];
-        slice.reset();
+    for (var rootIndex = 0; rootIndex < rootUris.length; rootIndex++) {
+      final rootUri = rootUris[rootIndex];
+      final List<WebDavEntry> topEntries;
+      try {
+        topEntries = await client.listDirectory(rootUri);
+      } on Object {
+        if (rootIndex == 0) rethrow;
+        continue;
       }
-      final parsed = parseFolderWorkMetadata(dir.name);
-      if (parsed.rjCode.isNotEmpty) {
-        works.add(_workFromEntry(source.id, dir, parsed, pinnedIds: pinnedSet));
-      } else {
-        nonRjDirs.add(dir);
-      }
-    }
+      if (isActive?.call() == false) return const [];
+      final directories = topEntries
+          .where(
+            (e) =>
+                e.isDirectory &&
+                !e.name.startsWith('.') &&
+                e.name != 'DoujinAudioSync',
+          )
+          .toList(growable: false);
 
-    // Support 1-level category directories (e.g. /WebDAV/ASMR/RJ123456) while
-    // keeping non-RJ direct work folders if they have no child work folders.
-    if (nonRjDirs.isNotEmpty) {
-      final inspectLimit = nonRjDirs.length <= 12 ? nonRjDirs.length : 0;
-      for (var i = 0; i < nonRjDirs.length; i++) {
-        if (isActive?.call() == false) return const [];
-        final dir = nonRjDirs[i];
+      final nonRjDirs = <WebDavEntry>[];
+      for (final dir in directories) {
         if (slice.elapsedMicroseconds >= 2000) {
           await Future<void>.delayed(Duration.zero);
           if (isActive?.call() == false) return const [];
           slice.reset();
         }
-        if (i < inspectLimit) {
-          try {
-            final children = await client.listDirectory(dir.uri);
-            final childDirs = children
-                .where((c) => c.isDirectory && !c.name.startsWith('.'))
-                .toList(growable: false);
-            if (childDirs.any(
-              (c) => AudioDetail.findRjCodeInText(c.name) != null,
-            )) {
-              for (final child in childDirs) {
-                if (slice.elapsedMicroseconds >= 2000) {
-                  await Future<void>.delayed(Duration.zero);
-                  if (isActive?.call() == false) return const [];
-                  slice.reset();
-                }
-                works.add(
-                  _workFromEntry(
+        final parsed = parseFolderWorkMetadata(dir.name);
+        if (parsed.rjCode.isNotEmpty) {
+          final work = _workFromEntry(
+            source.id,
+            dir,
+            parsed,
+            pinnedIds: pinnedSet,
+          );
+          worksById.putIfAbsent(work.workId, () => work);
+        } else {
+          nonRjDirs.add(dir);
+        }
+      }
+
+      // Support 1-level category directories (e.g. /WebDAV/ASMR/RJ123456) while
+      // keeping non-RJ direct work folders if they have no child work folders.
+      if (nonRjDirs.isNotEmpty) {
+        final inspectLimit = nonRjDirs.length <= 48 ? nonRjDirs.length : 0;
+        for (var i = 0; i < nonRjDirs.length; i++) {
+          if (isActive?.call() == false) return const [];
+          final dir = nonRjDirs[i];
+          if (slice.elapsedMicroseconds >= 2000) {
+            await Future<void>.delayed(Duration.zero);
+            if (isActive?.call() == false) return const [];
+            slice.reset();
+          }
+          if (i < inspectLimit) {
+            try {
+              final children = await client.listDirectory(dir.uri);
+              final childDirs = children
+                  .where((c) => c.isDirectory && !c.name.startsWith('.'))
+                  .toList(growable: false);
+              if (childDirs.any(
+                (c) => AudioDetail.findRjCodeInText(c.name) != null,
+              )) {
+                for (final child in childDirs) {
+                  if (slice.elapsedMicroseconds >= 2000) {
+                    await Future<void>.delayed(Duration.zero);
+                    if (isActive?.call() == false) return const [];
+                    slice.reset();
+                  }
+                  final childWork = _workFromEntry(
                     source.id,
                     child,
                     parseFolderWorkMetadata(child.name),
                     pinnedIds: pinnedSet,
-                  ),
-                );
+                  );
+                  worksById.putIfAbsent(childWork.workId, () => childWork);
+                }
+                continue;
               }
+              final coverCandidate = _pickPreferredCoverUrl(children);
+              final hasSub = children.any(
+                (c) =>
+                    !c.isDirectory &&
+                    remoteMediaSubtitleExtensions.contains(
+                      path.posix.extension(c.name).toLowerCase(),
+                    ),
+              );
+              final work = _workFromEntry(
+                source.id,
+                dir,
+                parseFolderWorkMetadata(dir.name),
+                coverUrl: coverCandidate,
+                hasSubtitle: hasSub,
+                pinnedIds: pinnedSet,
+              );
+              recordListing(work.workId, children);
+              worksById.putIfAbsent(work.workId, () => work);
               continue;
+            } on Object {
+              // Fall through and keep the top-level folder entry.
             }
-            final coverCandidate = _pickPreferredCoverUrl(children);
-            final hasSub = children.any(
-              (c) =>
-                  !c.isDirectory &&
-                  remoteMediaSubtitleExtensions.contains(
-                    path.posix.extension(c.name).toLowerCase(),
-                  ),
-            );
-            final work = _workFromEntry(
-              source.id,
-              dir,
-              parseFolderWorkMetadata(dir.name),
-              coverUrl: coverCandidate,
-              hasSubtitle: hasSub,
-              pinnedIds: pinnedSet,
-            );
-            recordListing(work.workId, children);
-            works.add(work);
-            continue;
-          } on Object {
-            // Fall through and keep the top-level folder entry.
           }
-        }
-        works.add(
-          _workFromEntry(
+          final fallbackWork = _workFromEntry(
             source.id,
             dir,
             parseFolderWorkMetadata(dir.name),
             pinnedIds: pinnedSet,
-          ),
-        );
+          );
+          worksById.putIfAbsent(fallbackWork.workId, () => fallbackWork);
+        }
       }
-    }
 
-    // If root itself directly holds loose audio/video files and no subfolders.
-    if (works.isEmpty) {
-      final looseMedia = topEntries
-          .where((e) => !e.isDirectory && isSupportedMediaFile(e.name))
-          .toList(growable: false);
-      if (looseMedia.isNotEmpty) {
-        final rootWorkId = _stableWorkId(client.baseUri.toString());
-        recordListing(rootWorkId, topEntries);
-        works.add(
-          RemoteLibraryWork(
+      // If primary root itself directly holds loose audio/video files and no subfolders.
+      if (rootIndex == 0 && worksById.isEmpty) {
+        final looseMedia = topEntries
+            .where((e) => !e.isDirectory && isSupportedMediaFile(e.name))
+            .toList(growable: false);
+        if (looseMedia.isNotEmpty) {
+          final rootWorkId = _stableWorkId(rootUri.toString());
+          recordListing(rootWorkId, topEntries);
+          worksById[rootWorkId] = RemoteLibraryWork(
             sourceId: source.id,
             workId: rootWorkId,
             rjCode: AudioDetail.findRjCodeInText(source.name) ?? '',
@@ -198,11 +248,12 @@ class WebDavMediaSourceAdapter {
             trackCount: looseMedia.length,
             isPinned: pinnedSet.contains(rootWorkId),
             coverUrl: _pickPreferredCoverUrl(topEntries),
-            directoryUri: client.baseUri.toString(),
-          ),
-        );
+            directoryUri: rootUri.toString(),
+          );
+        }
       }
     }
+    final works = worksById.values.toList(growable: false);
 
     final cachedById = {for (final work in cachedWorks) work.workId: work};
     final firstIndexedAtMs =

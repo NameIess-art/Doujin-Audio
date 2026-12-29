@@ -1,3 +1,4 @@
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import 'dlsite_metadata_review_form.dart';
 import 'dlsite_metadata_review_loading.dart';
@@ -174,6 +175,7 @@ class _DlsiteMetadataReviewPageState
   bool _bottomActionsMeasurementScheduled = false;
   final _titleController = TextEditingController();
   final _folderNameController = TextEditingController();
+  final _prefixController = TextEditingController();
   final _rjDigitsController = TextEditingController();
   final _circleController = TextEditingController();
   final _voiceActorsController = TextEditingController();
@@ -205,6 +207,7 @@ class _DlsiteMetadataReviewPageState
 
   List<TextEditingController> get _fields => [
     _folderNameController,
+    _prefixController,
     _rjDigitsController,
     _titleController,
     _circleController,
@@ -327,6 +330,7 @@ class _DlsiteMetadataReviewPageState
     _scrollController.dispose();
     _titleController.dispose();
     _folderNameController.dispose();
+    _prefixController.dispose();
     _rjDigitsController.dispose();
     _circleController.dispose();
     _voiceActorsController.dispose();
@@ -538,6 +542,7 @@ class _DlsiteMetadataReviewPageState
   void _populateFields(DlsiteMetadata metadata) {
     final sep = _listSeparator;
     _updatingFields = true;
+    _prefixController.text = AudioDetail.workCodePrefix(metadata.rjCode);
     _rjDigitsController.text = AudioDetail.rjCodeDigits(metadata.rjCode) ?? '';
     _titleController.text = metadata.workTitle;
     _circleController.text = metadata.circleName;
@@ -577,10 +582,11 @@ class _DlsiteMetadataReviewPageState
 
   String get _draftRjCode {
     final digits = _rjDigitsController.text;
-    if (digits.isNotEmpty) return 'RJ$digits';
+    if (digits.isNotEmpty) return '${_prefixController.text}$digits';
     final savedCode = _metadata?.rjCode.trim().toUpperCase() ?? '';
     // Preserve older values the numeric field cannot represent on unrelated edits.
-    if (savedCode != 'RJ' && AudioDetail.rjCodeDigits(savedCode) == null) {
+    if (!AudioDetail.workCodePrefixes.contains(savedCode) &&
+        AudioDetail.rjCodeDigits(savedCode) == null) {
       return savedCode;
     }
     return '';
@@ -642,6 +648,9 @@ class _DlsiteMetadataReviewPageState
       ),
       releaseDate: parseDateYmd(_releaseDateController.text.trim()),
       duration: parseDurationCompact(_durationController.text.trim()),
+      salesCount: widget.missingOnly && widget.detail.salesCount != null
+          ? widget.detail.salesCount
+          : metadata.salesCount ?? widget.detail.salesCount,
       rating: _ratingController.text.trim().isEmpty
           ? null
           : double.tryParse(_ratingController.text.trim()),
@@ -810,6 +819,7 @@ class _DlsiteMetadataReviewPageState
           tags: edited.tags,
           releaseDate: edited.releaseDate,
           duration: edited.duration,
+          salesCount: edited.salesCount ?? detail.salesCount,
           rating: edited.rating,
         ),
         preserveExistingDuration: !_durationEdited,
@@ -1080,23 +1090,35 @@ class _DlsiteMetadataReviewPageState
         ? HeaderActionPill(
             children: [
               IconButton(
-                visualDensity: VisualDensity.compact,
-                iconSize: 20,
+                style: appCompactIconButtonStyle(
+                  size:
+                      AppPageHeaderMetrics.buttonSize -
+                      HeaderFloatingButton.highlightInset * 2,
+                  platform: Theme.of(context).platform,
+                ),
                 onPressed: _candidateIndex <= 0 || _saving
                     ? null
                     : () => _changeCandidate(_candidateIndex - 1),
                 tooltip: i18n.tr('previous'),
                 icon: const Icon(Icons.chevron_left_rounded),
               ),
-              Text(
-                '${_candidateIndex + 1} / ${_candidates.length}',
-                style: Theme.of(
-                  context,
-                ).textTheme.labelMedium?.copyWith(fontWeight: FontWeight.w700),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                child: Text(
+                  '${_candidateIndex + 1} / ${_candidates.length}',
+                  style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
               ),
               IconButton(
-                visualDensity: VisualDensity.compact,
-                iconSize: 20,
+                style: appCompactIconButtonStyle(
+                  size:
+                      AppPageHeaderMetrics.buttonSize -
+                      HeaderFloatingButton.highlightInset * 2,
+                  platform: Theme.of(context).platform,
+                ),
                 onPressed: _candidateIndex >= _candidates.length - 1 || _saving
                     ? null
                     : () => _changeCandidate(_candidateIndex + 1),
@@ -1147,10 +1169,7 @@ class _DlsiteMetadataReviewPageState
           final maxContentWidth = tokens.readableContentMaxWidth;
           Widget centeredCover(Widget child) => Center(
             child: ConstrainedBox(
-              constraints: BoxConstraints(
-                maxWidth: coverMaxWidth,
-                maxHeight: coverMaxHeight,
-              ),
+              constraints: BoxConstraints(maxWidth: coverMaxWidth),
               child: child,
             ),
           );
@@ -1275,7 +1294,8 @@ class _DlsiteMetadataReviewPageState
                                           tokens.highContrast ||
                                           tokens.pureBlack;
                                       return Container(
-                                        padding: const EdgeInsets.all(12),
+                                        padding:
+                                            AppControlMetrics.cardContentPadding,
                                         decoration: BoxDecoration(
                                           color: tokens.warningContainer,
                                           borderRadius: BorderRadius.circular(
@@ -1295,7 +1315,9 @@ class _DlsiteMetadataReviewPageState
                                               Icons.info_outline_rounded,
                                               color: tokens.onWarningContainer,
                                             ),
-                                            const SizedBox(width: 10),
+                                            const SizedBox(
+                                              width: AppSpacing.xs,
+                                            ),
                                             Expanded(
                                               child: Text(
                                                 i18n.tr(
@@ -1322,7 +1344,7 @@ class _DlsiteMetadataReviewPageState
                                 ],
                                 if (widget.editing &&
                                     editingDetail.target.isLibraryRootFolder &&
-                                    widget.remoteSaveEdits == null) ...[
+                                    widget.remoteSaveEdits == null)
                                   centeredCover(
                                     FolderCoverSelector(
                                       key: ValueKey<String>(
@@ -1338,11 +1360,11 @@ class _DlsiteMetadataReviewPageState
                                           ),
                                       compactNavigation: true,
                                       showLabel: false,
+                                      bottomSpacing: 20,
                                       onCoverSelected: _handleCoverSelected,
                                     ),
-                                  ),
-                                  const SizedBox(height: 20),
-                                ] else if (widget.editing &&
+                                  )
+                                else if (widget.editing &&
                                     _activeRemoteCoverUrl?.isNotEmpty ==
                                         true) ...[
                                   remoteCover(
@@ -1390,6 +1412,7 @@ class _DlsiteMetadataReviewPageState
                                       editingDetail.target.isLibraryRootFolder,
                                   metadata: metadata,
                                   folderNameController: _folderNameController,
+                                  prefixController: _prefixController,
                                   rjDigitsController: _rjDigitsController,
                                   titleController: _titleController,
                                   circleController: _circleController,

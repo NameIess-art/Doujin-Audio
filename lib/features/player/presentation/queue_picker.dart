@@ -73,7 +73,9 @@ Future<void> choosePlaybackQueue(
     icon: Icons.playlist_add_rounded,
     emptyLabel: targets.isEmpty ? lang.tr('no_queue_targets') : null,
     createButton: TextButton.icon(
-      style: appTextButtonStyle(),
+      style: appCompactTextButtonStyle(
+        platform: Theme.of(dialog).platform,
+      ),
       key: const ValueKey('queue_target_new'),
       icon: Icon(
         creating ? Icons.hourglass_top_rounded : Icons.playlist_add_rounded,

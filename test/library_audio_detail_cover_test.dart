@@ -1174,7 +1174,7 @@ void main() {
   });
 
   group('metadata apply scope', () {
-    test('metadata fetch does not update the local sales count', () async {
+    test('metadata fetch updates sales except in missing-only mode', () async {
       final directory = await Directory.systemTemp.createTemp(
         'library_metadata_sales_',
       );
@@ -1201,7 +1201,22 @@ void main() {
         language: AppLanguage.zh,
       );
 
-      expect(result.detail.salesCount, 321);
+      expect(result.detail.salesCount, 1234);
+      final kept = await fixture.runtimeGraph.library.applyDlsiteMetadata(
+        detail,
+        DlsiteMetadata(
+          rjCode: 'RJ222222',
+          workTitle: 'Title',
+          circleName: 'Circle',
+          voiceActors: const [],
+          tags: const [],
+          salesCount: 4321,
+        ),
+        saveCover: false,
+        language: AppLanguage.zh,
+        missingOnly: true,
+      );
+      expect(kept.detail.salesCount, 321);
     });
 
     test(
@@ -1246,7 +1261,10 @@ void main() {
         expect(result.detail.tags, const <String>['ASMR']);
         expect(result.detail.releaseDate, DateTime(2024, 5, 6));
         expect(result.detail.duration, const Duration(minutes: 30));
-        expect(result.detail.salesCount, isNull);
+        expect(result.detail.salesCount, 1234);
+        final saved = await runtimeGraph.library.loadAudioDetail(target);
+        expect(saved.detail.salesCount, 1234);
+        expect(saved.detail.hasMissingMetadata, isFalse);
         expect(result.detail.rating, 4.5);
       },
     );

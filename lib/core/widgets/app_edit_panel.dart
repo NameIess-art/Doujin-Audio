@@ -308,9 +308,8 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
 
   @override
   Widget build(BuildContext context) {
-    const padding = EdgeInsets.all(AppSpacing.lg);
-    const headerGap = AppSpacing.md;
-    const footerGap = AppSpacing.md;
+    const padding = EdgeInsets.all(AppControlMetrics.dialogContentInset);
+    const sectionGap = AppControlMetrics.dialogSectionGap;
     final actions = AppBottomSheetActions(
       cancelLabel: widget.cancelLabel,
       confirmLabel: widget.submitLabel,
@@ -331,7 +330,7 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
           if (hasBoundedHeight && constraints.maxHeight < 188) {
             return SingleChildScrollView(
               padding: const EdgeInsets.symmetric(
-                horizontal: AppSpacing.lg,
+                horizontal: AppControlMetrics.dialogContentInset,
                 vertical: AppSpacing.xs,
               ),
               child: Column(
@@ -362,9 +361,9 @@ class _AppEditPanelFormState extends State<AppEditPanelForm> {
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
                 widget.header,
-                const SizedBox(height: headerGap),
+                const SizedBox(height: sectionGap),
                 fieldArea,
-                const SizedBox(height: footerGap),
+                const SizedBox(height: sectionGap),
                 actions,
               ],
             ),

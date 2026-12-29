@@ -1218,6 +1218,9 @@ final class LibraryMetadataCoordinator {
       duration: missingOnly && detail.duration != null
           ? detail.duration
           : metadata.duration ?? detail.duration,
+      salesCount: missingOnly && detail.salesCount != null
+          ? detail.salesCount
+          : metadata.salesCount ?? detail.salesCount,
       rating: missingOnly && detail.rating != null
           ? detail.rating
           : metadata.rating,

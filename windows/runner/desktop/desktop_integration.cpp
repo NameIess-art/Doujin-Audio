@@ -253,6 +253,51 @@ int RequiredDimension(const Map& map, const char* key, int maximum = SHRT_MAX) {
   if (dimension <= 0 || dimension > maximum) throw std::invalid_argument(key);
   return dimension;
 }
+constexpr wchar_t kRunKey[] = L"Software\\Microsoft\\Windows\\CurrentVersion\\Run";
+constexpr wchar_t kRunValue[] = L"DoujinAudio";
+
+std::wstring StartupCommand() {
+  std::wstring path(32768, L'\0');
+  const DWORD length = GetModuleFileNameW(nullptr, path.data(), static_cast<DWORD>(path.size()));
+  if (!length || length >= path.size()) winrt::throw_last_error();
+  path.resize(length);
+  return L"\"" + path + L"\"";
+}
+
+bool LaunchAtStartup() {
+  std::wstring value(32772, L'\0');
+  DWORD bytes = static_cast<DWORD>(value.size() * sizeof(wchar_t));
+  const auto status = RegGetValueW(HKEY_CURRENT_USER, kRunKey, kRunValue,
+      RRF_RT_REG_SZ, nullptr, value.data(), &bytes);
+  if (status == ERROR_FILE_NOT_FOUND || status == ERROR_PATH_NOT_FOUND) return false;
+  winrt::check_win32(status);
+  return _wcsicmp(value.c_str(), StartupCommand().c_str()) == 0;
+}
+
+void SetLaunchAtStartup(bool enabled) {
+  if (!enabled) {
+    const auto status = RegDeleteKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue);
+    if (status != ERROR_FILE_NOT_FOUND && status != ERROR_PATH_NOT_FOUND)
+      winrt::check_win32(status);
+    return;
+  }
+  const auto command = StartupCommand();
+  // Windows Run registry values are limited to 260 characters.
+  if (command.size() > 260) {
+    throw std::invalid_argument("startup_command_too_long");
+  }
+  winrt::check_win32(RegSetKeyValueW(HKEY_CURRENT_USER, kRunKey, kRunValue, REG_SZ,
+      command.c_str(), static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t))));
+}
+
+int64_t Milliseconds(const Map& args, const char* key) {
+  const auto value = Find(args, key);
+  const auto compact = std::get_if<int32_t>(value);
+  const auto ms = compact ? static_cast<int64_t>(*compact) : Required<int64_t>(args, key);
+  if (ms < 0 || ms > INT64_MAX / 10000) throw std::invalid_argument(key);
+  return ms;
+}
+
 void CloseNativeMenu(bool& open) {
   if (!open) return;
   open = false;
@@ -597,6 +642,7 @@ struct DesktopIntegration::AsyncIoState {
 struct DesktopIntegration::TrayState {
   std::mutex mutex;
   HWND window = nullptr;
+  std::wstring tooltip = L"Doujin Audio";
   UINT icon_dpi = 0;
   bool added = false;
   bool removed = false;
@@ -620,6 +666,7 @@ struct DesktopIntegration::TrayState {
       HWND target = nullptr;
       UINT dpi;
       bool refresh;
+      std::wstring tip;
       {
         std::lock_guard<std::mutex> lock(mutex);
         if (removed || !window || !pending) {
@@ -631,6 +678,7 @@ struct DesktopIntegration::TrayState {
         target = window;
         dpi = icon_dpi;
         refresh = added;
+        tip = tooltip;
       }
       NOTIFYICONDATAW data{};
       data.cbSize = sizeof(data);
@@ -642,7 +690,7 @@ struct DesktopIntegration::TrayState {
           GetModuleHandleW(nullptr), MAKEINTRESOURCEW(IDI_APP_ICON), IMAGE_ICON,
           GetSystemMetricsForDpi(SM_CXSMICON, dpi),
           GetSystemMetricsForDpi(SM_CYSMICON, dpi), LR_DEFAULTCOLOR));
-      wcscpy_s(data.szTip, L"Doujin Audio");
+      wcscpy_s(data.szTip, tip.c_str());
       const bool ok = data.hIcon &&
           (Shell_NotifyIconW(refresh ? NIM_MODIFY : NIM_ADD, &data) ||
            Shell_NotifyIconW(refresh ? NIM_ADD : NIM_MODIFY, &data));
@@ -859,6 +907,44 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
           SavePlacement();
           PostMessage(window_,WM_CLOSE,0,0);
         }
+      } else if (call.method_name() == "setCloseToTray") {
+        close_to_tray_ = RequiredBool(Arguments(call), "enabled");
+        result->Success();
+      } else if (call.method_name() == "setLaunchAtStartup") {
+        SetLaunchAtStartup(RequiredBool(Arguments(call), "enabled"));
+        result->Success();
+      } else if (call.method_name() == "getLaunchAtStartup") {
+        result->Success(Value(LaunchAtStartup()));
+      } else if (call.method_name() == "setTrayLabels") {
+        SetTrayLabels(Arguments(call));
+        result->Success();
+      } else if (call.method_name() == "setTrayState") {
+        const auto& args = Arguments(call);
+        const auto muted = RequiredBool(args, "muted");
+        const auto privacy = RequiredBool(args, "privatePlayback");
+        const auto timer = winrt::to_hstring(Required<std::string>(args, "timer"));
+        const auto tooltip = winrt::to_hstring(RequiredText(args, "tooltip"));
+        muted_ = muted;
+        private_playback_ = privacy;
+        if (const auto subtitle_flag = Find(args, "subtitleEnabled")) {
+          if (const auto enabled = std::get_if<bool>(subtitle_flag)) {
+            subtitle_visible_ = *enabled;
+          }
+        }
+        timer_summary_ = timer.c_str();
+        SetTrayTooltip(privacy ? L"Doujin Audio" : tooltip.c_str());
+        if (privacy) {
+          media_->UpdateTimeline(0, 0, false, 0);
+        }
+        result->Success();
+      } else if (call.method_name() == "setTimeline") {
+        const auto& args = Arguments(call);
+        const auto position = Milliseconds(args, "positionMs");
+        const auto duration = Milliseconds(args, "durationMs");
+        const bool playing = RequiredBool(args, "playing");
+        const auto revision = RequiredDimension(args, "revision", INT_MAX);
+        media_->UpdateTimeline(position, private_playback_ ? 0 : duration, playing, revision);
+        result->Success();
       } else if (call.method_name() == "setFullscreen") {
         SetFullscreen(RequiredBool(Arguments(call),"enabled")); result->Success();
       } else if (call.method_name() == "setFloatingPlayer") {
@@ -936,8 +1022,15 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
     auto& result = *reply;
     const auto& name = call.method_name(); const auto& args = Arguments(call);
     if (name == "canDrawOverlays") Success(result,Value(true));
-    else if (name == "startOverlay") Success(result,Value(subtitles_->Show(true)));
-    else if (name == "stopOverlay") { subtitles_->Show(false); Success(result); }
+    else if (name == "startOverlay") {
+      const bool shown = subtitles_->Show(true);
+      if (shown) subtitle_visible_ = true;
+      Success(result, Value(shown));
+    } else if (name == "stopOverlay") {
+      subtitles_->Show(false);
+      subtitle_visible_ = false;
+      Success(result);
+    }
     else if (name == "getWindowWidth") Success(result,Value(subtitles_->CurrentLogicalWidth()));
     else if (name == "updateSubtitle") {
       const auto& entries = Required<flutter::EncodableList>(args, "entries");
@@ -1014,6 +1107,7 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       const auto label = [&args](const char* key) {
         return std::wstring(winrt::to_hstring(RequiredText(args, key)));
       };
+      SetTrayLabels(args);
       const auto play = label("play");
       const auto pause = label("pause");
       tray_labels_ = {label("open"), label("toggle"), label("previous"), label("next"), label("exit")};
@@ -1332,6 +1426,32 @@ void DesktopIntegration::UpdateTheme() {
   }
 }
 
+void DesktopIntegration::SetTrayTooltip(std::wstring text) {
+  if (text.size() > 127) {
+    text.resize(126);
+    if (IS_HIGH_SURROGATE(text.back())) text.pop_back();
+    text.push_back(L'\u2026');
+  }
+  {
+    std::lock_guard<std::mutex> lock(tray_state_->mutex);
+    if (tray_state_->tooltip == text) return;
+    tray_state_->tooltip = std::move(text);
+    // Reuse the serialized shell worker even during Explorer registration.
+    tray_state_->icon_dpi = 0;
+  }
+  if (deferred_init_done_) AddTray();
+}
+
+void DesktopIntegration::SetTrayLabels(const Map& args) {
+  constexpr const char* keys[] = {"mute", "toggleSubtitle", "toggleMiniPlayer",
+                                  "togglePrivatePlayback", "cancelTimer"};
+  for (size_t i = 0; i < extra_labels_.size(); ++i) {
+    if (Find(args, keys[i])) {
+      extra_labels_[i] = winrt::to_hstring(RequiredText(args, keys[i])).c_str();
+    }
+  }
+}
+
 void DesktopIntegration::ShowTrayMenu() {
   if (native_menu_open_ || ending_session_ || quitting_) return;
   const HMENU menu = CreatePopupMenu();
@@ -1341,6 +1461,24 @@ void DesktopIntegration::ShowTrayMenu() {
                           media_->CanSkipNext(), true};
   for (size_t index = 0; index < tray_labels_.size(); ++index) {
     if (index + 1 == tray_labels_.size()) {
+      AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
+      const bool checked[] = {muted_, subtitle_visible_,
+                                floating_player_, private_playback_};
+      const bool item_enabled[] = {
+          media_->CanToggle(),
+          subtitle_visible_ || media_->CanToggle(),
+          true,
+          true,
+      };
+      for (size_t i = 0; i < std::size(checked); ++i) {
+        const UINT flags = MF_STRING | (checked[i] ? MF_CHECKED : MF_UNCHECKED) |
+            (item_enabled[i] ? MF_ENABLED : MF_GRAYED);
+        AppendMenuW(menu, flags, 6 + i, extra_labels_[i].c_str());
+      }
+      if (!timer_summary_.empty()) {
+        const auto timer = extra_labels_[4] + L" (" + timer_summary_ + L")";
+        AppendMenuW(menu, MF_STRING, 10, timer.c_str());
+      }
       AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
     }
     AppendMenuW(menu, MF_STRING | (enabled[index] ? MF_ENABLED : MF_GRAYED),
@@ -1368,6 +1506,14 @@ void DesktopIntegration::ShowTrayMenu() {
     case 3: if (media_->CanSkipPrevious()) Action("previous"); break;
     case 4: if (media_->CanSkipNext()) Action("next"); break;
     case 5: Action("exit"); break;
+    case 6: Action("toggleMute"); break;
+    case 7: Action("toggleSubtitle"); break;
+    case 8:
+      if (!IsWindowVisible(window_)) Show();
+      Action("toggleMiniPlayer");
+      break;
+    case 9: Action("togglePrivatePlayback"); break;
+    case 10: Action("cancelTimer"); break;
   }
 }
 
@@ -2094,6 +2240,10 @@ std::optional<LRESULT> DesktopIntegration::HandleMessage(UINT message, WPARAM wp
     if (!first_frame_ready_ && !ready_) {
       quitting_ = true;
       return std::nullopt;
+    }
+    if (!close_to_tray_) {
+      Action("exit");
+      return 0;
     }
     if (!tray_state_->IsAdded()) {
       // Keep the taskbar entry reachable until Explorer owns the tray icon.

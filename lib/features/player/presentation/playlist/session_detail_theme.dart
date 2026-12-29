@@ -863,9 +863,11 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
       style: appButtonPressInk(
         appTextButtonStyle(
           style: (base.textButtonTheme.style ?? const ButtonStyle()).merge(
-            TextButton.styleFrom(
-              foregroundColor: scheme.primary,
-              disabledForegroundColor: scheme.onSurface.withValues(alpha: 0.38),
+            ButtonStyle(
+              foregroundColor: ButtonStyleButton.defaultColor(
+                scheme.primary,
+                scheme.onSurface.withValues(alpha: 0.38),
+              ),
             ),
           ),
         ),
@@ -890,8 +892,10 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
     outlinedButtonTheme: OutlinedButtonThemeData(
       style: appSurfaceButtonStyle(
         style: (base.outlinedButtonTheme.style ?? const ButtonStyle()).merge(
-          OutlinedButton.styleFrom(
-            side: BorderSide(color: scheme.outlineVariant),
+          ButtonStyle(
+            side: WidgetStatePropertyAll(
+              BorderSide(color: scheme.outlineVariant),
+            ),
           ),
         ),
         colorScheme: scheme,

@@ -48,6 +48,7 @@ import 'package:doujin_audio/features/player/domain/playback_usage.dart';
 import 'package:doujin_audio/features/settings/application/settings_state.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/core/widgets/app_search_page.dart' show AppSearchCapsule;
 import 'package:doujin_audio/core/widgets/app_search_suggestions.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/file_tree_row.dart';
@@ -1112,9 +1113,10 @@ void main() {
       ]) {
         expect(find.text(tr(key)), findsOneWidget, reason: key);
       }
-      expect(find.text(tr('select_multiple')), findsNothing);
       expect(find.text(tr('remove')), findsNothing);
-      await tester.tapAt(const Offset(4, 4));
+      await _tapAndWaitForAsync(tester, find.text(tr('select_multiple')));
+      expect(_byKey('history_batch_selection_header'), findsOneWidget);
+      await tester.tap(_byKey('history_exit_selection_button'));
       await pumpAndSettleWithAsync(tester);
       await fixture.settingsRepository.toggleLibraryPathsPinned([
         track.groupKey,
@@ -1126,6 +1128,79 @@ void main() {
       expect(fixture.runtimeGraph.library.trackByPath(track.path), isNotNull);
     },
     variant: const TargetPlatformVariant({TargetPlatform.windows}),
+  );
+
+  testWidgets(
+    'history pins the title and switches between filters, search and selection',
+    (tester) async {
+      final activity = ListeningActivityService(
+        repository: _ListeningRepository.withHistory(30),
+        readUsage: () async => [],
+        acknowledgeUsage: (_) async {},
+        resolveTrack: (_) => null,
+        recordInterests: ({required batchId, required contributions}) async {},
+      );
+      final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+      addTearDown(fixture.dispose);
+      await _pumpMyPage(
+        tester,
+        fixture,
+        page: const MyHistoryPage(),
+        overrides: [
+          listeningActivityServiceProvider.overrideWithValue(activity),
+        ],
+      );
+      await pumpAndSettleWithAsync(tester);
+      final tr = fixture.languageProvider.tr;
+      final search = find.byTooltip(tr('my_history_search'));
+      final clear = find.byTooltip(tr('my_clear_history'));
+      final tabs = find.text(tr('work_status_all'));
+      final field = find.descendant(
+        of: find.byType(AppSearchCapsule),
+        matching: find.byType(TextField),
+      );
+      final top = tester.getCenter(clear);
+      expect(top.dy, lessThan(tester.getCenter(search).dy));
+      expect(find.byTooltip(tr('multi_select')), findsNothing);
+      expect(field, findsNothing);
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      expect(tabs, findsNothing);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      await tester.enterText(field, 'Work 7');
+      await tester.pump(const Duration(milliseconds: 200));
+      await pumpAndSettleWithAsync(tester);
+      expect(_byKey('my-history-card-history-0'), findsNothing);
+      expect(_byKey('my-history-card-history-7'), findsOneWidget);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+      expect(tabs, findsOneWidget);
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(field).controller!.text, 'Work 7');
+      await tester.tap(find.byTooltip(tr('clear')));
+      await tester.pump(const Duration(milliseconds: 200));
+      await pumpAndSettleWithAsync(tester);
+      FocusManager.instance.primaryFocus!.unfocus();
+      await tester.pumpAndSettle();
+
+      final first = _byKey('my-history-card-history-0');
+      await tester.longPress(first);
+      await tester.pumpAndSettle();
+      expect(_byKey('history_batch_selection_header'), findsOneWidget);
+      expect(find.byTooltip(tr('my_delete_selected')), findsOneWidget);
+      expect(clear, findsNothing);
+      await tester.tap(first);
+      await tester.pumpAndSettle();
+      await tester.tap(search);
+      await tester.pumpAndSettle();
+      final scroll = Scrollable.of(tester.element(first)).position;
+      scroll.jumpTo(160);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(tester.getCenter(clear), top);
+    },
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -1159,7 +1234,6 @@ void main() {
         ],
       );
       await pumpAndSettleWithAsync(tester);
-
       final entry = _byKey('my-history-card-history-10');
       final marker = _byKey('my-history-time-history-10');
       final scroll = Scrollable.of(tester.element(find.byType(FileTreeRow).first)).position;
@@ -2184,7 +2258,16 @@ void main() {
       final active = ValueNotifier<int>(3);
       addTearDown(active.dispose);
 
-      setTestViewport(tester, const Size(390, 640));
+      final track = testMusicTrack(
+        path: '/library/compact/track.mp3',
+        name: 'Track',
+        groupKey: '/library/compact',
+        groupTitle: 'Compact',
+      );
+      fixture.library.addWatchedFolder(track.groupKey, notify: false);
+      fixture.library.addTracks([track], persist: false);
+      await tester.runAsync(fixture.library.ensureCardSnapshot);
+      setTestViewport(tester, const Size(320, 640));
       await _pumpMyPage(
         tester,
         fixture,
@@ -2239,12 +2322,38 @@ void main() {
       expect(playlistIconFinder, findsOneWidget);
       expect(tester.widget<PlaylistIcon>(playlistIconFinder).variant, PlaylistIconVariant.add);
       expect(tester.getRect(playlistIconFinder).top, greaterThan(progressRect.bottom));
+      final icons = [
+        for (final icon in [
+          Icons.skip_previous_rounded,
+          Icons.play_circle_fill_rounded,
+          Icons.skip_next_rounded,
+          Icons.not_interested_rounded,
+        ])
+          find.descendant(of: placeholder, matching: find.byIcon(icon)),
+        playlistIconFinder,
+        find.descendant(of: placeholder, matching: find.byIcon(Icons.star_border_rounded)),
+      ].map(tester.getRect).toList();
+      for (final rect in icons) {
+        expect(rect.width, closeTo(32, 0.01));
+        expect(rect.height, closeTo(32, 0.01));
+        expect(rect.center.dy, closeTo(icons.first.center.dy, 0.01));
+      }
+      final step = icons[1].center.dx - icons[0].center.dx;
+      for (final i in [2, 4, 5]) {
+        expect(icons[i].center.dx - icons[i - 1].center.dx, closeTo(step, 0.01));
+      }
+      expect(icons[3].center.dx - icons[2].center.dx, greaterThan(step));
       expect(tester.getRect(placeholder).bottom, greaterThan(coverRect.bottom));
       expect(find.descendant(of: placeholder, matching: find.byType(Slider)), findsNothing);
       expect(find.descendant(of: placeholder, matching: find.byType(IconButton)), findsNothing);
 
       pending.complete(const []);
       await pumpAndSettleWithAsync(tester);
+      final play = find.widgetWithIcon(IconButton, Icons.play_circle_fill_rounded);
+      final skip = find.widgetWithIcon(IconButton, Icons.not_interested_rounded);
+      final windows = Theme.of(tester.element(play)).platform == TargetPlatform.windows;
+      expect(tester.getSize(play), Size.square(windows ? 42 : 40));
+      expect(tester.getSize(skip), const Size.square(36));
     },
     variant: kBothPlatforms,
   );
@@ -2318,8 +2427,114 @@ void main() {
 
       final loadedCard = find.ancestor(of: find.byType(Slider), matching: find.byType(Card)).first;
       expect(tester.getRect(loadedCard).height, closeTo(skeletonCardRect.height, 0.5));
+
+      // Header places mode selector and previous pick inline to the right of title.
+      final titleRect = tester.getRect(find.text(fixture.languageProvider.tr('my_random')));
+      final modeRect = tester.getRect(_byKey('my-recommendation-mode-button'));
+      final prevPickRect = tester.getRect(_byKey('my-recommendation-previous-button'));
+      expect(modeRect.left, greaterThan(titleRect.right));
+      expect(modeRect.center.dy, closeTo(titleRect.center.dy, 4.0));
+      expect(prevPickRect.left, greaterThan(modeRect.right));
+      expect(prevPickRect.center.dy, closeTo(titleRect.center.dy, 4.0));
+
+      // Skip ("not interested") sits immediately to the left of add-to-playlist on the controls row.
+      final skipRect = tester.getRect(find.byIcon(Icons.not_interested_rounded));
+      final addRect = tester.getRect(
+        find.descendant(of: loadedCard, matching: find.byType(PlaylistIcon)),
+      );
+      final playButton = find.widgetWithIcon(
+        IconButton,
+        Icons.play_circle_fill_rounded,
+      );
+      final skipButton = find.widgetWithIcon(
+        IconButton,
+        Icons.not_interested_rounded,
+      );
+      expect(tester.getSize(playButton), const Size.square(42));
+      expect(tester.getSize(skipButton), const Size.square(36));
+      expect(skipRect.width, closeTo(32, 0.01));
+      expect(addRect.width, closeTo(32, 0.01));
+      expect(skipRect.right, lessThanOrEqualTo(addRect.left));
+      expect(skipRect.center.dy, closeTo(addRect.center.dy, 2.0));
       debugDefaultTargetPlatformOverride = null;
     },
+  );
+
+  testWidgets(
+    'listening overview stacks 4 stats vertically to the left of the chart plot without overflow',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final repository = _ListeningRepository()
+        ..days = [
+          ListeningDay(
+            date: DateTime.now(),
+            duration: const Duration(hours: 2, minutes: 30),
+          ),
+          ListeningDay(
+            date: DateTime.now().subtract(const Duration(days: 1)),
+            duration: const Duration(hours: 1, minutes: 15),
+          ),
+        ];
+      final activity = ListeningActivityService(
+        repository: repository,
+        readUsage: () async => const [],
+        acknowledgeUsage: (_) async {},
+        resolveTrack: (_) => null,
+        recordInterests: ({required batchId, required contributions}) async {},
+      );
+      final active = ValueNotifier<int>(3);
+      addTearDown(() {
+        active.dispose();
+        activity.dispose();
+        fixture.dispose();
+      });
+
+      setTestViewport(tester, const Size(1100, 700));
+      await _pumpMyPage(
+        tester,
+        fixture,
+        page: MyPage(tabIndex: 3, activeTabIndexListenable: active),
+        overrides: [
+          listeningActivityServiceProvider.overrideWithValue(activity),
+          listeningOtherDeviceShareProvider.overrideWith((_) async => 0.42),
+        ],
+      );
+      await pumpAndSettleWithAsync(tester);
+
+      final overviewRect = tester.getRect(_byKey('listening-overview'));
+      final barsRect = tester.getRect(_byKey('listening-chart-bars'));
+      final durationRect = tester.getRect(_byKey('listening-duration'));
+      final intervalsRect = tester.getRect(_byKey('listening-chart-intervals'));
+
+      expect(overviewRect.right, lessThan(barsRect.left));
+      expect(overviewRect.top, greaterThanOrEqualTo(durationRect.bottom - 1));
+      expect(overviewRect.bottom, lessThanOrEqualTo(intervalsRect.top + 1));
+
+      const statKeys = [
+        'my_time_total',
+        'my_time_month',
+        'my_streak_days',
+        'my_other_devices',
+      ];
+      final rects = [
+        for (final key in statKeys)
+          tester.getRect(_byKey('listening-overview-$key')),
+      ];
+      for (var i = 1; i < rects.length; i++) {
+        expect(rects[i].left, closeTo(rects[0].left, 0.5));
+        expect(rects[i].top, greaterThan(rects[i - 1].bottom));
+      }
+
+      // Narrow phone with large text scale also stays overflow-free.
+      tester.view.physicalSize = const Size(320, 640);
+      tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+      addTearDown(() {
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+      });
+      await pumpAndSettleWithAsync(tester);
+      expect(tester.takeException(), isNull);
+    },
+    variant: kBothPlatforms,
   );
 }
 

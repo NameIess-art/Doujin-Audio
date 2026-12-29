@@ -8,6 +8,7 @@ import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/ui/ui_operation_service.dart';
 import '../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../core/widgets/app_transitions.dart';
@@ -306,7 +307,7 @@ class _StorageUsageCard extends StatelessWidget {
               ? 'data-support-storage-card'
               : 'data-support-storage-loading',
         ),
-        padding: const EdgeInsets.fromLTRB(16, 16, 16, 14),
+        padding: const EdgeInsets.all(AppSpacing.md),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -378,7 +379,7 @@ class _StorageUsageCard extends StatelessWidget {
                 ],
               ],
             ),
-            const SizedBox(height: 14),
+            const SizedBox(height: AppControlMetrics.sectionGap),
             if (!isLoaded)
               const ShimmerLoader(child: ShimmerContainer(height: 12))
             else
@@ -399,7 +400,7 @@ class _StorageUsageCard extends StatelessWidget {
                       child: SizedBox.expand(
                         child: current.totalBytes > 0
                             ? Row(
-                                spacing: 1.5,
+                                spacing: AppSpacing.micro,
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
                                 children: [
                                   for (final segment in segments)
@@ -430,7 +431,7 @@ class _StorageUsageCard extends StatelessWidget {
                   ),
                 ),
               ),
-            const SizedBox(height: 12),
+            const SizedBox(height: AppControlMetrics.sectionGap),
             LayoutBuilder(
               builder: (context, constraints) {
                 Widget buildLegendRow(
@@ -454,7 +455,7 @@ class _StorageUsageCard extends StatelessWidget {
                           Expanded(child: buildLegendRow(segments[1])),
                         ],
                       ),
-                      const SizedBox(height: 6),
+                      const SizedBox(height: AppSpacing.tight),
                       Row(
                         children: [
                           Expanded(child: buildLegendRow(segments[2])),
@@ -467,7 +468,7 @@ class _StorageUsageCard extends StatelessWidget {
                 }
                 return Column(
                   mainAxisSize: MainAxisSize.min,
-                  spacing: 6,
+                  spacing: AppSpacing.tight,
                   children: [
                     for (final segment in segments) buildLegendRow(segment),
                   ],
@@ -475,7 +476,7 @@ class _StorageUsageCard extends StatelessWidget {
               },
             ),
             if (current != null && current.cacheOutsideLibraryBytes > 0) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.xs),
               Text(
                 i18n.tr('storage_usage_cache_total', {
                   'size': AppCacheService.formatBytes(current.totalCacheBytes),

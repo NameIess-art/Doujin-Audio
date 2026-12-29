@@ -111,6 +111,22 @@ void main() {
         ],
       });
 
+      subtitles.bilingual = true;
+      controller.setDisplayMode(SubtitleDisplayMode.originalOnly);
+      await tester.pump();
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'b:source'},
+        ],
+      });
+      controller.setDisplayMode(SubtitleDisplayMode.bilingual);
+      await tester.pump();
+      expect(calls.last.arguments, {
+        'entries': [
+          {'text': 'b:source\nb:next'},
+        ],
+      });
+
       await tester.runAsync(controller.detachRuntime);
       expect(second.positions.hasListener, isFalse);
       final stoppedCalls = calls.length;
@@ -627,21 +643,27 @@ class _CountingSubtitles extends PlaybackSubtitleService {
   _CountingSubtitles() : super(trackResolver: (_) => null);
 
   int textReads = 0;
+  bool bilingual = false;
+
   @override
-  ({String? text, Future<SubtitleTrack?>? loading}) readPlaybackSubtitle(
-    String trackPath,
-    Duration position, {
-    bool loadIfMissing = true,
-    bool loadOnTrackChange = false,
-    bool automatic = true,
-  }) {
+  SubtitleTrack trackSync(String trackPath) {
     textReads++;
     final name = trackPath.contains('/a.') ? 'a' : 'b';
-    return (
-      text: position.inSeconds == 1
-          ? null
-          : '$name:${position.inSeconds >= 2 ? 'next' : 'first'}',
-      loading: null,
+    return SubtitleTrack(
+      sourcePath: trackPath,
+      cues: [
+        SubtitleCue(
+          start: Duration.zero,
+          end: const Duration(seconds: 1),
+          text: '$name:first',
+        ),
+        SubtitleCue(
+          start: const Duration(seconds: 2),
+          end: const Duration(hours: 1),
+          text: '$name:next',
+          originalText: bilingual ? '$name:source' : null,
+        ),
+      ],
     );
   }
 }

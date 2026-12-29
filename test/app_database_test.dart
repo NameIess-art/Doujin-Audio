@@ -40,7 +40,7 @@ void main() {
   tearDown(() => db.close());
 
   test('schema includes online subtitles', () {
-    expect(AppDatabase.schemaVersion, 32);
+    expect(AppDatabase.schemaVersion, 33);
   });
 
   test('v27 backups gain all collection tables without losing data', () async {

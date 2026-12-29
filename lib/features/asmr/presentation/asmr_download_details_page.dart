@@ -208,7 +208,8 @@ class _AsmrDownloadDetailsPageState
     totalsPainter.dispose();
 
     // 6px top spacing + 32px card vertical padding + 8px gap + 2px border.
-    final summaryHeight = 6.0 + 32.0 + titleHeight + 8.0 + totalsHeight + 2.0;
+    final summaryHeight =
+        6.0 + 32.0 + titleHeight + 8.0 + totalsHeight * 2 + 2.0;
     return AppPageHeaderMetrics.headerHeight(
       context,
       additionalHeight: summaryHeight,
@@ -247,6 +248,7 @@ class _AsmrDownloadDetailsPageState
                   folderName: task.workFolderName,
                 ),
                 roots: task.selectedRoots,
+                downloading: task.status == AsmrDownloadTaskStatus.downloading,
               ),
       ),
     );
@@ -326,6 +328,7 @@ class _AsmrDownloadDetailsPageState
     if (!compactViewport) {
       _scheduleHeaderMeasurement((
         structure.title,
+        structure.downloading,
         mediaSize.width,
         mediaPadding.left,
         mediaPadding.right,
@@ -824,6 +827,13 @@ class _AsmrDownloadDetailsTotals extends ConsumerWidget {
       asmrDownloadTaskProvider(workId).select(
         (task) => (
           total: task?.totalBytes ?? 0,
+          rate: task?.status == AsmrDownloadTaskStatus.downloading
+              ? formatDownloadRate(
+                  i18n,
+                  task!.bytesPerSecond,
+                  task.estimatedRemaining,
+                )
+              : '',
           downloaded: task?.downloadedBytes ?? 0,
           unknown: task?.hasUnknownFileSizes ?? false,
           estimate: task?.estimatedTotalBytes,
@@ -840,14 +850,30 @@ class _AsmrDownloadDetailsTotals extends ConsumerWidget {
         Icon(Icons.sd_storage_rounded, size: 16, color: cs.onSurfaceVariant),
         const SizedBox(width: 6),
         Expanded(
-          child: Text(
-            '${formatMediaFileSize(downloaded)} / ${formatAsmrDownloadTotalSize(total: totals.total, unknown: totals.unknown, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: totals.estimate)}',
-            key: const ValueKey<String>('asmr_download_total_bytes'),
-            style: Theme.of(context).textTheme.bodySmall?.copyWith(
-              color: cs.onSurfaceVariant,
-              fontWeight: FontWeight.w600,
-              fontFeatures: const [FontFeature.tabularFigures()],
-            ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Text(
+                '${formatMediaFileSize(downloaded)} / ${formatAsmrDownloadTotalSize(total: totals.total, unknown: totals.unknown, unknownLabel: i18n.tr('asmr_download_size_unknown'), estimate: totals.estimate)}',
+                key: const ValueKey<String>('asmr_download_total_bytes'),
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  color: cs.onSurfaceVariant,
+                  fontWeight: FontWeight.w600,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
+              ),
+              if (totals.rate.isNotEmpty)
+                Text(
+                  totals.rate,
+                  key: const ValueKey<String>('asmr_download_rate'),
+                  style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                    color: cs.primary,
+                    fontWeight: FontWeight.w600,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+            ],
           ),
         ),
       ],
@@ -1062,14 +1088,10 @@ class _AsmrDownloadDetailsFileTile extends ConsumerWidget {
                 key: ValueKey<String>(
                   'asmr_download_manual_retry_${node.relativePath}',
                 ),
-                style: appIconButtonStyle(
-                  IconButton.styleFrom(
-                    fixedSize: Size.square(retryButtonSize),
-                    minimumSize: Size.square(retryButtonSize),
-                    maximumSize: Size.square(retryButtonSize),
-                    padding: EdgeInsets.zero,
-                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  ),
+                style: appCompactIconButtonStyle(
+                  size: retryButtonSize,
+                  iconSize: 22,
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                 ),
                 padding: EdgeInsets.zero,
                 icon: const Icon(Icons.refresh_rounded),

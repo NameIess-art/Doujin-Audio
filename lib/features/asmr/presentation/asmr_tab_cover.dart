@@ -6,6 +6,7 @@ class AsmrWorkCover extends ConsumerStatefulWidget {
     required this.workKey,
     required this.urls,
     required this.width,
+    this.localCode,
     this.isSelected = false,
     this.artworkOnly = false,
     this.duration,
@@ -17,6 +18,7 @@ class AsmrWorkCover extends ConsumerStatefulWidget {
   final List<String> urls;
   final String workKey;
   final double width;
+  final String? localCode;
   final bool isSelected;
   final bool artworkOnly;
   final Duration? duration;
@@ -92,6 +94,13 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
 
   @override
   Widget build(BuildContext context) {
+    final local =
+        widget.localCode != null &&
+        ref.watch(
+          asmrLocalIndexProvider.select(
+            (index) => index.containsKey(widget.localCode),
+          ),
+        );
     final width = widget.width;
     final height = width / kStandardCoverAspectRatio;
     final fallbackIconSize = math.min(width, height);
@@ -196,21 +205,29 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                   child: Stack(
                     children: [
                       SizedBox(width: width, height: height, child: artwork),
-                      if (widget.listenStatus case final status?)
+                      if (local || widget.listenStatus != null)
                         Positioned(
                           left: 4,
                           top: 4,
                           right: widget.hasTopRightRibbon
                               ? (width <= 130 ? 42 : 44)
                               : 4,
-                          child: Align(
-                            alignment: AlignmentDirectional.topStart,
-                            child: WorkListenStatusBadge(
-                              status: status,
-                              label: i18n.tr(
-                                workListenStatusTranslationKey(status),
-                              ),
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            spacing: 4,
+                            children: [
+                              if (widget.listenStatus case final status?)
+                                WorkListenStatusBadge(
+                                  status: status,
+                                  label: i18n.tr(
+                                    workListenStatusTranslationKey(status),
+                                  ),
+                                ),
+                              if (local)
+                                CoverOverlayLabel(
+                                  label: i18n.tr('asmr_local_available'),
+                                ),
+                            ],
                           ),
                         ),
                       if ((widget.duration != null &&

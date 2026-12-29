@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/app_styles.dart';
 import '../ui/color_contrast.dart';
 import 'app_buttons.dart';
 
@@ -126,17 +127,20 @@ class SwipeRevealActionPane extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Container(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: AppSpacing.xxs,
+            ),
             decoration: BoxDecoration(
               color: onColor.withValues(alpha: 0.12),
-              borderRadius: BorderRadius.circular(999),
+              borderRadius: AppRadius.borderCapsule,
               border: Border.all(color: onColor.withValues(alpha: 0.18)),
             ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 Icon(Icons.swipe_left_rounded, size: 14, color: onColor),
-                const SizedBox(width: 4),
+                const SizedBox(width: AppSpacing.xxs),
                 Flexible(
                   child: Text(
                     label,
@@ -152,7 +156,7 @@ class SwipeRevealActionPane extends StatelessWidget {
             ),
           ),
           if (constraints.maxHeight >= 64) ...[
-            const SizedBox(height: 8),
+            const SizedBox(height: AppSpacing.xs),
             Text(
               tooltip,
               maxLines: 2,
@@ -357,18 +361,15 @@ class SwipeRevealActionButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final style = appButtonStyle(
-      IconButton.styleFrom(
-        animationDuration: kAppSelectionDuration,
-        backgroundColor: backgroundColor,
-        foregroundColor: foregroundColor,
-        minimumSize: Size.square(size),
-        maximumSize: Size.square(size),
-        padding: EdgeInsets.zero,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-      ),
-    );
     final iconSize = math.min(size, (size * 0.48).clamp(16.0, 26.0));
+    final style = appCompactIconButtonStyle(
+      size: size,
+      iconSize: iconSize,
+      backgroundColor: backgroundColor,
+      foregroundColor: foregroundColor,
+      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+      allowThemeHighlight: false,
+    ).copyWith(animationDuration: kAppSelectionDuration);
     final effectiveIcon = iconWidget != null
         ? IconTheme.merge(
             data: IconThemeData(size: iconSize, color: foregroundColor),

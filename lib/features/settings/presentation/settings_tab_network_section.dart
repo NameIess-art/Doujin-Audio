@@ -384,13 +384,20 @@ class _NetworkSettingsControlsState
               children: [
                 Wrap(
                   spacing: 8,
-                  runSpacing: 8,
+                  runSpacing:
+                      Theme.of(context).platform == TargetPlatform.android
+                      ? 0
+                      : 8,
                   children: [
                     for (final mode in AppProxyMode.values)
                       appNoPointerInkTheme(
                         context: context,
                         androidPressHighlight: true,
                         child: ChoiceChip(
+                          materialTapTargetSize:
+                              AppControlMetrics.compactTapTargetSize(
+                                Theme.of(context).platform,
+                              ),
                           mouseCursor: WidgetStateMouseCursor.clickable,
                           showCheckmark: false,
                           label: Text(modeLabel(mode)),
@@ -428,7 +435,12 @@ class _NetworkSettingsControlsState
                   builder: (context) => Column(
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      const SizedBox(height: 16),
+                      SizedBox(
+                        height:
+                            Theme.of(context).platform == TargetPlatform.android
+                            ? AppSpacing.xs
+                            : AppSpacing.md,
+                      ),
                       field(
                         _host,
                         'network_proxy_host',
@@ -444,8 +456,10 @@ class _NetworkSettingsControlsState
                         isInvalid: isPortInvalid,
                       ),
                       SwitchListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
+                        contentPadding: AppControlMetrics.modalTilePadding,
+                        shape: const RoundedRectangleBorder(
+                          borderRadius: AppRadius.borderCard,
+                        ),
                         title: Text(i18n.tr('network_proxy_authentication')),
                         value: _authentication,
                         onChanged: _saving
@@ -515,7 +529,9 @@ class _NetworkSettingsControlsState
                           return AnimatedSectionReveal(
                             visible: hasUnsavedProxyChanges,
                             builder: (context) => Padding(
-                              padding: const EdgeInsets.only(bottom: 10),
+                              padding: const EdgeInsets.only(
+                                bottom: AppSpacing.xs,
+                              ),
                               child: Row(
                                 children: [
                                   Icon(
@@ -523,7 +539,7 @@ class _NetworkSettingsControlsState
                                     size: 16,
                                     color: tokens.warning,
                                   ),
-                                  const SizedBox(width: 6),
+                                  const SizedBox(width: AppSpacing.tight),
                                   Expanded(
                                     child: Text(
                                       i18n.tr('network_proxy_unsaved'),
@@ -546,7 +562,11 @@ class _NetworkSettingsControlsState
                     ],
                   ),
                 ),
-                const SizedBox(height: 12),
+                SizedBox(
+                  height: Theme.of(context).platform == TargetPlatform.android
+                      ? AppSpacing.xxs
+                      : AppSpacing.sm,
+                ),
                 Text(
                   '${i18n.tr('network_current_proxy')}: $currentProxy',
                   style: TextStyle(color: cs.onSurfaceVariant),
@@ -843,8 +863,8 @@ class _LanServerSettingsCardState
       Widget? subtitle,
     }) => SwitchListTile(
       key: key,
-      dense: true,
-      contentPadding: EdgeInsets.zero,
+      contentPadding: AppControlMetrics.modalTilePadding,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.borderCard),
       title: Text(i18n.tr(label)),
       subtitle: subtitle,
       value: value,
@@ -1047,16 +1067,24 @@ class _LanServerSettingsCardState
                         context,
                       ).textTheme.labelLarge?.copyWith(color: cs.primary),
                     ),
-                    const SizedBox(height: 8),
+                    if (Theme.of(context).platform != TargetPlatform.android)
+                      const SizedBox(height: 8),
                     Wrap(
                       spacing: 8,
-                      runSpacing: 8,
+                      runSpacing:
+                          Theme.of(context).platform == TargetPlatform.android
+                          ? 0
+                          : 8,
                       children: [
                         for (final ip in addresses)
                           appNoPointerInkTheme(
                             context: context,
                             androidPressHighlight: true,
                             child: ActionChip(
+                              materialTapTargetSize:
+                                  AppControlMetrics.compactTapTargetSize(
+                                    Theme.of(context).platform,
+                                  ),
                               avatar: const Icon(
                                 Icons.copy_rounded,
                                 size: AppControlMetrics.chipIconSize,
@@ -1073,6 +1101,36 @@ class _LanServerSettingsCardState
                               },
                             ),
                           ),
+                        appNoPointerInkTheme(
+                          context: context,
+                          androidPressHighlight: true,
+                          child: ActionChip(
+                            materialTapTargetSize:
+                                AppControlMetrics.compactTapTargetSize(
+                                  Theme.of(context).platform,
+                                ),
+                            avatar: const Icon(
+                              Icons.link_rounded,
+                              size: AppControlMetrics.chipIconSize,
+                            ),
+                            label: Text(i18n.tr('lan_copy_pairing_link')),
+                            onPressed: () async {
+                              final pairingUri = LanPairing.buildPairingUri(
+                                host: addresses.first,
+                                port: activePort,
+                                serverId: server.serverId,
+                                name: server.serverName,
+                                accessCode: cfg.requireAccessCode
+                                    ? accessCode
+                                    : null,
+                              );
+                              await _copy(
+                                pairingUri,
+                                i18n.tr('lan_pairing_link_copied'),
+                              );
+                            },
+                          ),
+                        ),
                       ],
                     ),
                   ],

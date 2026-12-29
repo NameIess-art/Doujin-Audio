@@ -9,6 +9,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart'
     show SynchronousFuture, ValueListenable, compute, listEquals, setEquals;
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/localization/app_language_provider.dart';
@@ -42,6 +43,7 @@ import '../../asmr/presentation/asmr_providers.dart'
 import '../../settings/application/settings_state.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/lan_discovery_service.dart';
+import '../application/lan_pairing.dart';
 import '../application/library_sorting.dart';
 import '../application/remote_library_controller.dart'
     show RemoteWorkPlayOutcome;
@@ -1529,8 +1531,10 @@ class _RemoteSourceEditDialogState
   late final TextEditingController _nameController;
   late final TextEditingController _urlController;
   late final TextEditingController _usernameController;
+  late final TextEditingController _extraRootsController;
   final TextEditingController _secretController = TextEditingController();
 
+  bool _allowInsecureTls = false;
   bool _discovering = false;
   bool _hasDiscoveredOnce = false;
   bool _testing = false;
@@ -1547,6 +1551,10 @@ class _RemoteSourceEditDialogState
     _nameController = TextEditingController(text: existing?.name ?? '');
     _urlController = TextEditingController(text: existing?.baseUrl ?? '');
     _usernameController = TextEditingController(text: existing?.username ?? '');
+    _extraRootsController = TextEditingController(
+      text: (existing?.extraRootPaths ?? const <String>[]).join('\n'),
+    );
+    _allowInsecureTls = existing?.allowInsecureTls ?? false;
     if (existing == null && _type == RemoteMediaSourceType.windowsLan) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_discoverLan());
@@ -1559,8 +1567,45 @@ class _RemoteSourceEditDialogState
     _nameController.dispose();
     _urlController.dispose();
     _usernameController.dispose();
+    _extraRootsController.dispose();
     _secretController.dispose();
     super.dispose();
+  }
+
+  List<String> _parsedExtraRootPaths() => _extraRootsController.text
+      .split(RegExp(r'[\r\n]+'))
+      .map((line) => line.trim())
+      .where((line) => line.isNotEmpty)
+      .toList(growable: false);
+
+  Future<void> _pastePairingLink() async {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    if (!mounted) return;
+    final parsed = LanPairing.parsePairingUri(data?.text ?? '');
+    if (parsed == null) {
+      showAppSnackBar(
+        context,
+        i18n.tr('lan_pairing_link_invalid'),
+        tone: AppFeedbackTone.warning,
+      );
+      return;
+    }
+    setState(() {
+      _inlineError = null;
+      _urlController.text = parsed.baseUrl;
+      if (parsed.name != null && _nameController.text.trim().isEmpty) {
+        _nameController.text = parsed.name!;
+      }
+      if (parsed.accessCode != null) {
+        _secretController.text = parsed.accessCode!;
+      }
+    });
+    showAppSnackBar(
+      context,
+      i18n.tr('lan_pairing_link_applied'),
+      tone: AppFeedbackTone.success,
+    );
   }
 
   Future<void> _discoverLan() async {
@@ -1621,6 +1666,12 @@ class _RemoteSourceEditDialogState
           baseUrl: rawUrl,
           username: username,
           secret: secret,
+          allowInsecureTls: _type == RemoteMediaSourceType.webDav
+              ? _allowInsecureTls
+              : null,
+          extraRootPaths: _type == RemoteMediaSourceType.webDav
+              ? _parsedExtraRootPaths()
+              : null,
         );
         if (mounted) {
           ctrl.selectSource(saved.id);
@@ -1634,6 +1685,9 @@ class _RemoteSourceEditDialogState
         username: username,
         secret: secret,
         existingSourceId: id,
+        allowInsecureTls: _type == RemoteMediaSourceType.webDav
+            ? _allowInsecureTls
+            : false,
       );
       if (!mounted) return;
       showAppSnackBar(
@@ -1671,6 +1725,11 @@ class _RemoteSourceEditDialogState
     final tokens = AppDesignTokens.of(context);
     final cs = Theme.of(context).colorScheme;
     final isLan = _type == RemoteMediaSourceType.windowsLan;
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+    final discoverAboveField = !isEditing &&
+        isLan &&
+        _discovered.isEmpty &&
+        (_discovering || !_hasDiscoveredOnce);
     final busy = _saving || _testing;
     final canSubmit = !busy && _urlController.text.trim().isNotEmpty;
 
@@ -1688,9 +1747,14 @@ class _RemoteSourceEditDialogState
           children: [
             if (!isEditing)
               Wrap(
-                spacing: 8,
+                spacing: AppSpacing.xs,
+                runSpacing: isAndroid ? 0 : AppSpacing.xs,
                 children: [
                   ChoiceChip(
+                    materialTapTargetSize:
+                        AppControlMetrics.compactTapTargetSize(
+                          Theme.of(context).platform,
+                        ),
                     showCheckmark: false,
                     label: Text(i18n.tr('remote_source_type_lan')),
                     selected: isLan,
@@ -1705,6 +1769,10 @@ class _RemoteSourceEditDialogState
                           },
                   ),
                   ChoiceChip(
+                    materialTapTargetSize:
+                        AppControlMetrics.compactTapTargetSize(
+                          Theme.of(context).platform,
+                        ),
                     showCheckmark: false,
                     label: const Text('WebDAV'),
                     selected: _type == RemoteMediaSourceType.webDav,
@@ -1719,65 +1787,97 @@ class _RemoteSourceEditDialogState
               ),
             if (isLan)
               Padding(
-                padding: const EdgeInsets.only(top: AppSpacing.xs),
+                padding: EdgeInsets.only(
+                  top: isAndroid && !isEditing ? 0 : AppSpacing.xs,
+                ),
                 child: Text(
                   i18n.tr('lan_pair_hint'),
                   style: Theme.of(context).textTheme.bodySmall,
                 ),
               ),
             if (!isEditing && isLan) ...[
-              const SizedBox(height: AppSpacing.xs),
+              if (!isAndroid) const SizedBox(height: AppSpacing.xs),
               Align(
                 alignment: AlignmentDirectional.centerStart,
-                child: TextButton.icon(
-                  style: appCompactTextButtonStyle(
-                    platform: Theme.of(context).platform,
-                  ),
-                  iconAlignment: _discovering
-                      ? IconAlignment.end
-                      : IconAlignment.start,
-                  onPressed: _discovering || busy ? null : _discoverLan,
-                  icon: _discovering
-                      ? const SizedBox.square(
-                          dimension: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.radar_rounded, size: 16),
-                  label: Text(i18n.tr('remote_source_discover')),
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  children: [
+                    TextButton.icon(
+                      style: appCompactTextButtonStyle(
+                        platform: Theme.of(context).platform,
+                      ),
+                      iconAlignment: _discovering
+                          ? IconAlignment.end
+                          : IconAlignment.start,
+                      onPressed: _discovering || busy ? null : _discoverLan,
+                      icon: _discovering
+                          ? const SizedBox.square(
+                              dimension: AppControlMetrics.chipIconSize,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : const Icon(
+                              Icons.radar_rounded,
+                              size: AppControlMetrics.buttonIconSize,
+                            ),
+                      label: Text(i18n.tr('remote_source_discover')),
+                    ),
+                    AppLabelledButton(
+                      TextButton.icon,
+                      style: appCompactTextButtonStyle(
+                        platform: Theme.of(context).platform,
+                      ),
+                      onPressed: busy ? null : _pastePairingLink,
+                      icon: const Icon(
+                        Icons.link_rounded,
+                        size: AppControlMetrics.buttonIconSize,
+                      ),
+                      label: Text(i18n.tr('lan_paste_pairing_link')),
+                    ),
+                  ],
                 ),
               ),
               if (_discovered.isNotEmpty)
                 Wrap(
                   spacing: AppSpacing.xs,
-                  runSpacing: AppSpacing.xs,
+                  runSpacing: isAndroid ? 0 : AppSpacing.xs,
                   children: [
                     for (final server in _discovered)
-                      ActionChip(
-                        avatar: Icon(
-                          Icons.desktop_windows_rounded,
-                          size: 15,
-                          color: tokens.success,
-                        ),
-                        label: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              server.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
-                            if (server.host != server.name)
+                      appNoPointerInkTheme(
+                        context: context,
+                        androidPressHighlight: true,
+                        child: ActionChip(
+                          materialTapTargetSize:
+                              AppControlMetrics.compactTapTargetSize(
+                                Theme.of(context).platform,
+                              ),
+                          avatar: Icon(
+                            Icons.desktop_windows_rounded,
+                            size: AppControlMetrics.chipIconSize,
+                            color: tokens.success,
+                          ),
+                          label: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
                               Text(
-                                server.host,
-                                style: Theme.of(context).textTheme.labelSmall,
+                                server.name,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                               ),
-                          ],
+                              if (server.host != server.name)
+                                Text(
+                                  server.host,
+                                  style: Theme.of(context).textTheme.labelSmall,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                            ],
+                          ),
+                          tooltip: '${server.name} (${server.baseUrl})',
+                          onPressed: busy
+                              ? null
+                              : () => _applyDiscovered(server),
                         ),
-                        tooltip: '${server.name} (${server.baseUrl})',
-                        onPressed: busy ? null : () => _applyDiscovered(server),
                       ),
                   ],
                 )
@@ -1792,7 +1892,15 @@ class _RemoteSourceEditDialogState
                   ),
                 ),
             ],
-            if (!isEditing || isLan) const SizedBox(height: 12),
+            if (!isEditing || isLan)
+              SizedBox(
+                height:
+                    isAndroid &&
+                        ((!isEditing && !isLan) ||
+                            (!isEditing && isLan && _discovered.isNotEmpty))
+                    ? AppSpacing.xxs
+                    : (isAndroid && discoverAboveField ? AppSpacing.xs : 12),
+              ),
             TextField(
               enabled: !busy,
               contextMenuBuilder: buildAppEditableTextMenu,
@@ -1858,6 +1966,10 @@ class _RemoteSourceEditDialogState
                     ? i18n.tr('network_password_keep')
                     : null,
                 suffixIcon: IconButton(
+                  style: appCompactIconButtonStyle(
+                    size: AppControlMetrics.compactIconButtonSize,
+                    platform: Theme.of(context).platform,
+                  ),
                   tooltip: i18n.tr(
                     _obscureSecret ? 'show_password' : 'hide_password',
                   ),
@@ -1872,20 +1984,50 @@ class _RemoteSourceEditDialogState
                 ),
               ),
             ),
+            if (_type == RemoteMediaSourceType.webDav) ...[
+              const SizedBox(height: 12),
+              TextField(
+                enabled: !busy,
+                contextMenuBuilder: buildAppEditableTextMenu,
+                controller: _extraRootsController,
+                minLines: 1,
+                maxLines: 3,
+                autocorrect: false,
+                decoration: InputDecoration(
+                  labelText: i18n.tr('webdav_extra_roots_label'),
+                  hintText: i18n.tr('webdav_extra_roots_hint'),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.tight),
+              SwitchListTile(
+                contentPadding: AppControlMetrics.modalTilePadding,
+                shape: const RoundedRectangleBorder(
+                  borderRadius: AppRadius.borderCard,
+                ),
+                value: _allowInsecureTls,
+                onChanged: busy
+                    ? null
+                    : (value) => setState(() => _allowInsecureTls = value),
+                title: Text(
+                  i18n.tr('webdav_trust_self_signed'),
+                  style: Theme.of(context).textTheme.bodyMedium,
+                ),
+              ),
+            ],
             if (_inlineError != null) ...[
-              const SizedBox(height: 10),
+              const SizedBox(height: AppSpacing.xs),
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Padding(
-                    padding: const EdgeInsets.only(top: 1),
+                    padding: const EdgeInsets.only(top: AppSpacing.micro),
                     child: Icon(
                       Icons.error_outline_rounded,
                       size: 16,
                       color: cs.error,
                     ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppSpacing.tight),
                   Expanded(
                     child: Text(
                       _inlineError!,

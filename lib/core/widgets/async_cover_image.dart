@@ -251,7 +251,7 @@ class CoverArtworkFrame extends StatelessWidget {
   const CoverArtworkFrame({
     super.key,
     required this.child,
-    this.borderRadius = const BorderRadius.all(Radius.circular(8)),
+    this.borderRadius = AppRadius.borderSmall,
     this.clipBehavior = Clip.antiAlias,
     this.showShadow = true,
     this.showBorder = false,

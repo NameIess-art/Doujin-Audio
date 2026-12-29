@@ -44,6 +44,91 @@ String normalizeCustomTranslationPrompt(String prompt) {
 }
 
 @immutable
+class TranslationProfilePreset {
+  const TranslationProfilePreset({
+    required this.id,
+    required this.name,
+    required this.apiBaseUrl,
+    required this.model,
+    this.customPrompt = '',
+  });
+
+  final String id;
+  final String name;
+  final String apiBaseUrl;
+  final String model;
+  final String customPrompt;
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'id': id,
+    'name': name,
+    'apiBaseUrl': apiBaseUrl,
+    'model': model,
+    'customPrompt': customPrompt,
+  };
+
+  factory TranslationProfilePreset.fromJson(Object? raw) {
+    if (raw is! Map) {
+      return const TranslationProfilePreset(
+        id: '',
+        name: '',
+        apiBaseUrl: '',
+        model: '',
+      );
+    }
+    return TranslationProfilePreset(
+      id: (raw['id'] as String? ?? '').trim(),
+      name: (raw['name'] as String? ?? '').trim(),
+      apiBaseUrl: (raw['apiBaseUrl'] as String? ?? '').trim(),
+      model: (raw['model'] as String? ?? '').trim(),
+      customPrompt: normalizeCustomTranslationPrompt(
+        raw['customPrompt'] as String? ?? '',
+      ),
+    );
+  }
+
+  @override
+  bool operator ==(Object other) =>
+      other is TranslationProfilePreset &&
+      other.id == id &&
+      other.name == name &&
+      other.apiBaseUrl == apiBaseUrl &&
+      other.model == model &&
+      other.customPrompt == customPrompt;
+
+  @override
+  int get hashCode => Object.hash(id, name, apiBaseUrl, model, customPrompt);
+}
+
+const List<TranslationProfilePreset> kBuiltInTranslationProfileTemplates =
+    <TranslationProfilePreset>[
+      TranslationProfilePreset(
+        id: 'template_ollama',
+        name: 'Ollama (Local)',
+        apiBaseUrl: kDefaultOllamaApiBaseUrl,
+        model: 'qwen2.5:7b',
+      ),
+      TranslationProfilePreset(
+        id: 'template_deepseek',
+        name: 'DeepSeek',
+        apiBaseUrl: 'https://api.deepseek.com/v1',
+        model: 'deepseek-chat',
+      ),
+      TranslationProfilePreset(
+        id: 'template_openai',
+        name: 'OpenAI',
+        apiBaseUrl: 'https://api.openai.com/v1',
+        model: 'gpt-4o-mini',
+      ),
+      TranslationProfilePreset(
+        id: 'template_gemini',
+        name: 'Gemini (OpenAI)',
+        apiBaseUrl: 'https://generativelanguage.googleapis.com/v1beta/openai',
+        model: 'gemini-2.5-flash',
+      ),
+    ];
+
+@immutable
 class TranslationServiceSettings {
   const TranslationServiceSettings({
     this.provider = TranslationProviderKind.google,
@@ -52,6 +137,9 @@ class TranslationServiceSettings {
     this.model = '',
     this.apiKeyConfigured = false,
     this.customPrompt = '',
+    this.glossary = '',
+    this.fallbackToGoogleOnLlmFailure = false,
+    this.savedProfiles = const <TranslationProfilePreset>[],
   });
 
   final TranslationProviderKind provider;
@@ -60,10 +148,20 @@ class TranslationServiceSettings {
   final String model;
   final bool apiKeyConfigured;
   final String customPrompt;
+  final String glossary;
+  final bool fallbackToGoogleOnLlmFailure;
+  final List<TranslationProfilePreset> savedProfiles;
 
   String effectivePrompt(AppLanguage language) {
     final custom = normalizeCustomTranslationPrompt(customPrompt);
     return custom.isEmpty ? defaultAsmrTranslationPrompt(language) : custom;
+  }
+
+  String effectivePromptWithGlossary(AppLanguage language) {
+    final base = effectivePrompt(language);
+    final trimmedGlossary = glossary.trim();
+    if (trimmedGlossary.isEmpty) return base;
+    return '$base\n\nGlossary (preserve exact translations for matching terms):\n$trimmedGlossary';
   }
 
   bool get isCustomReady =>
@@ -184,6 +282,9 @@ class TranslationServiceSettings {
     String? model,
     bool? apiKeyConfigured,
     String? customPrompt,
+    String? glossary,
+    bool? fallbackToGoogleOnLlmFailure,
+    List<TranslationProfilePreset>? savedProfiles,
   }) => TranslationServiceSettings(
     provider: provider ?? this.provider,
     scope: scope ?? this.scope,
@@ -191,6 +292,10 @@ class TranslationServiceSettings {
     model: model ?? this.model,
     apiKeyConfigured: apiKeyConfigured ?? this.apiKeyConfigured,
     customPrompt: customPrompt ?? this.customPrompt,
+    glossary: glossary ?? this.glossary,
+    fallbackToGoogleOnLlmFailure:
+        fallbackToGoogleOnLlmFailure ?? this.fallbackToGoogleOnLlmFailure,
+    savedProfiles: savedProfiles ?? this.savedProfiles,
   );
 
   Map<String, Object?> toJson() => <String, Object?>{
@@ -200,10 +305,28 @@ class TranslationServiceSettings {
     'model': model,
     'apiKeyConfigured': apiKeyConfigured,
     'customPrompt': customPrompt,
+    if (glossary.trim().isNotEmpty) 'glossary': glossary.trim(),
+    if (fallbackToGoogleOnLlmFailure) 'fallbackToGoogleOnLlmFailure': true,
+    if (savedProfiles.isNotEmpty)
+      'savedProfiles': savedProfiles
+          .map((profile) => profile.toJson())
+          .toList(growable: false),
   };
 
   factory TranslationServiceSettings.fromJson(Object? value) {
     if (value is! Map) return const TranslationServiceSettings();
+    final rawProfiles = value['savedProfiles'];
+    final profiles = rawProfiles is List
+        ? rawProfiles
+              .map(TranslationProfilePreset.fromJson)
+              .where(
+                (profile) =>
+                    profile.id.isNotEmpty &&
+                    profile.name.isNotEmpty &&
+                    profile.apiBaseUrl.isNotEmpty,
+              )
+              .toList(growable: false)
+        : const <TranslationProfilePreset>[];
     return TranslationServiceSettings(
       provider:
           TranslationProviderKind.values
@@ -221,18 +344,32 @@ class TranslationServiceSettings {
       customPrompt: normalizeCustomTranslationPrompt(
         value['customPrompt'] as String? ?? '',
       ),
+      glossary: (value['glossary'] as String? ?? '').trim(),
+      fallbackToGoogleOnLlmFailure:
+          value['fallbackToGoogleOnLlmFailure'] as bool? ?? false,
+      savedProfiles: List<TranslationProfilePreset>.unmodifiable(profiles),
     );
   }
 
   @override
-  bool operator ==(Object other) =>
-      other is TranslationServiceSettings &&
-      other.provider == provider &&
-      other.scope == scope &&
-      other.apiBaseUrl == apiBaseUrl &&
-      other.model == model &&
-      other.apiKeyConfigured == apiKeyConfigured &&
-      other.customPrompt == customPrompt;
+  bool operator ==(Object other) {
+    if (other is! TranslationServiceSettings ||
+        other.provider != provider ||
+        other.scope != scope ||
+        other.apiBaseUrl != apiBaseUrl ||
+        other.model != model ||
+        other.apiKeyConfigured != apiKeyConfigured ||
+        other.customPrompt != customPrompt ||
+        other.glossary != glossary ||
+        other.fallbackToGoogleOnLlmFailure != fallbackToGoogleOnLlmFailure ||
+        other.savedProfiles.length != savedProfiles.length) {
+      return false;
+    }
+    for (var i = 0; i < savedProfiles.length; i++) {
+      if (other.savedProfiles[i] != savedProfiles[i]) return false;
+    }
+    return true;
+  }
 
   @override
   int get hashCode => Object.hash(
@@ -242,5 +379,8 @@ class TranslationServiceSettings {
     model,
     apiKeyConfigured,
     customPrompt,
+    glossary,
+    fallbackToGoogleOnLlmFailure,
+    Object.hashAll(savedProfiles),
   );
 }

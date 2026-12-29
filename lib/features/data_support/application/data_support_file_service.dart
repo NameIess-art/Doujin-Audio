@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:path/path.dart' as path;
@@ -65,21 +66,81 @@ class DataSupportFileService {
     },
   );
 
-  Future<String?> exportBackup({required String dialogTitle}) =>
-      _withProtectedTemporaryFile(
-        'DoujinAudio-backup-${_exportTimestamp()}.dabackup',
-        (temporary) async {
-          final backup = await _backupService.exportBackup(temporary.path);
-          return await _saveGeneratedExportFile(
-            source: backup,
-            dialogTitle: dialogTitle,
-            allowedExtensions: const <String>['dabackup'],
-            mimeType: 'application/zip',
-            fileCacheGateway: _fileCacheGateway,
-            isAndroid: _isAndroid,
-          );
-        },
+  Future<String?> exportBackup({
+    required String dialogTitle,
+    String? passphrase,
+  }) => _withProtectedTemporaryFile(
+    'DoujinAudio-backup-${_exportTimestamp()}.dabackup',
+    (temporary) async {
+      final backup = await _backupService.exportBackup(
+        temporary.path,
+        passphrase: passphrase,
       );
+      return await _saveGeneratedExportFile(
+        source: backup,
+        dialogTitle: dialogTitle,
+        allowedExtensions: const <String>['dabackup'],
+        mimeType: 'application/octet-stream',
+        fileCacheGateway: _fileCacheGateway,
+        isAndroid: _isAndroid,
+      );
+    },
+  );
+
+  Future<String?> exportSyncFile({
+    required Uint8List bytes,
+    required String dialogTitle,
+  }) => _withProtectedTemporaryFile(
+    'DoujinAudio-sync-${_exportTimestamp()}.dasync',
+    (temporary) async {
+      await temporary.writeAsBytes(bytes, flush: true);
+      return await _saveGeneratedExportFile(
+        source: temporary,
+        dialogTitle: dialogTitle,
+        allowedExtensions: const <String>['dasync'],
+        mimeType: 'application/octet-stream',
+        fileCacheGateway: _fileCacheGateway,
+        isAndroid: _isAndroid,
+      );
+    },
+  );
+
+  Future<Uint8List?> pickAndReadSyncFile({required String dialogTitle}) async {
+    final result = await FilePicker.pickFiles(
+      dialogTitle: dialogTitle,
+      type: FileType.custom,
+      allowedExtensions: const <String>['dasync'],
+      withReadStream: true,
+      lockParentWindow: true,
+    );
+    final selected = result?.files.singleOrNull;
+    if (selected == null) return null;
+    const maxSyncBytes = 32 * 1024 * 1024;
+    if (selected.size > maxSyncBytes) {
+      throw const FormatException('sync_file_too_large');
+    }
+    final Stream<List<int>> stream;
+    final selectedPath = selected.path;
+    if (selectedPath != null && selectedPath.isNotEmpty) {
+      final file = File(selectedPath);
+      if (await file.length() > maxSyncBytes) {
+        throw const FormatException('sync_file_too_large');
+      }
+      stream = file.openRead();
+    } else if (selected.readStream != null) {
+      stream = selected.readStream!;
+    } else {
+      return null;
+    }
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in stream) {
+      if (builder.length + chunk.length > maxSyncBytes) {
+        throw const FormatException('sync_file_too_large');
+      }
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
 
   Future<PlatformFile?> pickBackupFile({required String dialogTitle}) async {
     final result = await FilePicker.pickFiles(
@@ -127,25 +188,33 @@ class DataSupportFileService {
     });
   }
 
-  Future<BackupInspectionResult> inspectBackupPath(String sourcePath) =>
-      _backupService.prepareBackup(sourcePath);
+  Future<BackupInspectionResult> inspectBackupPath(
+    String sourcePath, {
+    String? passphrase,
+  }) => _backupService.prepareBackup(sourcePath, passphrase: passphrase);
 
   Future<BackupValidationResult> stageRestorePath(
     String sourcePath, {
     BackupInspectionResult? inspection,
-  }) =>
-      _backupService.inspectAndStageRestore(sourcePath, inspection: inspection);
+    String? passphrase,
+  }) => _backupService.inspectAndStageRestore(
+    sourcePath,
+    inspection: inspection,
+    passphrase: passphrase,
+  );
 
   Future<BackupMergeResult> mergeBackupPath(
     String sourcePath, {
     required CrossPlatformSyncService syncService,
     bool syncAccountAndPortableSettings = false,
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) => _backupService.mergeBackup(
     sourcePath,
     syncService: syncService,
     syncAccountAndPortableSettings: syncAccountAndPortableSettings,
     inspection: inspection,
+    passphrase: passphrase,
   );
 
   static Future<T> _withProtectedTemporaryFile<T>(

@@ -1,4 +1,5 @@
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as path;
@@ -100,7 +101,7 @@ class SubtitleGenerationDialog extends ConsumerWidget {
                   context,
                 ).textTheme.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
               ),
-              const SizedBox(height: 14),
+              const SizedBox(height: AppSpacing.sm),
               AppLoadingTitle(
                 key: running && fraction == null ? progressKey : null,
                 loading: running && fraction == null,

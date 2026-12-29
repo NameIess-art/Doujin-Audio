@@ -1,11 +1,15 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/widgets/app_fixed_extent_wheel.dart';
+import '../../../../core/widgets/app_slider_themes.dart';
 import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
@@ -110,17 +114,31 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
   void _resetSpeed() {
     _setSpeedIndex(_nearestSpeedIndex(1));
     _finishAdjustment();
+    unawaited(widget.playback.setSessionPitch(widget.session.id, 1.0));
+  }
+
+  static double _pitchToSemitones(double pitch) =>
+      (12.0 * (math.log(pitch.clamp(0.5, 2.0)) / math.ln2)).clamp(-12.0, 12.0);
+
+  static double _semitonesToPitch(double semitones) =>
+      math.pow(2.0, semitones.clamp(-12.0, 12.0) / 12.0).toDouble();
+
+  static String _formatSemitones(double semitones) {
+    final rounded = semitones.round();
+    if (rounded == 0) return '0 st';
+    return '${rounded > 0 ? '+' : ''}$rounded st';
   }
 
   @override
   Widget build(BuildContext context) {
-    final speed =
-        ref.watch(
-          sessionDetailTransportProvider(
-            widget.session.id,
-          ).select((state) => state?.speed),
-        ) ??
-        widget.session.speed;
+    final detail = ref.watch(
+      sessionDetailTransportProvider(
+        widget.session.id,
+      ).select((state) => (state?.speed, state?.audioEffects.pitch)),
+    );
+    final speed = detail.$1 ?? widget.session.speed;
+    final pitch = detail.$2 ?? widget.session.audioEffects.pitch;
+    final semitones = _pitchToSemitones(pitch).roundToDouble();
 
     if (!_isAdjusting) {
       final nextIndex = _nearestSpeedIndex(
@@ -136,6 +154,8 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isPitchDefault = (pitch - 1.0).abs() < 0.005;
 
     final controls = Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -211,13 +231,71 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
           ),
         ),
         const SizedBox(height: 8),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+          decoration: BoxDecoration(
+            color: cs.surfaceContainer,
+            borderRadius: BorderRadius.circular(tokens.radiusSection),
+            border: Border.all(color: appOverlayBorderColor(cs, tokens)),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    Icons.music_note_rounded,
+                    size: 16,
+                    color: isPitchDefault ? cs.onSurfaceVariant : cs.primary,
+                  ),
+                  const SizedBox(width: 6),
+                  Expanded(
+                    child: Text(
+                      i18n.tr('playback_pitch'),
+                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                  Text(
+                    '${_formatSemitones(semitones)} (${pitch.toStringAsFixed(2)}x)',
+                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
+                      color: isPitchDefault ? cs.onSurfaceVariant : cs.primary,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ),
+              SliderTheme(
+                data: appCompactSliderTheme(context),
+                child: Slider(
+                  key: const ValueKey('playback_pitch_slider'),
+                  value: semitones,
+                  min: -12,
+                  max: 12,
+                  divisions: 24,
+                  onChanged: (value) {
+                    unawaited(
+                      widget.playback.setSessionPitch(
+                        widget.session.id,
+                        _semitonesToPitch(value.roundToDouble()),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
         ValueListenableBuilder<int>(
           valueListenable: _selection,
           child: Text(i18n.tr('speed_reset')),
           builder: (context, index, child) => FilledButton.tonal(
             key: const ValueKey<String>('restore_playback_speed'),
             style: sessionDetailResetButtonStyle(context),
-            onPressed: (_speeds[index] - 1.0).abs() < 0.001
+            onPressed: (_speeds[index] - 1.0).abs() < 0.001 && isPitchDefault
                 ? null
                 : _resetSpeed,
             child: child!,
@@ -229,8 +307,8 @@ class _SpeedWheelPageState extends ConsumerState<SpeedWheelPage> {
       builder: (context, constraints) => SingleChildScrollView(
         padding: consoleContentPadding,
         child: SizedBox(
-          // Keep a usable wheel and reset action in short landscape panels.
-          height: constraints.maxHeight.clamp(200.0, double.infinity),
+          // Keep a usable wheel, pitch bar and reset action in short panels.
+          height: constraints.maxHeight.clamp(290.0, double.infinity),
           child: controls,
         ),
       ).withWindowsSmoothScroll(),

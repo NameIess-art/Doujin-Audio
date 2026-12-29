@@ -34,7 +34,6 @@ import '../../application/playback_session_snapshot.dart';
 import '../playback_providers.dart';
 import '../playlist_sorting.dart';
 import '../playlist_view_models.dart';
-import 'playlist_feature_icons.dart';
 import 'playlist_media_widgets.dart';
 import 'playlist_shared_helpers.dart';
 
@@ -504,7 +503,7 @@ class PlaylistAudioLabels extends StatelessWidget {
               ],
               Flexible(child: workTitleText),
               if (workTitleTrailing != null) ...[
-                const SizedBox(width: 6),
+                const SizedBox(width: AppSpacing.tight),
                 workTitleTrailing!,
               ],
             ],
@@ -515,7 +514,7 @@ class PlaylistAudioLabels extends StatelessWidget {
       mainAxisAlignment: MainAxisAlignment.center,
       children: [
         workTitleRow,
-        const SizedBox(height: 2.5),
+        const SizedBox(height: AppSpacing.micro),
         Text.rich(
           title,
           key: titleKey,
@@ -640,7 +639,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
             WidgetSpan(
               alignment: PlaceholderAlignment.middle,
               child: Padding(
-                padding: const EdgeInsets.only(right: 6),
+                padding: const EdgeInsets.only(right: AppSpacing.tight),
                 child: PlayingSoundWaveIndicator(
                   key: ValueKey<String>(
                     isQueue
@@ -659,65 +658,73 @@ class PlaylistSessionCardFrame extends StatelessWidget {
       titleColor: isPlaying ? resolvedActiveColor : null,
     );
 
-    final badgeStack = SessionFeatureBadgeStack(
-      featureIcons: sessionFeatureBadgeIcons(
-        showSubtitles: showSubtitles,
-        channelSwapEnabled: cardState.channelSwapEnabled,
-        audioEffects: cardState.audioEffects,
-        speed: cardState.speed,
-      ),
-      color: resolvedActiveColor,
-      child: AppPlaybackTooltip(
-        message: playPauseLabel,
-        child: IconButton(
-          tooltip: playPauseLabel,
-          onPressed: onTogglePlayPause == null
-              ? null
-              : () {
-                  AppInteractionFeedback.trigger(
-                    AppInteractionFeedbackType.selection,
-                  );
-                  onTogglePlayPause!();
-                },
-          style: appIconButtonStyle(
-            IconButton.styleFrom(
-              foregroundColor: hasError
-                  ? cs.error
-                  : isPlaying
-                  ? resolvedActiveColor
-                  : cs.onSurface,
-              minimumSize: const Size(44, 44),
-              maximumSize: const Size(44, 44),
-              padding: EdgeInsets.zero,
-            ),
-          ),
-          icon: AppPlaybackIconTransition(
-            child: hasError
-                ? const Icon(
-                    Icons.refresh_rounded,
-                    key: ValueKey('retry'),
-                    size: 28,
-                  )
-                : cardState.isLoading
-                ? SizedBox(
-                    key: const ValueKey('loading'),
-                    width: 22,
-                    height: 22,
-                    child: RepaintBoundary(
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.3,
-                        color: resolvedActiveColor,
-                      ),
+    final playButton = AppPlaybackTooltip(
+      message: playPauseLabel,
+      child: IconButton(
+        tooltip: playPauseLabel,
+        onPressed: onTogglePlayPause == null
+            ? null
+            : () {
+                AppInteractionFeedback.trigger(
+                  AppInteractionFeedbackType.selection,
+                );
+                onTogglePlayPause!();
+              },
+        style: appCompactIconButtonStyle(
+          size: 44,
+          iconSize: 28,
+          platform: Theme.of(context).platform,
+          foregroundColor: hasError
+              ? cs.error
+              : isPlaying
+              ? resolvedActiveColor
+              : cs.onSurface,
+        ),
+        icon: AppPlaybackIconTransition(
+          child: hasError
+              ? const Icon(
+                  Icons.refresh_rounded,
+                  key: ValueKey('retry'),
+                  size: 28,
+                )
+              : cardState.isLoading
+              ? SizedBox(
+                  key: const ValueKey('loading'),
+                  width: 22,
+                  height: 22,
+                  child: RepaintBoundary(
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2.3,
+                      color: resolvedActiveColor,
                     ),
-                  )
-                : Icon(
-                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    key: ValueKey(isPlaying),
-                    size: 28,
                   ),
-          ),
+                )
+              : Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  key: ValueKey(isPlaying),
+                  size: 28,
+                ),
         ),
       ),
+    );
+    final playbackActions = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (showSubtitles)
+          Padding(
+            padding: const EdgeInsets.only(right: 4),
+            child: Icon(
+              Icons.subtitles_rounded,
+              size: 12,
+              color: resolvedActiveColor,
+            ),
+          ),
+        SizedBox(
+          width: playlistActionContainerWidth,
+          height: playlistCoverSize,
+          child: Center(child: playButton),
+        ),
+      ],
     );
 
     bool selectionModeOf(BuildContext context) =>
@@ -824,10 +831,10 @@ class PlaylistSessionCardFrame extends StatelessWidget {
               ),
               actions: Builder(
                 builder: (actionContext) {
-                  if (!selectionModeOf(actionContext)) return badgeStack;
+                  if (!selectionModeOf(actionContext)) return playbackActions;
                   return IgnorePointer(
                     child: ExcludeSemantics(
-                      child: Opacity(opacity: 0.45, child: badgeStack),
+                      child: Opacity(opacity: 0.45, child: playbackActions),
                     ),
                   );
                 },

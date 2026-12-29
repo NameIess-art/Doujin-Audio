@@ -1663,6 +1663,7 @@ void main() {
           await _tapAndSettle(tester, find.byKey(ValueKey('asmr-work-${work.workKey}')));
         }
         await _tapAndSettle(tester, find.byKey(ValueKey('${keyPrefix}_batch_download_button')));
+        await _tapAndSettle(tester, find.text(fixture.languageProvider.tr('asmr_batch_choose')));
         expect(tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!.id, 501);
         await _tapAndSettle(tester, _byKey('asmr_download_skip_work'));
         expect(tester.widget<AsmrDownloadPage>(find.byType(AsmrDownloadPage)).work!.id, 502);

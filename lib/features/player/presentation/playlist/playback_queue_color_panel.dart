@@ -82,9 +82,12 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
         ? (next.clamp(0, 100) / 100.0)
         : hsl.lightness;
     _preservedHue = hue;
-    return HSLColor.fromAHSL(1.0, hue % 360.0, saturation, lightness)
-        .toColor()
-        .toARGB32();
+    return HSLColor.fromAHSL(
+      1.0,
+      hue % 360.0,
+      saturation,
+      lightness,
+    ).toColor().toARGB32();
   }
 
   Future<void> _editHexColor(
@@ -145,6 +148,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
     final cs = Theme.of(context).colorScheme;
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     final panelSurface = appFloatingSurfaceColor(cs);
     final readableColor = appReadableAccentColor(color, panelSurface);
     final hexCode =
@@ -166,26 +170,15 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                 iconKey: const ValueKey('playback_queue_color_header_icon'),
                 title: i18n.tr('edit_queue_color'),
                 accentColor: readableColor,
-                trailing: Builder(
-                  builder: (context) {
-                    final isAndroid =
-                        Theme.of(context).platform == TargetPlatform.android;
-                    return IconButton(
-                      style: appIconButtonStyle(IconButton.styleFrom()),
-                      key: const ValueKey('playback_queue_color_back'),
-                      tooltip: i18n.tr('back'),
-                      visualDensity: isAndroid
-                          ? VisualDensity.standard
-                          : VisualDensity.compact,
-                      constraints: BoxConstraints(
-                        minWidth: isAndroid ? 48 : 36,
-                        minHeight: isAndroid ? 48 : 36,
-                      ),
-                      padding: EdgeInsets.zero,
-                      icon: const Icon(Icons.arrow_back_rounded),
-                      onPressed: widget.onBack,
-                    );
-                  },
+                trailing: IconButton(
+                  style: appCompactIconButtonStyle(
+                    size: AppControlMetrics.compactIconButtonSize,
+                    platform: Theme.of(context).platform,
+                  ),
+                  key: const ValueKey('playback_queue_color_back'),
+                  tooltip: i18n.tr('back'),
+                  icon: const Icon(Icons.arrow_back_rounded),
+                  onPressed: widget.onBack,
                 ),
               ),
             ),
@@ -213,7 +206,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                             key: const ValueKey(
                               'playback_queue_color_mode_toggle',
                             ),
-                            borderRadius: BorderRadius.circular(999),
+                            borderRadius: AppRadius.borderCapsule,
                             onTap: () {
                               setState(() {
                                 _hslMode = !_hslMode;
@@ -224,7 +217,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                             },
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: AppSpacing.xs,
                                 vertical: 4,
                               ),
                               child: Text(
@@ -253,9 +246,11 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: AppSpacing.tight),
                         AppEntryInkWell(
-                          key: const ValueKey('playback_queue_color_hex_button'),
+                          key: const ValueKey(
+                            'playback_queue_color_hex_button',
+                          ),
                           borderRadius: BorderRadius.circular(
                             AppDesignTokens.of(context).radiusSmall,
                           ),
@@ -263,7 +258,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                               _editHexColor(context, color, readableColor),
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
+                              horizontal: AppSpacing.tight,
                               vertical: 4,
                             ),
                             child: Text(
@@ -284,7 +279,7 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                         ),
                       ],
                     ),
-                    const SizedBox(height: AppSpacing.md),
+                    SizedBox(height: isAndroid ? AppSpacing.xs : AppSpacing.md),
                     // Preset color palette: one row of five
                     Row(
                       children: [
@@ -301,7 +296,9 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    SizedBox(
+                      height: isAndroid ? AppSpacing.xxs : AppSpacing.sm,
+                    ),
                     if (_hslMode) ...[
                       for (final channel in <(String, int, int, String)>[
                         (
@@ -356,7 +353,8 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                             _commitImmediateColor(nextColorValue);
                           },
                         ),
-                        if (channel.$1 != 'L') const SizedBox(height: 16),
+                        if (channel.$1 != 'L')
+                          const SizedBox(height: AppSpacing.xxs),
                       ],
                     ] else ...[
                       for (final channel in <(String, int)>[
@@ -394,7 +392,8 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                             _commitImmediateColor(nextColorValue);
                           },
                         ),
-                        if (channel.$1 != 'B') const SizedBox(height: 16),
+                        if (channel.$1 != 'B')
+                          const SizedBox(height: AppSpacing.xxs),
                       ],
                     ],
                   ],
@@ -402,7 +401,9 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
               ).withWindowsSmoothScroll(),
             ),
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppControlMetrics.dialogContentInset,
+              ),
               child: AppDialogActions(
                 children: [
                   AppSecondaryButton(
@@ -410,15 +411,14 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                     onPressed: value == null
                         ? null
                         : () {
-                          _isDragging = false;
-                          UiInteractionCoordinator.instance.cancelThrottledCommit(
-                            _throttleKey,
-                          );
-                          setState(() {
-                            _draggingColorValue = null;
-                          });
-                          widget.onColorChanged(null);
-                        },
+                            _isDragging = false;
+                            UiInteractionCoordinator.instance
+                                .cancelThrottledCommit(_throttleKey);
+                            setState(() {
+                              _draggingColorValue = null;
+                            });
+                            widget.onColorChanged(null);
+                          },
                     label: i18n.tr('reset_to_default'),
                   ),
                 ],

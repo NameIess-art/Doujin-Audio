@@ -11,9 +11,31 @@ class _Recommendation extends ConsumerStatefulWidget {
 class _RecommendationState extends ConsumerState<_Recommendation>
     with AutomaticKeepAliveClientMixin {
   MyWork? _pick;
+  PersonalWorkMode _mode = PersonalWorkMode.discover;
+  final _previous = <(PersonalWorkMode, MyWork)>[];
+  final _skipped = <String>{};
   bool _busy = false;
   int _seed = 0;
   AsmrRequestCancellationToken? _token;
+
+  void _rememberPick() {
+    final current = _pick;
+    if (current == null) return;
+    _previous.add((_mode, current));
+    if (_previous.length > 20) _previous.removeAt(0);
+  }
+
+  void _skip() {
+    final key = _pick!.key;
+    _skipped.add(key);
+    _previous.removeWhere((item) => item.$2.key == key);
+    _pick = null;
+    showAppSnackBar(
+      context,
+      ref.read(appLanguageProviderInstanceProvider).tr('my_skipped'),
+    );
+    unawaited(_choose());
+  }
 
   @override
   bool get wantKeepAlive => true;
@@ -47,7 +69,7 @@ class _RecommendationState extends ConsumerState<_Recommendation>
     final previous = _pick?.key;
     try {
       var remote = const <AsmrWork>[];
-      if (online != null) {
+      if (online != null && _mode == PersonalWorkMode.discover) {
         try {
           remote = await online.personalRecommendations('', seed, token);
         } catch (e, stack) {
@@ -62,12 +84,31 @@ class _RecommendationState extends ConsumerState<_Recommendation>
       if (token.isCancelled) return;
       await collections?.settled;
       if (token.isCancelled) return;
+      final favorites = _mode == PersonalWorkMode.saved && online != null
+          ? online.worksFor(AsmrCategoryType.favorites)
+          : const <AsmrWork>[];
       final candidates = <String, MyWork>{};
       for (final entry in [
         ...ref.read(_myWorksProvider).works,
+        if (collections != null &&
+            (_mode == PersonalWorkMode.saved ||
+                _mode == PersonalWorkMode.replay))
+          for (final group in collections.groups)
+            for (final member in group.items)
+              if (member.work.available && !member.work.isLocal)
+                MyWork(member.work, review: member.work.online),
+        for (final work in favorites)
+          MyWork(CollectionWork.online(work), review: work),
+        if (_mode == PersonalWorkMode.replay && online != null)
+          for (final work in online.listeningHistory)
+            MyWork(CollectionWork.online(work), review: work),
         for (final work in remote)
           MyWork(CollectionWork.online(work), review: work),
       ]) {
+        if (_skipped.contains(entry.key) ||
+            (_mode == PersonalWorkMode.local && !entry.work.isLocal)) {
+          continue;
+        }
         if (online?.allowsLocalInterests(
               entry.tags,
               entry.voices,
@@ -94,26 +135,31 @@ class _RecommendationState extends ConsumerState<_Recommendation>
           e.workKey,
       };
       final collectedCodes = {
+        for (final work in favorites)
+          if (work.workCode.isNotEmpty) work.workCode.toUpperCase(),
         if (collections != null)
           for (final group in collections.groups)
             for (final member in group.items)
               if (member.work.code.isNotEmpty) member.work.code.toUpperCase(),
       };
-      final next =
-          pickPersonalWork(
-            candidates.values,
-            seen,
-            (w) =>
-                collectedCodes.contains(w.code.toUpperCase()) ||
-                (collections?.contains(w) ?? false),
-            previous,
-            math.Random(),
-            [
-              for (final source in _interestSources)
-                ref.read(source).value ?? const <AsmrTagInterest>[],
-            ],
-          ) ??
-          candidates.values.firstOrNull;
+      final next = pickPersonalWork(
+        candidates.values,
+        seen,
+        (w) =>
+            collectedCodes.contains(w.code.toUpperCase()) ||
+            (w.online != null &&
+                online?.isFavorite(w.online!.workKey) == true) ||
+            (collections?.contains(w) ?? false),
+        previous,
+        math.Random(),
+        [
+          for (final source in _interestSources)
+            ref.read(source).value ?? const <AsmrTagInterest>[],
+        ],
+        mode: _mode,
+        skipped: _skipped,
+      );
+      if (next?.key != previous) _rememberPick();
       _pick = next;
     } catch (e, stack) {
       if (!token.isCancelled) {
@@ -129,6 +175,21 @@ class _RecommendationState extends ConsumerState<_Recommendation>
     super.build(context);
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
     final work = _pick?.work;
+    final modes = {
+      PersonalWorkMode.discover: (
+        Icons.explore_outlined,
+        i18n.tr('my_mode_discover'),
+      ),
+      PersonalWorkMode.local: (Icons.folder_outlined, i18n.tr('my_mode_local')),
+      PersonalWorkMode.saved: (
+        Icons.bookmark_outline,
+        i18n.tr('my_mode_saved'),
+      ),
+      PersonalWorkMode.replay: (
+        Icons.replay_rounded,
+        i18n.tr('my_mode_replay'),
+      ),
+    };
     final content = Builder(
       builder: (context) => Padding(
         padding: const EdgeInsets.fromLTRB(
@@ -154,6 +215,89 @@ class _RecommendationState extends ConsumerState<_Recommendation>
                   ),
                 ),
               ),
+              besideTitle: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: UnifiedPopupMenuButton<PersonalWorkMode>(
+                      tooltip: modes[_mode]!.$2,
+                      triggerBuilder: (context, open) {
+                        final theme = Theme.of(context);
+                        return AppPillButton.outlined(
+                          key: const ValueKey('my-recommendation-mode-button'),
+                          style: appCompactOutlinedButtonStyle(
+                            context,
+                            minHeight: AppControlMetrics.chipMinHeight,
+                            padding: AppControlMetrics.chipPadding,
+                            iconSize: AppControlMetrics.chipIconSize,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                            side: BorderSide(
+                              color: theme.colorScheme.outlineVariant
+                                  .withValues(alpha: 0.7),
+                            ),
+                            foregroundColor: theme.colorScheme.onSurfaceVariant,
+                            textStyle: theme.textTheme.labelMedium?.copyWith(
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          onPressed: open,
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  modes[_mode]!.$2,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                              ),
+                              const SizedBox(width: AppSpacing.xxs),
+                              const Icon(
+                                Icons.expand_more_rounded,
+                                size: AppControlMetrics.chipIconSize,
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                      entries: [
+                        for (final entry in modes.entries)
+                          UnifiedMenuEntry.action(
+                            value: entry.key,
+                            icon: entry.value.$1,
+                            label: entry.value.$2,
+                          ),
+                      ],
+                      onSelected: (mode) {
+                        if (mode == _mode) return;
+                        _token?.cancel();
+                        _busy = false;
+                        _rememberPick();
+                        _mode = mode;
+                        _pick = null;
+                        unawaited(_choose());
+                      },
+                    ),
+                  ),
+                  const SizedBox(width: AppSpacing.xxs),
+                  IconButton(
+                    key: const ValueKey('my-recommendation-previous-button'),
+                    style: appCompactIconButtonStyle(
+                      size: AppControlMetrics.chipMinHeight,
+                      iconSize: AppControlMetrics.buttonIconSize,
+                    ),
+                    tooltip: i18n.tr('my_previous_pick'),
+                    onPressed: _busy || _previous.isEmpty
+                        ? null
+                        : () => setState(() {
+                            final previous = _previous.removeLast();
+                            _mode = previous.$1;
+                            _pick = previous.$2;
+                          }),
+                    icon: const Icon(Icons.undo_rounded),
+                  ),
+                ],
+              ),
               trailing: IconButton(
                 style: appCompactIconButtonStyle(
                   size: 32,
@@ -176,7 +320,11 @@ class _RecommendationState extends ConsumerState<_Recommendation>
                               height: 144,
                               child: _MyEmptyState(i18n.tr('my_no_works')),
                             ))
-                    : _BannerWork(key: ValueKey(work.id), work: work),
+                    : _BannerWork(
+                        key: ValueKey(work.id),
+                        work: work,
+                        onSkip: _busy ? null : _skip,
+                      ),
               ),
             ),
           ],
@@ -185,7 +333,7 @@ class _RecommendationState extends ConsumerState<_Recommendation>
     );
     return Card(
       clipBehavior: Clip.none,
-      margin: const EdgeInsets.only(bottom: 16),
+      margin: const EdgeInsets.only(bottom: AppSpacing.md),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(
           AppDesignTokens.of(context).radiusCard,
@@ -196,6 +344,51 @@ class _RecommendationState extends ConsumerState<_Recommendation>
       ),
     );
   }
+}
+
+const _recommendationIconSize = 32.0;
+
+({double primary, double secondary, bool padded}) _recommendationButtonSizes(
+  BuildContext context,
+  double maxWidth,
+) {
+  final windows = Theme.of(context).platform == TargetPlatform.windows;
+  if (maxWidth < (windows ? 240 : 312)) {
+    return (
+      primary: 40,
+      secondary: ((maxWidth - 40) / 5).clamp(28.0, 36.0),
+      padded: false,
+    );
+  }
+  return (
+    primary: windows ? 42 : 44,
+    secondary: windows ? 36 : 40,
+    padded: !windows,
+  );
+}
+
+Widget _recommendationControls(
+  BuildContext context,
+  double maxWidth,
+  List<Widget> buttons,
+) {
+  final sizes = _recommendationButtonSizes(context, maxWidth);
+  final height = sizes.padded ? kMinInteractiveDimension : sizes.primary;
+  final width = maxWidth >= height * 6 + AppSpacing.xxs
+      ? height
+      : math.min(sizes.secondary, math.max(0.0, maxWidth - height) / 5);
+  return Row(
+    children: [
+      for (final (index, button) in buttons.indexed) ...[
+        if (index == 3) const Spacer(),
+        SizedBox(
+          width: index == 1 ? height : width,
+          height: height,
+          child: Center(child: button),
+        ),
+      ],
+    ],
+  );
 }
 
 class _RecommendationBannerSkeleton extends StatelessWidget {
@@ -210,9 +403,6 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
         ? cs.surfaceContainerHigh
         : cs.surfaceContainerHighest;
     final tokens = AppDesignTokens.of(context);
-    final isWindows = theme.platform == TargetPlatform.windows;
-    final secondaryButtonExtent = isWindows ? 40.0 : 48.0;
-    final primaryButtonExtent = isWindows ? 44.0 : 48.0;
     final textScaler = MediaQuery.textScalerOf(context);
     double lineHeight(
       TextStyle? style,
@@ -235,69 +425,25 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
         alignment: AlignmentDirectional.centerStart,
         child: FractionallySizedBox(
           widthFactor: widthFactor,
-          child: ShimmerContainer(height: barHeight, borderRadius: 4),
+          child: ShimmerContainer(
+            height: barHeight,
+            borderRadius: AppRadius.micro,
+          ),
         ),
       ),
     );
 
-    Widget controlSlot({required double slotSize, required Widget icon}) =>
-        SizedBox.square(
-          dimension: slotSize,
-          child: Center(child: icon),
-        );
-
-    Widget buildControls(double maxWidth) {
-      final narrow = maxWidth < 260;
-      final primarySize = narrow ? 44.0 : primaryButtonExtent;
-      final secondarySize = narrow
-          ? ((maxWidth - primarySize) / 4).clamp(28.0, 36.0)
-          : secondaryButtonExtent;
-      final prev = controlSlot(
-        slotSize: secondarySize,
-        icon: Icon(
-          Icons.skip_previous_rounded,
-          size: 22,
-          color: placeholderColor,
-        ),
-      );
-      final play = controlSlot(
-        slotSize: primarySize,
-        icon: Icon(
-          Icons.play_circle_fill_rounded,
-          size: narrow ? 28 : 32,
-          color: placeholderColor,
-        ),
-      );
-      final next = controlSlot(
-        slotSize: secondarySize,
-        icon: Icon(Icons.skip_next_rounded, size: 22, color: placeholderColor),
-      );
-      final add = controlSlot(
-        slotSize: secondarySize,
-        icon: PlaylistIcon.add(size: 22, color: placeholderColor),
-      );
-      final collect = controlSlot(
-        slotSize: secondarySize,
-        icon: Icon(
-          Icons.star_border_rounded,
-          size: 22,
-          color: placeholderColor,
-        ),
-      );
-      if (narrow) {
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [prev, play, next, add, collect],
-        );
-      }
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [prev, play, next]),
-          Row(mainAxisSize: MainAxisSize.min, children: [add, collect]),
-        ],
-      );
-    }
+    Widget buildControls(double maxWidth) => IconTheme.merge(
+      data: IconThemeData(color: placeholderColor, size: _recommendationIconSize),
+      child: _recommendationControls(context, maxWidth, const [
+        Icon(Icons.skip_previous_rounded),
+        Icon(Icons.play_circle_fill_rounded),
+        Icon(Icons.skip_next_rounded),
+        Icon(Icons.not_interested_rounded),
+        PlaylistIcon.add(),
+        Icon(Icons.star_border_rounded),
+      ]),
+    );
 
     return ExcludeSemantics(
       child: LayoutBuilder(
@@ -310,7 +456,7 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
           final coverHeight = coverWidth / kStandardCoverAspectRatio;
           final controlsWidth = compact
               ? box.maxWidth
-              : math.max(0.0, box.maxWidth - coverWidth - 12);
+              : math.max(0.0, box.maxWidth - coverWidth - AppSpacing.sm);
           final controls = buildControls(controlsWidth);
           final skeletonContent = Column(
             mainAxisSize: MainAxisSize.min,
@@ -324,9 +470,9 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
                         Padding(
                           padding: const EdgeInsetsDirectional.fromSTEB(
                             0,
-                            4,
-                            6,
-                            4,
+                            AppSpacing.xxs,
+                            AppSpacing.tight,
+                            AppSpacing.xxs,
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -382,7 +528,7 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
                       ],
                     ),
                   ),
-                  const SizedBox(width: 12),
+                  const SizedBox(width: AppSpacing.sm),
                   SizedBox(
                     key: const ValueKey('my-banner-skeleton-cover'),
                     width: coverWidth,
@@ -407,11 +553,13 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
             width: box.maxWidth,
             child: OverflowBox(
               fit: OverflowBoxFit.deferToChild,
-              minWidth: box.maxWidth + 12,
-              maxWidth: box.maxWidth + 12,
+              minWidth: box.maxWidth + 2 * AppSpacing.tight,
+              maxWidth: box.maxWidth + 2 * AppSpacing.tight,
               child: ShimmerLoader(
                 child: Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 6),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: AppSpacing.tight,
+                  ),
                   child: skeletonContent,
                 ),
               ),
@@ -504,8 +652,9 @@ class _RecommendationBannerState extends ConsumerState<_RecommendationBanner> {
 }
 
 class _BannerWork extends ConsumerStatefulWidget {
-  const _BannerWork({super.key, required this.work});
+  const _BannerWork({super.key, required this.work, this.onSkip});
   final CollectionWork work;
+  final VoidCallback? onSkip;
   @override
   ConsumerState<_BannerWork> createState() => _BannerWorkState();
 }
@@ -523,12 +672,16 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
 
   Future<void> _prepare(CollectionWork work) async {
     try {
-      final tracks = await collectionTracks(
-        work,
-        ref.read(libraryFacadeProvider),
-        ref.read(asmrLibraryControllerProvider),
-        ref.read(undoableRemovalServiceProvider).state,
-      );
+      final tracks = work.lan != null
+          ? await ref
+                .read(remoteLibraryControllerProvider)
+                .loadPlayableTracks(work.lan!)
+          : await collectionTracks(
+              work,
+              ref.read(libraryFacadeProvider),
+              ref.read(asmrLibraryControllerProvider),
+              ref.read(undoableRemovalServiceProvider).state,
+            );
       if (!mounted) return;
       _tracks = tracks;
       for (final (i, track) in tracks.indexed) {
@@ -642,15 +795,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
     }
 
     Widget buildControls(double maxWidth) {
-      final narrow = maxWidth < 260;
-      final isWindows = Theme.of(context).platform == TargetPlatform.windows;
-      const primarySize = 44.0;
-      final secondarySize = narrow
-          ? ((maxWidth - primarySize) / 4).clamp(28.0, 36.0)
-          : 40.0;
-      final tapTargetSize = (isWindows || narrow)
-          ? MaterialTapTargetSize.shrinkWrap
-          : MaterialTapTargetSize.padded;
+      final sizes = _recommendationButtonSizes(context, maxWidth);
       Widget button(
         String label,
         IconData icon,
@@ -658,19 +803,20 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         bool primary = false,
       }) => IconButton(
         style: appCompactIconButtonStyle(
-          size: primary ? primarySize : secondarySize,
-          iconSize: primary ? (narrow ? 28 : 32) : 22,
-          tapTargetSize: tapTargetSize,
+          size: primary ? sizes.primary : sizes.secondary,
+          iconSize: _recommendationIconSize,
+          tapTargetSize: sizes.padded
+              ? MaterialTapTargetSize.padded
+              : MaterialTapTargetSize.shrinkWrap,
         ),
         tooltip: i18n.tr(label),
         onPressed: action,
         icon: icon == Icons.playlist_add_rounded
-            ? const PlaylistIcon.add(size: 22)
+            ? const PlaylistIcon.add(size: _recommendationIconSize)
             : Icon(
                 icon,
-                size: primary ? (narrow ? 28 : 32) : 22,
-                color:
-                    (primary || icon == Icons.star_rounded) && action != null
+                size: _recommendationIconSize,
+                color: (primary || icon == Icons.star_rounded) && action != null
                     ? Theme.of(context).colorScheme.primary
                     : null,
               ),
@@ -699,6 +845,11 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         Icons.skip_next_rounded,
         index + 1 < _tracks.length && !_busy ? () => move(index + 1) : null,
       );
+      final skip = button(
+        'my_skip_pick',
+        Icons.not_interested_rounded,
+        _busy ? null : widget.onSkip,
+      );
       final add = button(
         'collection_add_playlist',
         Icons.playlist_add_rounded,
@@ -715,19 +866,9 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
             ? () => chooseWorkGroups(context, ref, [work])
             : null,
       );
-      if (narrow) {
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [prev, play, next, add, collect],
-        );
-      }
-      return Row(
-        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-        children: [
-          Row(mainAxisSize: MainAxisSize.min, children: [prev, play, next]),
-          Row(mainAxisSize: MainAxisSize.min, children: [add, collect]),
-        ],
-      );
+      return _recommendationControls(context, maxWidth, [
+        prev, play, next, skip, add, collect,
+      ]);
     }
 
     return LayoutBuilder(
@@ -736,7 +877,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         final cover = math.min(220.0, box.maxWidth * (compact ? .36 : .34));
         final controlsWidth = compact
             ? box.maxWidth
-            : math.max(0.0, box.maxWidth - cover - 12);
+            : math.max(0.0, box.maxWidth - cover - AppSpacing.sm);
         final controls = buildControls(controlsWidth);
         return Column(
           mainAxisSize: MainAxisSize.min,
@@ -755,9 +896,9 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                         child: Padding(
                           padding: const EdgeInsetsDirectional.fromSTEB(
                             0,
-                            4,
-                            6,
-                            4,
+                            AppSpacing.xxs,
+                            AppSpacing.tight,
+                            AppSpacing.xxs,
                           ),
                           child: AppLoadingTitle(
                             loading:
@@ -788,6 +929,9 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                         )
                       else
                         TextButton(
+                          style: appCompactTextButtonStyle(
+                            platform: Theme.of(context).platform,
+                          ),
                           onPressed: () {
                             setState(() => _loading = true);
                             unawaited(_prepare(work));
@@ -803,7 +947,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
+                const SizedBox(width: AppSpacing.sm),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(
                     AppDesignTokens.of(context).radiusSmall,

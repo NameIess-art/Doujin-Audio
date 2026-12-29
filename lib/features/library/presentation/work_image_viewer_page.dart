@@ -997,8 +997,12 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                           onPressed: _isSettingCover || isCurrentCover
                               ? null
                               : _handleSetAsCover,
-                          style: IconButton.styleFrom(
-                            disabledForegroundColor: cs.onSurface,
+                          style: ButtonStyle(
+                            foregroundColor: WidgetStateProperty.resolveWith(
+                              (states) => states.contains(WidgetState.disabled)
+                                  ? cs.onSurface
+                                  : null,
+                            ),
                           ),
                           icon: isCurrentCover
                               ? SizedBox.square(

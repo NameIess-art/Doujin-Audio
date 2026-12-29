@@ -63,7 +63,7 @@ class _CountdownCard extends ConsumerWidget {
             : null,
       ),
       child: Padding(
-        padding: EdgeInsets.all(compact ? 14 : 24),
+        padding: EdgeInsets.all(compact ? AppSpacing.sm : AppSpacing.lg),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
@@ -107,7 +107,7 @@ class _CountdownCard extends ConsumerWidget {
                   ),
                 ],
               ),
-              const SizedBox(height: 18),
+              const SizedBox(height: AppSpacing.md),
             ],
             Center(
               child: Consumer(
@@ -148,7 +148,7 @@ class _CountdownCard extends ConsumerWidget {
             if (!timerExpired &&
                 !waitingTrigger &&
                 !showAutoResumeCountdown) ...[
-              SizedBox(height: compact ? 10 : 14),
+              SizedBox(height: compact ? AppSpacing.xs : AppSpacing.sm),
               Center(
                 child: Consumer(
                   builder: (context, ref, _) {
@@ -218,8 +218,8 @@ class _CountdownCard extends ConsumerWidget {
                                               AppControlMetrics.chipMinHeight,
                                         ),
                                         padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 6,
+                                          horizontal: AppSpacing.xs,
+                                          vertical: AppSpacing.tight,
                                         ),
                                         child: FittedBox(
                                           fit: BoxFit.scaleDown,
@@ -277,7 +277,9 @@ class _CountdownCard extends ConsumerWidget {
                   }
 
                   return Padding(
-                    padding: EdgeInsets.only(top: compact ? 12 : 16),
+                    padding: EdgeInsets.only(
+                      top: compact ? AppSpacing.sm : AppSpacing.md,
+                    ),
                     child: compact
                         ? Wrap(
                             alignment: WrapAlignment.center,

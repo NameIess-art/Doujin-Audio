@@ -27,6 +27,23 @@ AudioDetail _detail({
 }
 
 void main() {
+  test('DLsite codes preserve prefixes and normalize numeric input', () {
+    for (final prefix in AudioDetail.workCodePrefixes) {
+      final code = '${prefix}00123456';
+      final input = 'folder_${code.toLowerCase()}_title';
+      expect(AudioDetail.findRjCodeInText(input), code);
+      expect(
+        DlsiteMetadataQuery.fromDetail(_detail(rjCode: input)).rjCode,
+        code,
+      );
+      expect(AudioDetail.rjCodeDigits(code), '00123456');
+      expect(AudioDetail.parseWorkCode(code.toLowerCase()), code);
+    }
+    expect(AudioDetail.parseWorkCode('00123456'), 'RJ00123456');
+    expect(AudioDetail.findRjCodeInText('VJ12345'), isNull);
+    expect(AudioDetail.parseWorkCode('XX123456'), isNull);
+  });
+
   test('metadata is missing when any supported work field is empty', () {
     expect(_detail().hasMissingMetadata, isFalse);
     expect(_detail(rjCode: '').hasMissingMetadata, isTrue);

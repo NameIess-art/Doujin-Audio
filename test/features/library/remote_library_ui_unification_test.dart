@@ -1109,7 +1109,7 @@ void main() {
       final header = find.widgetWithText(AppEditPanelHeader, openLabel);
       expect(
         tester.getTopLeft(sourceRow).dy - tester.getBottomLeft(header).dy,
-        closeTo(AppSpacing.md, 0.1),
+        closeTo(AppControlMetrics.dialogSectionGap, 0.1),
       );
       final delete = find.descendant(of: sourceRow, matching: find.byTooltip(i18n.tr('remove')));
       await _tapAndSettle(tester, delete);

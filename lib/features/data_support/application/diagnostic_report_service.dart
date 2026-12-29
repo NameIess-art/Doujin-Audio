@@ -8,6 +8,9 @@ import '../../../core/cache/app_cache_service.dart';
 import '../../../core/persistence/app_database.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/platform/update_platform_service.dart';
+import '../../../core/platform/windows_desktop_service.dart';
+import '../../player/application/windows_playback_bridge.dart';
+import '../../settings/application/settings_repository.dart';
 import '../../settings/application/permission_status_service.dart';
 import '../../../core/platform/power_platform_service.dart';
 
@@ -19,6 +22,8 @@ class DiagnosticReportService {
     Future<List<File>> Function()? logFilesProvider,
     Future<BackgroundRunDiagnostics?> Function()?
     backgroundRunDiagnosticsProvider,
+    Future<Map<String, Object?>> Function()? databaseDiagnosticsProvider,
+    Future<Map<String, Object?>> Function()? windowsDiagnosticsProvider,
     String? platformName,
     String? platformVersion,
   }) : _permissionStatusService =
@@ -31,6 +36,11 @@ class DiagnosticReportService {
        _backgroundRunDiagnosticsProvider =
            backgroundRunDiagnosticsProvider ??
            PowerPlatformService().getBackgroundRunDiagnostics,
+       _databaseDiagnostics =
+           databaseDiagnosticsProvider ??
+           AppDatabase.instance.loadDiagnosticsSummary,
+       _windowsDiagnostics =
+           windowsDiagnosticsProvider ?? _readWindowsDiagnostics,
        _platformName = platformName ?? Platform.operatingSystem,
        _platformVersion = platformVersion ?? Platform.operatingSystemVersion;
 
@@ -40,6 +50,38 @@ class DiagnosticReportService {
   final Future<List<File>> Function() _logFilesProvider;
   final Future<BackgroundRunDiagnostics?> Function()
   _backgroundRunDiagnosticsProvider;
+  final Future<Map<String, Object?>> Function() _databaseDiagnostics;
+  final Future<Map<String, Object?>> Function() _windowsDiagnostics;
+
+  static Future<Map<String, Object?>> _readWindowsDiagnostics() async {
+    final desktop = WindowsDesktopService.instance;
+    final result = <String, Object?>{
+      ...WindowsPlaybackBridge.videoDiagnostics,
+      ...SettingsRepository.windowsDiagnosticSettings(),
+    };
+    try {
+      result['hotkeys'] = await desktop.getHotkeyStatus();
+    } catch (_) {
+      result['hotkeys'] = {'errorCode': 'hotkeys_unavailable'};
+    }
+    try {
+      result['launchAtStartup'] = await desktop.getLaunchAtStartup();
+    } catch (_) {
+      result['launchAtStartup'] = null;
+    }
+    return result;
+  }
+
+  static Future<Map<String, Object?>> _collect(
+    Future<Map<String, Object?>> Function() provider,
+  ) async {
+    try {
+      return await provider();
+    } catch (_) {
+      return {'errorCode': 'unavailable'};
+    }
+  }
+
   final String _platformName;
   final String _platformVersion;
 
@@ -56,6 +98,9 @@ class DiagnosticReportService {
       'appVersion': '${version.versionName}+${version.buildNumber}',
       'platform': _platformName,
       'platformVersion': _platformVersion,
+      'databaseDiagnostics': await _collect(_databaseDiagnostics),
+      if (_platformName == 'windows')
+        'windows': await _collect(_windowsDiagnostics),
       'databaseSchemaVersion': AppDatabase.schemaVersion,
       'applicationCacheBytes': cacheBytes,
       'permissions': {
@@ -81,6 +126,37 @@ class DiagnosticReportService {
       ? Isolate.run(() => _writeArchiveImpl(outputPath, report, logPaths))
       : _writeArchiveImpl(outputPath, report, logPaths);
 
+  static final _windowsPath = RegExp(
+    r'''(?:[A-Za-z]:\\|\\\\[^\\\s'"]+\\)[^\r\n'"<>|]*''',
+  );
+  static final _windowsForwardPath = RegExp(
+    r'''\b[A-Za-z]:/[^\s'"<>|]+''',
+  );
+  static final _unixUserPath = RegExp(
+    r'''(?:/(?:storage|sdcard|Users|home|data/user|data/data|mnt/user)/)[^\s'"<>|]+''',
+    caseSensitive: false,
+  );
+  static final _uriFileOrContent = RegExp(
+    r'''(?:file|content)://[^\s'"<>|]+''',
+    caseSensitive: false,
+  );
+
+  static String sanitizeForExport(String raw) {
+    var sanitized = AppLogService.sanitize(raw);
+    sanitized = sanitized.replaceAll(_uriFileOrContent, '[REDACTED_URI]');
+    sanitized = sanitized.replaceAll(_windowsPath, '[REDACTED_PATH]');
+    sanitized = sanitized.replaceAll(_windowsForwardPath, '[REDACTED_PATH]');
+    sanitized = sanitized.replaceAll(_unixUserPath, '[REDACTED_PATH]');
+    return sanitized;
+  }
+
+  static String _errorCodeForLogRead(Object error) {
+    if (error is PathNotFoundException) return 'file_not_found';
+    if (error is PathAccessException) return 'file_access_denied';
+    if (error is FileSystemException) return 'file_system_error';
+    return 'file_read_error';
+  }
+
   static Future<void> _writeArchiveImpl(
     String outputPath,
     Map<String, Object?> report,
@@ -95,11 +171,11 @@ class DiagnosticReportService {
       );
       final fileName = nonEmptySegments.isNotEmpty
           ? nonEmptySegments.last
-          : logPath;
+          : 'unknown.log';
       try {
         if (!await logFile.exists()) continue;
         final rawBytes = await logFile.readAsBytes();
-        final sanitized = AppLogService.sanitize(
+        final sanitized = sanitizeForExport(
           utf8.decode(rawBytes, allowMalformed: true),
         );
         final bytes = utf8.encode(sanitized);
@@ -109,7 +185,7 @@ class DiagnosticReportService {
       } on Object catch (error) {
         logReadErrors.add(<String, String>{
           'file': fileName,
-          'error': AppLogService.sanitize(error.toString()),
+          'errorCode': _errorCodeForLogRead(error),
         });
       }
     }
@@ -137,7 +213,11 @@ class DiagnosticReportService {
     if (!await directory.exists()) return const <File>[];
     return directory
         .list(followLinks: false)
-        .where((entity) => entity is File)
+        .where((entity) {
+          if (entity is! File) return false;
+          final lower = entity.path.toLowerCase();
+          return lower.endsWith('.log') || lower.endsWith('.txt');
+        })
         .cast<File>()
         .toList();
   }

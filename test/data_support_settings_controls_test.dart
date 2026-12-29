@@ -16,6 +16,7 @@ import 'package:doujin_audio/core/ui/ui_operation_service.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/widgets/app_settings_action_tile.dart';
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
 import 'package:doujin_audio/features/data_support/application/cross_platform_sync_service.dart';
 import 'package:doujin_audio/features/data_support/domain/cross_platform_sync_models.dart';
@@ -38,6 +39,8 @@ void main() {
     ValueKey('data-support-restore-backup'),
     ValueKey('data-support-lan-sync'),
     ValueKey('data-support-webdav-sync'),
+    ValueKey('data-support-export-sync-file'),
+    ValueKey('data-support-import-sync-file'),
     ValueKey('data-support-export-diagnostics'),
     ValueKey('data-support-privacy-summary'),
   ];
@@ -84,6 +87,58 @@ void main() {
     await operationService.dispose();
     messenger.setMockMethodCallHandler(storageChannel, null);
     messenger.setMockStreamHandler(storageEvents, null);
+  });
+
+  testWidgets('manual sync appears for LAN and reports missing peers', (
+    tester,
+  ) async {
+    final language = AppLanguageProvider();
+    final sync = CrossPlatformSyncService();
+    final remote = RemoteLibraryController(syncService: sync);
+    await remote.setLanSyncEnabled(true);
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLanguageProviderInstanceProvider.overrideWithValue(language),
+          uiOperationServiceProvider.overrideWithValue(operationService),
+          appUpdateServiceProvider.overrideWithValue(AppUpdateService()),
+          crossPlatformSyncServiceProvider.overrideWith((ref) => sync),
+          remoteLibraryControllerProvider.overrideWith((ref) => remote),
+        ],
+        child: const MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(child: DataSupportSettingsControls()),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+    final action = find.byKey(const ValueKey('data-support-sync-now'));
+    await tester.ensureVisible(action);
+    await tester.tap(action);
+    await tester.pumpAndSettle();
+    expect(
+      find.text(language.tr('cross_platform_sync_no_sources')),
+      findsOneWidget,
+    );
+    final pending = Completer<CrossPlatformSyncSummary>();
+    final run = sync.syncNow(lanSources: {'offline': () => pending.future});
+    await tester.pump();
+    expect(tester.widget<AppSettingsActionTile>(action).busy, isTrue);
+    expect(tester.widget<AppSettingsActionTile>(action).onTap, isNull);
+    pending.completeError(StateError('offline'));
+    await run;
+    await tester.pumpAndSettle();
+    expect(tester.widget<AppSettingsActionTile>(action).busy, isFalse);
+    expect(
+      find.textContaining(language.tr('cross_platform_sync_failed_sources', {
+        'sources': language.tr('cross_platform_sync_lan_name'),
+      })),
+      findsOneWidget,
+    );
+    await remote.setLanSyncEnabled(false);
+    await tester.pumpAndSettle();
+    expect(action, findsNothing);
   });
 
   testWidgets(
@@ -148,7 +203,7 @@ void main() {
         final gap =
             tester.getTopLeft(cards.at(index + 1)).dy -
             tester.getBottomRight(cards.at(index)).dy;
-        expect(gap, closeTo(3, 0.001));
+        expect(gap, closeTo(AppSpacing.xxs, 0.001));
       }
       final firstCard = find.byKey(cardKeys.first);
       final firstCardContext = tester.element(firstCard);
@@ -845,7 +900,10 @@ void main() {
     final other = find.byKey(
       const ValueKey('data-support-storage-segment-other'),
     );
-    expect(tester.getRect(other).left - cacheRect.right, closeTo(1.5, 0.01));
+    expect(
+      tester.getRect(other).left - cacheRect.right,
+      closeTo(AppSpacing.micro, 0.01),
+    );
 
     cacheBytes = 0;
     await operationService.run<void>(
@@ -1036,6 +1094,7 @@ class _InspectOnlyFileService extends DataSupportFileService {
     required CrossPlatformSyncService syncService,
     bool syncAccountAndPortableSettings = false,
     BackupInspectionResult? inspection,
+    String? passphrase,
   }) async {
     merging = syncAccountAndPortableSettings;
     await finishMerge.future;
@@ -1057,8 +1116,10 @@ class _InspectOnlyFileService extends DataSupportFileService {
       PlatformFile(name: 'test.dabackup', size: 64, path: '/test.dabackup');
 
   @override
-  Future<BackupInspectionResult> inspectBackupPath(String sourcePath) async =>
-      nextInspection!;
+  Future<BackupInspectionResult> inspectBackupPath(
+    String sourcePath, {
+    String? passphrase,
+  }) async => nextInspection!;
 }
 
 class _NoopRuntime implements AppRuntimeLifecycle {

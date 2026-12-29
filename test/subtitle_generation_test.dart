@@ -34,6 +34,31 @@ void main() {
       SubtitleLanguage.other,
     );
     expect(classifySubtitleLanguage(cues('はい')), SubtitleLanguage.unknown);
+    expect(detectSubtitleSourceLanguage(cues('お姉ちゃん、今日は一緒に寝ましょうね。')), 'ja');
+    expect(detectSubtitleSourceLanguage(cues('今天晚上一起听雨声吧，慢慢放松。')), 'zh');
+    expect(
+      detectSubtitleSourceLanguage(
+        cues('This is an English subtitle with plenty of words.'),
+      ),
+      'en',
+    );
+    expect(detectSubtitleSourceLanguage(cues('...')), 'auto');
+  });
+
+  test('subtitle target and source language normalization supports multi-direction', () {
+    expect(normalizeSubtitleTargetLanguage('zh'), 'zh');
+    expect(normalizeSubtitleTargetLanguage('zh-CN'), 'zh');
+    expect(normalizeSubtitleTargetLanguage('zh-TW'), 'zh-TW');
+    expect(normalizeSubtitleTargetLanguage('en'), 'en');
+    expect(normalizeSubtitleTargetLanguage('ja'), 'ja');
+    expect(normalizeSubtitleTargetLanguage('fr'), isNull);
+    expect(subtitleTranslationApiTarget('zh'), 'zh-CN');
+    expect(subtitleTranslationApiTarget('zh-TW'), 'zh-TW');
+    expect(subtitleTranslationApiTarget('ja'), 'ja');
+    expect(normalizeSubtitleSourceLanguage(null), 'auto');
+    expect(normalizeSubtitleSourceLanguage('ja-JP'), 'ja');
+    expect(normalizeSubtitleSourceLanguage('zh-CN'), 'zh');
+    expect(normalizeSubtitleSourceLanguage('en-US'), 'en');
   });
 
   test('32-bit Android reports why subtitle generation is unavailable', () {

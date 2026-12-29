@@ -44,6 +44,15 @@ class DesktopIntegration {
   void AddTray(bool explorer_restarted = false);
   void RemoveTray(bool wait_for_completion = false);
   void ShowTrayMenu();
+  void SetTrayTooltip(std::wstring text);
+  void SetTrayLabels(const flutter::EncodableMap& args);
+  bool close_to_tray_ = true;
+  bool muted_ = false;
+  bool subtitle_visible_ = false;
+  bool private_playback_ = false;
+  std::wstring timer_summary_;
+  std::array<std::wstring, 5> extra_labels_ = {
+      L"Mute", L"Subtitle overlay", L"Mini player", L"Private playback", L"Cancel timer"};
   void ShowSystemMenu(POINT point);
   void SetFullscreen(bool enabled);
   void SetFloatingPlayer(bool enabled);

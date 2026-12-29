@@ -242,6 +242,56 @@ class NativePlaybackFocusRecoveryCoordinatorTest {
         )
         assertFalse(coordinator.isPending("a"))
     }
+
+    @Test
+    fun `headphone reconnect resumes recently disconnected sessions within window`() {
+        var now = 10_000L
+        val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a", "b"))
+        host.behavior = host.behavior.copy(
+            pauseOnAudioDeviceDisconnect = true,
+            resumeOnHeadphoneReconnect = true
+        )
+        val focus = FakeAudioFocusAccess(isHeld = true)
+        val coordinator = NativePlaybackFocusRecoveryCoordinator(host, focus) { now }
+
+        coordinator.onAudioDeviceDisconnected()
+        assertEquals(listOf("a", "b"), host.paused)
+
+        // Idle focus abandon preserves the 10-minute headphone reconnect window.
+        coordinator.abandon("idle_no_playback", preserveDisconnectResume = true)
+        assertTrue(coordinator.hasActiveDisconnectPendingResume())
+
+        now += 60_000L
+        assertTrue(coordinator.onHeadphoneRouteConnected())
+        assertEquals(listOf("a", "b"), host.played)
+
+        // Calling reconnect again without another disconnect is a no-op.
+        assertFalse(coordinator.onHeadphoneRouteConnected())
+        assertEquals(listOf("a", "b"), host.played)
+    }
+
+    @Test
+    fun `headphone reconnect does not resume after window expires or when disabled`() {
+        var now = 10_000L
+        val host = FakeFocusRecoveryHost(activeIds = linkedSetOf("a"))
+        host.behavior = host.behavior.copy(
+            pauseOnAudioDeviceDisconnect = true,
+            resumeOnHeadphoneReconnect = true
+        )
+        val focus = FakeAudioFocusAccess(isHeld = true)
+        val coordinator = NativePlaybackFocusRecoveryCoordinator(host, focus) { now }
+
+        coordinator.onAudioDeviceDisconnected()
+        now += 11 * 60 * 1000L
+        assertFalse(coordinator.onHeadphoneRouteConnected())
+        assertTrue(host.played.isEmpty())
+
+        host.behavior = host.behavior.copy(resumeOnHeadphoneReconnect = false)
+        coordinator.onAudioDeviceDisconnected()
+        now += 5_000L
+        assertFalse(coordinator.onHeadphoneRouteConnected())
+        assertTrue(host.played.isEmpty())
+    }
 }
 
 private class FakeAudioFocusAccess(

@@ -147,5 +147,12 @@ class _AsmrAccountButton extends ConsumerWidget {
   }
 }
 
-String _asmrCategoryLabelKey(AsmrCategoryType category) =>
-    'asmr_category_${category.name}';
+String _asmrCategoryLabel(
+  AppLanguageProvider i18n,
+  AsmrCategoryType category, {
+  required bool? ascending,
+}) {
+  final label = i18n.tr('asmr_category_${category.name}');
+  if (ascending == null || !_canSortAsmrCategory(category)) return label;
+  return '$label ${ascending ? '\u2191' : '\u2193'}';
+}

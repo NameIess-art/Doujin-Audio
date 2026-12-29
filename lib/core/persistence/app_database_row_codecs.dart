@@ -613,6 +613,11 @@ Map<String, dynamic> _sessionAudioEffectsRow(PlaybackSessionRecord session) => {
   'eq_preset_id': session.audioEffects.eqPresetId,
   'panning': session.audioEffects.panning,
   'front_back': session.audioEffects.frontBack,
+  'pitch': session.audioEffects.pitch,
+  'stereo_width': session.audioEffects.stereoWidth,
+  'peak_limiter_enabled': session.audioEffects.peakLimiterEnabled ? 1 : 0,
+  'auto_orbit_enabled': session.audioEffects.autoOrbitEnabled ? 1 : 0,
+  'auto_orbit_speed': session.audioEffects.autoOrbitSpeed,
 };
 
 void _writeSessionDetailsToBatch(
@@ -1017,6 +1022,11 @@ AudioEffectsRecord _sessionAudioEffectsFromRow(
     eqBandLevels: Map<int, double>.unmodifiable(levels),
     panning: (row['panning'] as num?)?.toDouble() ?? 0.0,
     frontBack: (row['front_back'] as num?)?.toDouble() ?? 0.0,
+    pitch: (row['pitch'] as num?)?.toDouble() ?? 1.0,
+    stereoWidth: (row['stereo_width'] as num?)?.toDouble() ?? 1.0,
+    peakLimiterEnabled: (row['peak_limiter_enabled'] as int? ?? 0) == 1,
+    autoOrbitEnabled: (row['auto_orbit_enabled'] as int? ?? 0) == 1,
+    autoOrbitSpeed: (row['auto_orbit_speed'] as num?)?.toDouble() ?? 1.0,
   );
 }
 

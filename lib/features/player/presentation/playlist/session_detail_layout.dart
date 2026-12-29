@@ -1,4 +1,5 @@
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -94,7 +95,12 @@ class SessionDetailLayout extends StatelessWidget {
                   effectiveCompactLandscape ? 6 : 12,
                 )
               : overArtwork
-              ? const EdgeInsets.fromLTRB(16, 28, 16, 12)
+              ? const EdgeInsets.fromLTRB(
+                  AppSpacing.md,
+                  AppSpacing.xl,
+                  AppSpacing.md,
+                  AppSpacing.sm,
+                )
               : const EdgeInsetsDirectional.fromSTEB(76, 8, 20, 4),
           decoration: overArtwork
               ? const BoxDecoration(
@@ -569,9 +575,7 @@ class _PortraitDetailLayoutDelegate extends MultiChildLayoutDelegate {
         : max(0.0, remainingHeight - _portraitMinSubtitleHeight);
     final artwork = layoutChild(
       _PortraitDetailSlot.artwork,
-      fullWidth.copyWith(
-        maxHeight: min(expandedCoverHeight, maxArtworkHeight),
-      ),
+      fullWidth.copyWith(maxHeight: min(expandedCoverHeight, maxArtworkHeight)),
     );
     positionChild(_PortraitDetailSlot.artwork, Offset.zero);
     if (hasChild(_PortraitDetailSlot.heading)) {
@@ -794,9 +798,14 @@ class _LandscapeDetailLayoutDelegate extends MultiChildLayoutDelegate {
       Offset(secondaryLeft, secondaryTop),
     );
 
+    // The collapsed controls sit below the subtitles. Only reserve the rail
+    // while it extends into the subtitle viewport.
+    final detailsWidth = secondaryTop >= detailsTop + detailsHeight
+        ? max(0.0, contentLeft + contentWidth - detailsLeft)
+        : rightWidth;
     layoutChild(
       _LandscapeDetailSlot.details,
-      BoxConstraints.tight(Size(rightWidth, detailsHeight)),
+      BoxConstraints.tight(Size(detailsWidth, detailsHeight)),
     );
     positionChild(
       _LandscapeDetailSlot.details,

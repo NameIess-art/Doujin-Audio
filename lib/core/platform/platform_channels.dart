@@ -85,6 +85,7 @@ abstract final class NativePlaybackMethod {
   static const String updateArtwork = 'updateArtwork';
   static const String updatePlaybackSubtitle = 'updatePlaybackSubtitle';
   static const String setAudioEffects = 'setAudioEffects';
+  static const String setAbLoop = 'setAbLoop';
   static const String setFadeMultiplier = 'setFadeMultiplier';
   static const String setStopAfterCurrentTrack = 'setStopAfterCurrentTrack';
   static const String removeSession = 'removeSession';

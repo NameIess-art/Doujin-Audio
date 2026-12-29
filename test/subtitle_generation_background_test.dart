@@ -42,6 +42,7 @@ class _FakeSubtitleAiEngine extends SubtitleAiEngine {
     List<SubtitleCue> source,
     String targetLanguage, {
     required String trackPath,
+    String? sourceLanguage,
     void Function(SubtitleTaskProgress)? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,

@@ -6,12 +6,29 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/logging/app_log_service.dart';
+import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/data_support/application/diagnostic_report_service.dart';
 import 'package:doujin_audio/features/settings/application/permission_status_service.dart';
 import 'package:doujin_audio/features/settings/application/app_update_service.dart';
 import 'package:doujin_audio/core/platform/power_platform_service.dart';
 
 void main() {
+  TestWidgetsFlutterBinding.ensureInitialized();
+
+  test('database diagnostics only count known business tables', () async {
+    final db = await SqliteDatabase.open(inMemoryDatabasePath);
+    addTearDown(db.close);
+    await db.execute('CREATE TABLE tracks (title TEXT)');
+    await db.execute("INSERT INTO tracks VALUES ('private title')");
+    await db.execute('CREATE TABLE private_credentials (password TEXT)');
+    final summary = await AppDatabase.test(db).loadDiagnosticsSummary();
+    expect(summary, {
+      'dbBytes': 0,
+      'walBytes': 0,
+      'rowCounts': {'tracks': 1},
+    });
+  });
+
   test('exports a local diagnostic report with sanitized logs', () async {
     final directory = await createTempTestDir('diagnostic_test_');
     final logFile = File('${directory.path}/doujin_audio.log');
@@ -35,7 +52,20 @@ void main() {
             cleanerForceStopDetected: true,
             lastExitDescription: 'single-cleaner',
           ),
-      platformName: 'test',
+      databaseDiagnosticsProvider: () async => {
+        'dbBytes': 1024,
+        'walBytes': 0,
+        'rowCounts': {'tracks': 3},
+      },
+      windowsDiagnosticsProvider: () async => {
+        'hotkeys': {'toggle': true},
+        'networkRouteMode': 'system',
+        'videoRenderMode': 'software',
+        'videoHardwareAcceleration': false,
+        'launchAtStartup': false,
+        'closeBehavior': 'minimizeToTray',
+      },
+      platformName: 'windows',
       platformVersion: 'test-version',
     );
 
@@ -54,6 +84,9 @@ void main() {
     );
     expect(report['appVersion'], '1.2.3+4');
     expect(report['applicationCacheBytes'], 42);
+    expect(report['databaseDiagnostics']['rowCounts'], {'tracks': 3});
+    expect(report['windows']['networkRouteMode'], 'system');
+    expect(report['windows']['hotkeys']['toggle'], isTrue);
     expect(report['permissions'], containsPair('exactAlarmsAllowed', true));
     expect(
       (report['backgroundRun']
@@ -89,7 +122,11 @@ void main() {
         ...utf8.encode('prefix '),
         0xFF,
         0xFE,
-        ...utf8.encode(' token=secret-value'),
+        ...utf8.encode(
+          r' token=secret-value url=https://alice:hunter2@dav.example.com/a.flac?sig=1 '
+          r"path='D:\PrivateAudio\RJ999999\01.flac' "
+          '/storage/emulated/0/Music/SecretWork/02.mp3',
+        ),
       ]);
 
       final unreadableLog = File('${directory.path}/locked.log');
@@ -109,6 +146,9 @@ void main() {
           unreadableLog,
         ],
         backgroundRunDiagnosticsProvider: () async => null,
+        databaseDiagnosticsProvider: () async =>
+            throw StateError('private/path'),
+        windowsDiagnosticsProvider: () async => fail('Windows-only provider'),
         platformName: 'test',
         platformVersion: 'test-version',
       );
@@ -133,16 +173,23 @@ void main() {
         archive.findFile('logs/malformed.log')!.content as List<int>,
       );
 
+      expect(report, isNot(contains('windows')));
+      expect(report['databaseDiagnostics'], {'errorCode': 'unavailable'});
+      expect(jsonEncode(report), isNot(contains('private/path')));
+      expect(jsonEncode(report), isNot(contains(unreadableLog.path)));
       expect(flushedContent, contains('fresh_unflushed_entry'));
       expect(malformedContent, contains('prefix '));
       expect(malformedContent, contains('token=[REDACTED]'));
       expect(malformedContent, isNot(contains('secret-value')));
+      expect(malformedContent, isNot(contains('alice:hunter2')));
+      expect(malformedContent, isNot(contains('PrivateAudio')));
+      expect(malformedContent, isNot(contains('SecretWork')));
       expect(archive.findFile('logs/locked.log'), isNull);
       final errors = report['logReadErrors'] as List<dynamic>;
       expect(errors, hasLength(1));
       expect(
-        (errors.single as Map<String, dynamic>)['file'],
-        'locked.log',
+        errors.single,
+        {'file': 'locked.log', 'errorCode': 'file_system_error'},
       );
     },
   );

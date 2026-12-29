@@ -294,8 +294,9 @@ internal class PowerMethodHandler(
     }
 
     private fun openBackgroundRunSettings(): Boolean {
-        if (Build.MANUFACTURER.equals("vivo", ignoreCase = true)) {
-            val openedVendorSettings = vivoBackgroundSettingsIntents().any(::openSettings)
+        val vendorIntents = vendorBackgroundSettingsIntents()
+        if (vendorIntents.isNotEmpty()) {
+            val openedVendorSettings = vendorIntents.any(::openSettings)
             if (openedVendorSettings) return true
         }
         if (!isIgnoringBatteryOptimizations() && openBatteryOptimizationSettings()) return true
@@ -419,7 +420,7 @@ internal class PowerMethodHandler(
             "batteryOptimizationExempt" to isIgnoringBatteryOptimizations(),
             "notificationsEnabled" to canPostNotifications(),
             "vendorBackgroundSettingsAvailable" to
-                vivoBackgroundSettingsIntents().any(::canOpenSettings),
+                vendorBackgroundSettingsIntents().any(::canOpenSettings),
             "sleepStandbyOptimizationEnabled" to sleepStandbyOptimizationEnabled,
             "screenOffFreezeEnabled" to screenOffFreezeEnabled,
             "lastExitReason" to lastExit?.reason,
@@ -448,9 +449,13 @@ internal class PowerMethodHandler(
         )
     }
 
-    private fun vivoBackgroundSettingsIntents(): List<Intent> {
-        return vivoBackgroundSettingsTargets(Build.MANUFACTURER).map { target ->
-            Intent(target.first).apply { setPackage(target.second) }
+    private fun vendorBackgroundSettingsIntents(): List<Intent> {
+        return vendorBackgroundSettingsTargets(Build.MANUFACTURER).map { target ->
+            if (target.activityClass != null) {
+                Intent().setClassName(target.packageName, target.activityClass)
+            } else {
+                Intent(target.action).apply { setPackage(target.packageName) }
+            }
         }
     }
 
@@ -551,6 +556,79 @@ private fun applicationExitSubReason(exitInfo: ApplicationExitInfo?): Int? {
         null
     } catch (_: SecurityException) {
         null
+    }
+}
+
+internal data class VendorBackgroundTarget(
+    val packageName: String,
+    val action: String? = null,
+    val activityClass: String? = null
+)
+
+internal fun vendorBackgroundSettingsTargets(
+    manufacturer: String
+): List<VendorBackgroundTarget> {
+    val vendor = manufacturer.trim().lowercase()
+    return when {
+        vendor.contains("vivo") || vendor.contains("iqoo") -> listOf(
+            VendorBackgroundTarget(
+                packageName = "com.iqoo.powersaving",
+                action = "com.iqoo.powersaving.battery.high.power.jump"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.vivo.permissionmanager",
+                action = "com.iqoo.secure.BGSTARTUPMANAGER"
+            )
+        )
+        vendor.contains("xiaomi") || vendor.contains("redmi") || vendor.contains("poco") -> listOf(
+            VendorBackgroundTarget(
+                packageName = "com.miui.powerkeeper",
+                activityClass = "com.miui.powerkeeper.ui.HiddenAppsConfigActivity"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.miui.securitycenter",
+                activityClass = "com.miui.permcenter.autostart.AutoStartManagementActivity"
+            )
+        )
+        vendor.contains("huawei") || vendor.contains("honor") -> listOf(
+            VendorBackgroundTarget(
+                packageName = "com.huawei.systemmanager",
+                activityClass = "com.huawei.systemmanager.appcontrol.activity.StartupAppControlActivity"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.huawei.systemmanager",
+                activityClass = "com.huawei.systemmanager.startupmgr.ui.StartupNormalAppListActivity"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.hihonor.systemmanager",
+                activityClass = "com.hihonor.systemmanager.appcontrol.activity.StartupAppControlActivity"
+            )
+        )
+        vendor.contains("oppo") || vendor.contains("oneplus") || vendor.contains("realme") -> listOf(
+            VendorBackgroundTarget(
+                packageName = "com.oplus.battery",
+                activityClass = "com.oplus.powermanager.fuelgaue.PowerUsageModelActivity"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.coloros.safecenter",
+                activityClass = "com.coloros.safecenter.startupapp.StartupAppListActivity"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.oneplus.security",
+                activityClass = "com.oneplus.security.chainlaunch.view.ChainLaunchAppListActivity"
+            )
+        )
+        vendor.contains("samsung") -> listOf(
+            VendorBackgroundTarget(
+                packageName = "com.samsung.android.lool",
+                activityClass = "com.samsung.android.sm.battery.ui.BatteryActivity"
+            ),
+            VendorBackgroundTarget(
+                packageName = "com.samsung.android.sm_cn",
+                activityClass = "com.samsung.android.sm.battery.ui.BatteryActivity"
+            )
+        )
+        else -> emptyList()
     }
 }
 

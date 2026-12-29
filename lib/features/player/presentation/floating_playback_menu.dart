@@ -107,7 +107,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                             child: Text(row.number, style: timeStyle),
                           ),
                   ),
-                  const SizedBox(width: 6),
+                  const SizedBox(width: AppSpacing.tight),
                   Expanded(
                     child: Text(
                       row.label,
@@ -125,7 +125,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                   ),
                   if (row.duration.isNotEmpty)
                     Padding(
-                      padding: const EdgeInsets.only(left: 6),
+                      padding: const EdgeInsets.only(left: AppSpacing.tight),
                       child: Text(row.duration, style: timeStyle),
                     ),
                   if (selected && row.number.isEmpty)
@@ -178,7 +178,7 @@ class _FloatingMenuState extends State<_FloatingMenu> {
         child: Column(
           children: [
             Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+              padding: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
               child: Row(
                 children: [
                   _FloatingControl(
@@ -214,8 +214,8 @@ class _FloatingMenuState extends State<_FloatingMenu> {
                   child: ListView.builder(
                     controller: _scroll,
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 6,
+                      horizontal: AppSpacing.xs,
+                      vertical: AppSpacing.tight,
                     ),
                     itemExtent: _rowHeight,
                     itemCount: widget.count,

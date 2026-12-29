@@ -24,6 +24,7 @@ void main() {
         'en_US': 'Library in the Rain',
       };
       final locales = <String?>[];
+      final requests = <Uri>[];
       server.listen((request) async {
         if (request.uri.path == '/suggest/') {
           request.response.write(
@@ -36,9 +37,10 @@ void main() {
         } else if (request.uri.path.endsWith('product.json')) {
           final locale = request.uri.queryParameters['locale'];
           locales.add(locale);
+          requests.add(request.uri);
           request.response.write(
             jsonEncode({
-              'workno': rjCode,
+              'workno': request.uri.queryParameters['workno'],
               'work_name': titles[locale] ?? titles['ja_JP'],
               'maker_name': 'Circle',
               'genres': [
@@ -76,6 +78,12 @@ void main() {
       );
       expect((await service.fetchByRjCode(rjCode)).workTitle, titles['ja_JP']);
       expect(locales, ['zh_CN', 'ja_JP', 'en_US']);
+      for (final (code, site) in [('VJ000123', 'pro'), ('BJ000123', 'books')]) {
+        final fetched = await service.fetchByRjCode(code.toLowerCase());
+        expect(fetched.rjCode, code);
+        expect(requests.last.path, '/$site/api/=/product.json');
+        expect(requests.last.queryParameters['workno'], code);
+      }
     },
   );
 
@@ -496,9 +504,16 @@ void main() {
       <a href="/maniax/work/=/product_id/RJ01014447.html">A</a>
       <a href="/maniax/work/=/product_id/rj01014447.html">A duplicate</a>
       <a href="/maniax/work/=/product_id/RJ123456.html">B</a>
+      <a href="/pro/work/=/product_id/vj123456.html">C</a>
+      <a href="/books/work/=/product_id/BJ123456.html">D</a>
     ''');
 
-    expect(ids, const <String>['RJ01014447', 'RJ123456']);
+    expect(ids, const <String>[
+      'RJ01014447',
+      'RJ123456',
+      'VJ123456',
+      'BJ123456',
+    ]);
   });
 
   test('extracts RJ product ids from DLsite suggest json', () {

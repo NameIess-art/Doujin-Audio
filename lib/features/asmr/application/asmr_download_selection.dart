@@ -3,10 +3,11 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart' show compute;
 
 import '../../../core/immutable_collections.dart';
+import '../domain/asmr_download.dart';
 import '../domain/asmr_models.dart';
 import 'asmr_download_planner.dart';
 
-enum AsmrDownloadFileGroup { image, mp3, wav, flac, m4a, subtitle, txt, pdf }
+export '../domain/asmr_download.dart' show AsmrDownloadFileGroup;
 
 typedef AsmrDownloadFileGroupStats = ({int selectedCount, int totalCount});
 
@@ -91,6 +92,15 @@ class AsmrDownloadSelectionModel {
       if (selected != node.selected) return null;
     }
     return selected ?? false;
+  }
+
+  void applyDefaults(String groups) {
+    toggleAll(groups == 'all');
+    if (groups == 'all') return;
+    final names = groups.split(',').toSet();
+    for (final group in _filesByGroup.keys) {
+      if (names.contains(group.name)) toggleGroup(group);
+    }
   }
 
   void toggleAll(bool? nextValue) {

@@ -100,6 +100,11 @@ final class AudioEffectsRecord {
     Map<int, double> eqBandLevels = const <int, double>{},
     this.panning = 0,
     this.frontBack = 0,
+    this.pitch = 1.0,
+    this.stereoWidth = 1.0,
+    this.peakLimiterEnabled = false,
+    this.autoOrbitEnabled = false,
+    this.autoOrbitSpeed = 1.0,
   }) : eqBandLevels = Map<int, double>.unmodifiable(eqBandLevels);
 
   final bool skipSilenceEnabled;
@@ -110,6 +115,11 @@ final class AudioEffectsRecord {
   final Map<int, double> eqBandLevels;
   final double panning;
   final double frontBack;
+  final double pitch;
+  final double stereoWidth;
+  final bool peakLimiterEnabled;
+  final bool autoOrbitEnabled;
+  final double autoOrbitSpeed;
 }
 
 final class PlaybackQueueEntryRecord {

@@ -15,6 +15,7 @@ import '../localization/app_language_provider.dart';
 import 'app_startup.dart';
 import 'windows_runtime_binding.dart';
 import '../../features/player/application/listening_activity_service.dart';
+import '../../features/player/data/sqlite_listening_activity_details_repository.dart';
 import '../../features/player/domain/listening_activity.dart';
 import '../../infrastructure/sqlite/sqlite_listening_activity_repository.dart';
 import '../../features/asmr/application/asmr_library_controller.dart';
@@ -34,6 +35,8 @@ import '../../features/player/application/audio_state_services.dart';
 import '../../features/library/application/library_service.dart';
 import '../../features/player/application/native_playback_repository.dart';
 import '../../features/player/application/playback_notification_service.dart';
+import '../../features/player/application/work_audio_effects_memory.dart';
+import '../../features/player/domain/audio_effects.dart';
 import '../../features/settings/application/app_update_service.dart';
 import '../../core/persistence/app_database.dart';
 import '../../core/persistence/json_document_store.dart';
@@ -172,6 +175,13 @@ AppRuntimeGraph createAppRuntimeGraph({
   final subtitles = PlaybackSubtitleService(
     audioCache: audioCache,
     downloadedAudio: asmrDownloads?.completedAudioPath,
+    downloadChanges: asmrDownloads == null
+        ? null
+        : (work) => asmrDownloads
+              .taskStream(work)
+              .map((task) => task?.completedFilePaths.length)
+              .distinct()
+              .skip(1),
     onlineStore: onlineSubtitles,
     trackResolver: audioPaths.trackByPath,
     onTrackLoaded: notifications.handleSubtitleTrackLoaded,
@@ -546,6 +556,7 @@ ProductionAppRuntime createProductionAppRuntime({
   final timerService = TimerService();
   final notificationCoordinatorService = NotificationCoordinatorService();
   final settingsRepository = SettingsRepository(
+    onWindowsLaunchAtStartupChanged: windowsRuntime?.setLaunchAtStartup,
     onNetworkRouteChanged: AppNetwork.instance.configure,
   );
   final jsonDocumentStore = DefaultJsonDocumentStore();
@@ -578,6 +589,7 @@ ProductionAppRuntime createProductionAppRuntime({
       );
   final onlineSubtitles = SqliteOnlineSubtitleStore(database);
   final asmrDownloadManager = AsmrDownloadManager(
+    speedLimitMB: () => settingsRepository.asmrDownloadSpeedLimitMB,
     subtitles: (task) => downloadSubtitlesForTask(task, onlineSubtitles),
     jsonDocumentStore: jsonDocumentStore,
     metadataLookup: (rjCode) => libraryFacade.fetchPreferredMetadata(
@@ -593,6 +605,81 @@ ProductionAppRuntime createProductionAppRuntime({
     service: playbackService,
   );
   final timerFacade = TimerFacade.create(service: timerService);
+  timerFacade.setFadeOutDurationSeconds(
+    settingsRepository.timerFadeOutDurationSeconds,
+  );
+  final timerFadeSettingsSub = settingsRepository.slice.stream.listen((
+    settings,
+  ) {
+    timerFacade.setFadeOutDurationSeconds(settings.timerFadeOutDurationSeconds);
+  });
+  final appliedWorkEffectKeyBySession = <String, String>{};
+  final baselineWorkEffectsBySession =
+      <String, ({AudioEffectsState effects, bool swap, double speed})>{};
+  final workEffectsMemorySub = playbackFacade.states.listen((_) {
+    if (!settingsRepository.rememberWorkEffectsEnabled) {
+      appliedWorkEffectKeyBySession.clear();
+      baselineWorkEffectsBySession.clear();
+      return;
+    }
+    final activeIds = playbackFacade.sessions.keys.toSet();
+    appliedWorkEffectKeyBySession.removeWhere((id, _) => !activeIds.contains(id));
+    baselineWorkEffectsBySession.removeWhere((id, _) => !activeIds.contains(id));
+    for (final session in playbackFacade.sessions.values) {
+      final path = session.currentTrackPath;
+      if (path.isEmpty) continue;
+      final track = libraryFacade.trackByPath(path);
+      final workKey = WorkAudioEffectsMemory.workKeyForTrack(track, path);
+      if (workKey == null ||
+          appliedWorkEffectKeyBySession[session.id] == workKey) {
+        continue;
+      }
+      appliedWorkEffectKeyBySession[session.id] = workKey;
+      unawaited(() async {
+        final preset = await WorkAudioEffectsMemory.instance.read(workKey);
+        final live = playbackFacade.sessionById(session.id);
+        if (live == null || appliedWorkEffectKeyBySession[session.id] != workKey) {
+          return;
+        }
+        if (preset == null) {
+          final baseline = baselineWorkEffectsBySession.remove(session.id);
+          if (baseline != null) {
+            await playbackFacade.applySessionAudioEffects(
+              session.id,
+              audioEffects: baseline.effects,
+              channelSwapEnabled: baseline.swap,
+            );
+            if (appliedWorkEffectKeyBySession[session.id] != workKey) return;
+            if ((baseline.speed - live.speed).abs() >= 0.005) {
+              await playbackFacade.setSessionSpeed(session.id, baseline.speed);
+            }
+          }
+          return;
+        }
+        baselineWorkEffectsBySession.putIfAbsent(
+          session.id,
+          () => (
+            effects: live.audioEffects,
+            swap: live.channelSwapEnabled,
+            speed: live.speed,
+          ),
+        );
+        await playbackFacade.applySessionAudioEffects(
+          session.id,
+          audioEffects: preset.audioEffects,
+          channelSwapEnabled: preset.channelSwapEnabled,
+        );
+        final liveAfter = playbackFacade.sessionById(session.id);
+        if (liveAfter == null ||
+            appliedWorkEffectKeyBySession[session.id] != workKey) {
+          return;
+        }
+        if ((preset.speed - liveAfter.speed).abs() >= 0.005) {
+          await playbackFacade.setSessionSpeed(session.id, preset.speed);
+        }
+      }());
+    }
+  });
   final notificationFacade = NotificationFacade.create(
     service: notificationService,
     stateService: notificationCoordinatorService,
@@ -620,6 +707,11 @@ ProductionAppRuntime createProductionAppRuntime({
   late final ListeningActivityService listeningActivity;
   final crossPlatformSyncService = CrossPlatformSyncService(
     repository: SqliteCrossPlatformSyncRepository(database: database),
+    readCustomEqPresets: () => settingsRepository.customEqPresets
+        .map((preset) => preset.toJson())
+        .toList(growable: false),
+    mergeCustomEqPresets: settingsRepository.mergeCustomEqPresets,
+    onSubtitleOffsetsMerged: () => runtimeGraph.subtitles.reloadPersistedOffsets(),
     beforeExport: () async {
       await listeningActivity.refresh();
       await libraryFacade.flushPendingPersistence();
@@ -668,6 +760,7 @@ ProductionAppRuntime createProductionAppRuntime({
   );
   listeningActivity = ListeningActivityService(
     repository: SqliteListeningActivityRepository(database: database),
+    detailsRepository: SqliteListeningActivityDetailsRepository(database),
     readUsage: nativePlaybackRepository.readUsage,
     acknowledgeUsage: nativePlaybackRepository.acknowledgeUsage,
     resolveTrack: (path) async =>
@@ -797,6 +890,8 @@ ProductionAppRuntime createProductionAppRuntime({
     stopLanServer: (fastShutdown) =>
         lanMediaServerService.stopForShutdown(fastShutdown: fastShutdown),
     disposeSecondaryData: () {
+      unawaited(timerFadeSettingsSub.cancel());
+      unawaited(workEffectsMemorySub.cancel());
       unawaited(restoredPlayback.cancel());
       remoteLibraryController.dispose();
       lanMediaServerService.dispose();
@@ -805,6 +900,7 @@ ProductionAppRuntime createProductionAppRuntime({
       asmrApiService.close();
       japaneseAsmrApiService.close();
       appUpdateService.dispose();
+      windowsRuntime?.stopDesktopSync();
       appLanguageProvider.dispose();
     },
     closeDatabase: database.close,
@@ -820,6 +916,10 @@ ProductionAppRuntime createProductionAppRuntime({
   );
 
   windowsRuntime?.bindRuntime(
+    settings: settingsRepository,
+    language: appLanguageProvider,
+    readPosition: (id, path) => nativePlaybackRepository
+        .currentAuthoritativePosition(id, expectedPath: path),
     runtime: runtimeGraph.runtime,
     playback: playbackFacade,
     notifications: notificationFacade,

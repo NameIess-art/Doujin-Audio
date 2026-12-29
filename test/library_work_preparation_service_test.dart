@@ -144,12 +144,17 @@ void main() {
       expect(audio.relativePath, '音声/01.wav');
       expect(audio.parentPath, '音声');
       expect(result.hasSubtitle, isTrue);
-      final text = result.entries.singleWhere(
-        (entry) => entry.kind == LibraryWorkEntryKind.text,
-      );
-      expect(text.name, 'notes.md');
+      final textEntries = result.entries
+          .where((entry) => entry.kind == LibraryWorkEntryKind.text)
+          .toList();
+      expect(textEntries.map((entry) => entry.name), ['01.srt', 'notes.md']);
+      final text = textEntries.singleWhere((entry) => entry.name == 'notes.md');
       expect(text.sizeBytes, 42);
       expect(text.sourcePath, 'content://provider/tree/root/document/id-10');
+      final subtitle = textEntries.singleWhere(
+        (entry) => entry.name == '01.srt',
+      );
+      expect(subtitle.sourcePath, 'content://provider/tree/root/document/id-9');
       final image = result.entries.singleWhere(
         (e) => e.kind == LibraryWorkEntryKind.image,
       );
@@ -203,7 +208,7 @@ void main() {
     expect(audio.parentPath, 'Audio');
     expect(audio.durationMs, 12000);
     expect(audio.sizeBytes, 120);
-    expect(first.entries.any((entry) => entry.name == 'voice.srt'), isFalse);
+    expect(first.entries.any((entry) => entry.name == 'voice.srt'), isTrue);
 
     final second = await service.prepare(
       work: work,

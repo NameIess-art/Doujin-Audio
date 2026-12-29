@@ -3,14 +3,15 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import '../../../app/presentation/element_action_menu.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../app/theme/app_styles.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
 
 const EdgeInsets _workMetadataChipPadding = EdgeInsets.symmetric(
-  horizontal: 9,
-  vertical: 4,
+  horizontal: AppSpacing.xs,
+  vertical: AppSpacing.xxs,
 );
 
 class WorkDetailMetadata extends StatelessWidget {
@@ -48,13 +49,13 @@ class WorkDetailMetadata extends StatelessWidget {
                   color: rowIconColor,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(
                 child: _buildVoiceActorScroller(context, cs, voiceActors),
               ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.tight),
         ],
 
         // Tags row
@@ -65,18 +66,18 @@ class WorkDetailMetadata extends StatelessWidget {
                 : CrossAxisAlignment.center,
             children: [
               Padding(
-                padding: EdgeInsets.only(top: wrapLayout ? 4 : 0),
+                padding: EdgeInsets.only(top: wrapLayout ? AppSpacing.xxs : 0),
                 child: Icon(
                   Icons.local_offer_rounded,
                   size: 16,
                   color: rowIconColor,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.xs),
               Expanded(child: _buildTagScroller(context, cs, tags)),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.tight),
         ],
       ],
     );
@@ -262,8 +263,8 @@ class WorkDetailMetadata extends StatelessWidget {
     if (wrapLayout) {
       return Wrap(
         key: ValueKey<String>('work_detail_${keyPrefix}_wrap'),
-        spacing: 6,
-        runSpacing: 6,
+        spacing: AppSpacing.tight,
+        runSpacing: AppSpacing.tight,
         children: [for (final item in items) itemBuilder(item)],
       );
     }

@@ -26,6 +26,7 @@ import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../settings/application/settings_command_controller.dart';
 import '../../application/playback_facade.dart';
 import '../../application/playback_session_snapshot.dart';
+import '../../application/work_audio_effects_memory.dart';
 import '../../domain/audio_effects.dart';
 import 'playlist_shared_helpers.dart';
 
@@ -96,6 +97,7 @@ class AudioFeaturesPage extends ConsumerWidget {
         unawaited(update(session.id, value));
       },
     );
+    const optionGap = SizedBox(height: AppSpacing.tight);
     return ListView(
       padding: consoleContentPadding.copyWith(top: topInset + 6),
       children: [
@@ -106,7 +108,7 @@ class AudioFeaturesPage extends ConsumerWidget {
           effects.skipSilenceEnabled,
           playback.setSessionSkipSilence,
         ),
-        const SizedBox(height: 10),
+        optionGap,
         feature(
           'noise_reduction',
           'noise_reduction_desc',
@@ -114,7 +116,7 @@ class AudioFeaturesPage extends ConsumerWidget {
           effects.noiseReductionEnabled,
           playback.setSessionNoiseReduction,
         ),
-        const SizedBox(height: 10),
+        optionGap,
         feature(
           'volume_normalization',
           'volume_normalization_desc',
@@ -122,7 +124,15 @@ class AudioFeaturesPage extends ConsumerWidget {
           effects.volumeNormalizationEnabled,
           playback.setSessionVolumeNormalization,
         ),
-        const SizedBox(height: 10),
+        optionGap,
+        feature(
+          'peak_limiter',
+          'peak_limiter_desc',
+          Icons.shield_outlined,
+          effects.peakLimiterEnabled,
+          playback.setSessionPeakLimiter,
+        ),
+        optionGap,
         feature(
           'channel_swap',
           'channel_swap_desc',
@@ -130,8 +140,272 @@ class AudioFeaturesPage extends ConsumerWidget {
           channelSwapEnabled,
           playback.setSessionChannelSwap,
         ),
+        optionGap,
+        _StereoWidthTile(
+          title: i18n.tr('stereo_width'),
+          subtitle: effects.stereoWidth <= 0.001
+              ? i18n.tr('stereo_width_mono')
+              : i18n.tr('stereo_width_value', {
+                  'percent': '${(effects.stereoWidth * 100).round()}',
+                }),
+          value: effects.stereoWidth,
+          onChanged: (value) =>
+              unawaited(playback.setSessionStereoWidth(session.id, value)),
+        ),
+        optionGap,
+        feature(
+          'auto_orbit',
+          'auto_orbit_desc',
+          Icons.cameraswitch_rounded,
+          effects.autoOrbitEnabled,
+          (id, enabled) => playback.setSessionAutoOrbit(id, enabled: enabled),
+        ),
+        if (effects.autoOrbitEnabled) ...[
+          optionGap,
+          _AutoOrbitSpeedTile(
+            title: i18n.tr('auto_orbit_speed'),
+            value: effects.autoOrbitSpeed,
+            onChanged: (value) => unawaited(
+              playback.setSessionAutoOrbit(session.id, speed: value),
+            ),
+          ),
+        ],
+        const SizedBox(height: AppSpacing.xs),
+        _WorkEffectsMemoryRow(
+          session: session,
+          playback: playback,
+          effects: effects,
+          channelSwapEnabled: channelSwapEnabled,
+        ),
       ],
     ).withWindowsSmoothScroll();
+  }
+}
+
+class _StereoWidthTile extends StatelessWidget {
+  const _StereoWidthTile({
+    required this.title,
+    required this.subtitle,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final String subtitle;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isMono = value <= 0.001;
+    return Material(
+      color: cs.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusSection),
+        side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: AppSpacing.xs,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(
+                  isMono ? Icons.hearing_rounded : Icons.surround_sound_rounded,
+                  color: value < 0.999 ? cs.primary : cs.onSurfaceVariant,
+                  size: 22,
+                ),
+                const SizedBox(width: AppSpacing.sm),
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 13,
+                    ),
+                  ),
+                ),
+                Text(
+                  subtitle,
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: value < 0.999 ? cs.primary : cs.onSurfaceVariant,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            SliderTheme(
+              data: appCompactSliderTheme(context),
+              child: Slider(
+                key: const ValueKey('stereo_width_slider'),
+                value: value.clamp(0.0, 1.0),
+                divisions: 20,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AutoOrbitSpeedTile extends StatelessWidget {
+  const _AutoOrbitSpeedTile({
+    required this.title,
+    required this.value,
+    required this.onChanged,
+  });
+
+  final String title;
+  final double value;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    return Material(
+      color: cs.surfaceContainer,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.radiusSection),
+        side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(
+          horizontal: AppSpacing.sm,
+          vertical: 8,
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.speed_rounded, color: cs.primary, size: 18),
+                const SizedBox(width: AppSpacing.xs),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w600,
+                      fontSize: 12,
+                    ),
+                  ),
+                ),
+                Text(
+                  '${value.toStringAsFixed(1)}x',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: cs.primary,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+            SliderTheme(
+              data: appCompactSliderTheme(context),
+              child: Slider(
+                key: const ValueKey('auto_orbit_speed_slider'),
+                value: value.clamp(0.5, 2.0),
+                min: 0.5,
+                max: 2.0,
+                divisions: 15,
+                onChanged: onChanged,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WorkEffectsMemoryRow extends ConsumerWidget {
+  const _WorkEffectsMemoryRow({
+    required this.session,
+    required this.playback,
+    required this.effects,
+    required this.channelSwapEnabled,
+  });
+
+  final PlaybackSessionSnapshot session;
+  final PlaybackFacade playback;
+  final AudioEffectsState effects;
+  final bool channelSwapEnabled;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final track = ref
+        .read(audioPathCoordinatorProvider)
+        .sessionTrackForPath(session.id, session.currentTrackPath);
+    final workKey = WorkAudioEffectsMemory.workKeyForTrack(
+      track,
+      session.currentTrackPath,
+    );
+    if (workKey == null || workKey.isEmpty) return const SizedBox.shrink();
+    return Row(
+      children: [
+        Expanded(
+          child: AppLabelledButton(
+            FilledButton.icon,
+            key: const ValueKey('save_work_effects_memory_button'),
+            style: appTonalButtonStyle(context),
+            onPressed: () async {
+              await WorkAudioEffectsMemory.instance.save(
+                workKey,
+                audioEffects: effects,
+                channelSwapEnabled: channelSwapEnabled,
+                speed: session.speed,
+              );
+              if (!context.mounted) return;
+              showAppSnackBar(
+                context,
+                i18n.tr('work_effects_saved'),
+                tone: AppFeedbackTone.success,
+                icon: Icons.check_circle_outline_rounded,
+              );
+            },
+            icon: const Icon(
+              Icons.bookmark_add_outlined,
+              size: AppControlMetrics.buttonIconSize,
+            ),
+            label: Text(
+              i18n.tr('work_effects_save'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        AppPillButton.outlined(
+          key: const ValueKey('clear_work_effects_memory_button'),
+          onPressed: () async {
+            await WorkAudioEffectsMemory.instance.remove(workKey);
+            if (!context.mounted) return;
+            showAppSnackBar(
+              context,
+              i18n.tr('work_effects_cleared'),
+              icon: Icons.delete_outline_rounded,
+            );
+          },
+          child: Text(i18n.tr('work_effects_clear')),
+        ),
+      ],
+    );
   }
 }
 
@@ -170,7 +444,10 @@ class FeatureSwitchTile extends StatelessWidget {
             borderRadius: BorderRadius.circular(tokens.radiusSection),
             onTap: () => onChanged(!value),
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.sm,
+                vertical: AppSpacing.xs,
+              ),
               child: Row(
                 children: [
                   Icon(
@@ -178,7 +455,7 @@ class FeatureSwitchTile extends StatelessWidget {
                     color: value ? cs.primary : cs.onSurfaceVariant,
                     size: 22,
                   ),
-                  const SizedBox(width: 14),
+                  const SizedBox(width: AppSpacing.sm),
                   Expanded(
                     child: Column(
                       mainAxisAlignment: MainAxisAlignment.center,
@@ -193,7 +470,7 @@ class FeatureSwitchTile extends StatelessWidget {
                             fontSize: 13,
                           ),
                         ),
-                        const SizedBox(height: 2),
+                        const SizedBox(height: AppSpacing.micro),
                         Text(
                           subtitle,
                           maxLines: 1,
@@ -466,7 +743,9 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
       return parts.isEmpty ? centeredLabel : parts.join(', ');
     }
 
-    const buttonHeight = 48.0;
+    final platform = Theme.of(context).platform;
+    final isWindows = platform == TargetPlatform.windows;
+    final buttonHeight = isWindows ? 36.0 : 48.0;
     final textScaler = MediaQuery.textScalerOf(context);
     final scaledTextHeight = textScaler.scale(14);
     final effectiveButtonHeight = math.max(
@@ -485,10 +764,10 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                 );
                 _commit(next);
               },
-        style: appTextButtonStyle(
-          style: TextButton.styleFrom(
-            minimumSize: const Size(buttonHeight, buttonHeight),
-          ),
+        style: appCompactTextButtonStyle(
+          minWidth: buttonHeight,
+          minHeight: buttonHeight,
+          platform: platform,
         ),
         child: Text(
           glyph ?? label,
@@ -601,7 +880,7 @@ class _VolumeBalancePageState extends ConsumerState<VolumeBalancePage> {
                   },
                 ),
               ),
-              const SizedBox(height: 8),
+              if (isWindows) const SizedBox(height: AppSpacing.xs),
               FilledButton.tonal(
                 key: const ValueKey<String>('restore_volume_balance'),
                 style: sessionDetailResetButtonStyle(context),
@@ -728,7 +1007,7 @@ class EqualizerPage extends ConsumerWidget {
             labelText: i18n.tr('eq_preset'),
             contentPadding: const EdgeInsets.symmetric(
               horizontal: 12,
-              vertical: 10,
+              vertical: AppSpacing.xs,
             ),
           ),
           items: presets
@@ -753,7 +1032,7 @@ class EqualizerPage extends ConsumerWidget {
             unawaited(playback.applySessionEqPreset(session.id, preset));
           },
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.xs),
         for (final frequencyHz in frequencies)
           Consumer(
             builder: (context, ref, _) {
@@ -800,7 +1079,7 @@ class EqualizerPage extends ConsumerWidget {
               );
             },
           ),
-        const SizedBox(height: 12),
+        const SizedBox(height: AppSpacing.xs),
         Consumer(
           builder: (context, ref, _) {
             final hasAdjustedEqBands = ref.watch(
@@ -842,7 +1121,7 @@ class EqualizerPage extends ConsumerWidget {
                     child: Text(i18n.tr('eq_reset')),
                   ),
                 ),
-                const SizedBox(width: 10),
+                const SizedBox(width: AppSpacing.xs),
                 Expanded(
                   child: FilledButton.tonal(
                     key: ValueKey<String>(
@@ -955,6 +1234,7 @@ class _EqBandSliderState extends State<EqBandSlider> {
 
   @override
   Widget build(BuildContext context) {
+    final isWindows = Theme.of(context).platform == TargetPlatform.windows;
     final activeValue = (_dragValue ?? widget.value).clamp(
       widget.min,
       widget.max,
@@ -982,37 +1262,40 @@ class _EqBandSliderState extends State<EqBandSlider> {
         Expanded(
           child: SliderTheme(
             data: appPrecisionSliderTheme(context),
-            child: Slider(
-              value: activeValue,
-              min: widget.min,
-              max: widget.max,
-              divisions: divisions,
-              label: '${activeValue.toStringAsFixed(1)} dB',
-              onChangeStart: widget.onChanged == null
-                  ? null
-                  : (_) => _dragging = true,
-              onChanged: widget.onChanged == null
-                  ? null
-                  : (nextValue) {
-                      final prev = _dragValue ?? widget.value;
-                      if ((prev < 0 && nextValue >= 0) ||
-                          (prev > 0 && nextValue <= 0)) {
-                        unawaited(
-                          AppInteractionFeedback.trigger(
-                            AppInteractionFeedbackType.selection,
-                          ),
-                        );
-                      }
-                      setState(() => _dragValue = nextValue);
-                      widget.onChanged!(nextValue);
-                    },
-              onChangeEnd: widget.onChanged == null
-                  ? null
-                  : (nextValue) {
-                      _dragging = false;
-                      setState(() => _dragValue = nextValue);
-                      widget.onChangeEnd?.call(nextValue);
-                    },
+            child: SizedBox(
+              height: isWindows ? 28 : 36,
+              child: Slider(
+                value: activeValue,
+                min: widget.min,
+                max: widget.max,
+                divisions: divisions,
+                label: '${activeValue.toStringAsFixed(1)} dB',
+                onChangeStart: widget.onChanged == null
+                    ? null
+                    : (_) => _dragging = true,
+                onChanged: widget.onChanged == null
+                    ? null
+                    : (nextValue) {
+                        final prev = _dragValue ?? widget.value;
+                        if ((prev < 0 && nextValue >= 0) ||
+                            (prev > 0 && nextValue <= 0)) {
+                          unawaited(
+                            AppInteractionFeedback.trigger(
+                              AppInteractionFeedbackType.selection,
+                            ),
+                          );
+                        }
+                        setState(() => _dragValue = nextValue);
+                        widget.onChanged!(nextValue);
+                      },
+                onChangeEnd: widget.onChanged == null
+                    ? null
+                    : (nextValue) {
+                        _dragging = false;
+                        setState(() => _dragValue = nextValue);
+                        widget.onChangeEnd?.call(nextValue);
+                      },
+              ),
             ),
           ),
         ),
@@ -1025,7 +1308,7 @@ class _EqBandSliderState extends State<EqBandSlider> {
               onTap: widget.onChanged == null ? null : _resetToZero,
               child: Padding(
                 padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
+                  horizontal: AppSpacing.xs,
                   vertical: 8,
                 ),
                 child: SizedBox(

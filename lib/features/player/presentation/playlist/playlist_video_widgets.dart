@@ -1724,14 +1724,7 @@ class _SessionVideoFullscreenPageState
       child: IconButtonTheme(
         data: IconButtonThemeData(
           style: appButtonPressInk(
-            appIconButtonStyle(
-              IconButton.styleFrom(
-                fixedSize: const Size(44, 44),
-                minimumSize: const Size(44, 44),
-                padding: EdgeInsets.zero,
-                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              ),
-            ),
+            appCompactIconButtonStyle(size: 44, iconSize: 26),
             appPressedTint(cs),
           ),
         ),
@@ -1770,12 +1763,15 @@ class _SessionVideoFullscreenPageState
                     );
                   },
                   style: appTransportIconButtonStyle(
-                    IconButton.styleFrom(
-                      fixedSize: const Size(48, 48),
-                      minimumSize: const Size(48, 48),
+                    playbackIconColors(
                       foregroundColor: onPrimaryColor,
-                      shape: const CircleBorder(),
-                      padding: EdgeInsets.zero,
+                    ).copyWith(
+                      fixedSize: const WidgetStatePropertyAll(Size.square(48)),
+                      minimumSize: const WidgetStatePropertyAll(
+                        Size.square(48),
+                      ),
+                      shape: const WidgetStatePropertyAll(CircleBorder()),
+                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                     ),
                   ),
                   iconSize: 30,

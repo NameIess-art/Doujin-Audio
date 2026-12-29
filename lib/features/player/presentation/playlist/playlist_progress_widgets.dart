@@ -1073,7 +1073,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                           color: cs.surfaceContainerHigh.withValues(
                             alpha: 0.94,
                           ),
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: AppRadius.borderCapsule,
                           border: Border.all(
                             color: widget.primaryColor.withValues(alpha: 0.35),
                           ),
@@ -1464,7 +1464,7 @@ class _TimeSegmentProgressPainter extends CustomPainter {
       final segmentRect = Rect.fromLTRB(left, trackY - 3, right, trackY + 3);
       final rrect = RRect.fromRectAndRadius(
         segmentRect,
-        const Radius.circular(4),
+        const Radius.circular(AppRadius.micro),
       );
       canvas.drawRRect(
         rrect,
@@ -1589,7 +1589,7 @@ class _TimeSegmentDragTooltip extends StatelessWidget {
                       Color(label.colorValue),
                       appFloatingSurfaceColor(cs),
                     ).withValues(alpha: 0.22),
-                    borderRadius: BorderRadius.circular(999),
+                    borderRadius: AppRadius.borderCapsule,
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(

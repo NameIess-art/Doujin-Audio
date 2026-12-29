@@ -1,4 +1,8 @@
 import 'asmr_providers.dart';
+import 'asmr_work_detail_sheet.dart';
+import '../../../core/media/audio_detail.dart';
+import '../../library/presentation/audio_detail_sheet.dart';
+import '../../library/presentation/work_detail_actions.dart' show openLocalContainingFolder;
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -350,24 +354,24 @@ class _AsmrDownloadQueueActions extends ConsumerWidget {
           IconButton(
             key: const ValueKey<String>('asmr_download_clear_completed'),
             onPressed: ready
-                ? () {
-                    var cleared = 0;
-                    for (final workId in List<String>.of(visibleTaskIds)) {
-                      if (manager.getTask(workId)?.status ==
-                          AsmrDownloadTaskStatus.completed) {
-                        cleared++;
-                        unawaited(
-                          manager.cancelTask(workId, deleteDownloaded: false),
-                        );
-                      }
-                    }
-                    if (cleared > 0) {
+                ? () async {
+                    try {
+                      await manager.clearCompleted(visibleTaskIds);
+                      if (!context.mounted) return;
                       showAppSnackBar(
                         context,
                         i18n.tr('asmr_download_completed_cleared'),
                         tone: AppFeedbackTone.success,
                         icon: Icons.clear_all_rounded,
                       );
+                    } catch (_) {
+                      if (context.mounted) {
+                        showAppSnackBar(
+                          context,
+                          i18n.tr('operation_failed_retry'),
+                          tone: AppFeedbackTone.destructive,
+                        );
+                      }
                     }
                   }
                 : null,
@@ -415,6 +419,19 @@ class _DownloadTaskItem extends ConsumerWidget {
         task: task,
         i18n: language,
         workNameDisplay: ref.watch(workNameDisplayProvider),
+        onOpenLocal: () {
+          final local = ref.read(asmrLocalIndexProvider)[task.work.workCode];
+          if (local == null && Theme.of(context).platform == TargetPlatform.windows) {
+            unawaited(openLocalContainingFolder(context, ref, task.workRootPath));
+            return;
+          }
+          showAudioDetailSheet(
+            context,
+            local?.target ??
+                AudioDetailTarget.libraryRootFolder(task.workRootPath),
+            initialCoverPath: local?.cover,
+          );
+        },
         progressSection: _DownloadTaskProgressView(workId: workId),
         onOpen: () => Navigator.of(context).push(
           buildAppPageRoute<void>(
@@ -461,6 +478,8 @@ class _DownloadTaskProgressView extends ConsumerWidget {
             : (
                 status: task.status,
                 progress: task.progress,
+                bytesPerSecond: task.bytesPerSecond,
+                estimatedRemaining: task.estimatedRemaining,
                 downloadedBytes: task.downloadedBytes,
                 totalBytes: task.totalBytes,
                 hasUnknownFileSizes: task.hasUnknownFileSizes,
@@ -478,6 +497,8 @@ class _DownloadTaskProgressView extends ConsumerWidget {
     return AsmrDownloadTaskProgressSection(
       status: state.status,
       progress: state.progress,
+      bytesPerSecond: state.bytesPerSecond,
+      estimatedRemaining: state.estimatedRemaining,
       downloadedBytes: state.downloadedBytes,
       totalBytes: state.totalBytes,
       hasUnknownFileSizes: state.hasUnknownFileSizes,

@@ -625,12 +625,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                               key: const ValueKey<String>(
                                 'theme_color_custom_editor',
                               ),
-                              padding: const EdgeInsets.fromLTRB(
-                                12,
-                                10,
-                                12,
-                                10,
-                              ),
+                              padding: AppControlMetrics.cardContentPadding,
                               decoration: BoxDecoration(
                                 color: cs.surfaceContainer,
                                 borderRadius: BorderRadius.circular(
@@ -650,8 +645,8 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                     alignment: WrapAlignment.spaceBetween,
                                     crossAxisAlignment:
                                         WrapCrossAlignment.center,
-                                    spacing: 8,
-                                    runSpacing: 6,
+                                    spacing: AppSpacing.xs,
+                                    runSpacing: AppSpacing.tight,
                                     children: [
                                       Row(
                                         mainAxisSize: MainAxisSize.min,
@@ -672,7 +667,7 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                               ),
                                             ),
                                           ),
-                                          const SizedBox(width: 10),
+                                          const SizedBox(width: AppSpacing.xs),
                                           Text(
                                             hexCode,
                                             style: theme.textTheme.labelLarge
@@ -700,7 +695,12 @@ class _ThemeColorPickerMenuState extends State<_ThemeColorPickerMenu> {
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 6),
+                                  SizedBox(
+                                    height:
+                                        theme.platform == TargetPlatform.windows
+                                        ? 6
+                                        : 2,
+                                  ),
                                   _HslColorSliderRow(
                                     label: widget.i18n.tr('theme_color_hue'),
                                     valueLabel: '${draftHsl.hue.round()}°',
@@ -786,7 +786,10 @@ class _ThemeColorOptionRow extends StatelessWidget {
         borderRadius: rowRadius,
         onTap: onTap,
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          padding: const EdgeInsets.symmetric(
+            horizontal: AppSpacing.sm,
+            vertical: AppSpacing.xs,
+          ),
           child: Row(
             children: [
               Container(
@@ -855,6 +858,7 @@ class _HslColorSliderRow extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final isWindows = theme.platform == TargetPlatform.windows;
     final labelStyle = theme.textTheme.labelSmall?.copyWith(
       color: cs.onSurfaceVariant,
       fontWeight: FontWeight.w600,
@@ -870,11 +874,14 @@ class _HslColorSliderRow extends StatelessWidget {
           cs.surfaceContainerLow,
         ),
       ),
-      child: Slider(
-        min: min,
-        max: max,
-        value: value.clamp(min, max),
-        onChanged: onChanged,
+      child: SizedBox(
+        height: isWindows ? 28 : 38,
+        child: Slider(
+          min: min,
+          max: max,
+          value: value.clamp(min, max),
+          onChanged: onChanged,
+        ),
       ),
     );
     final valueText = ConstrainedBox(
@@ -889,7 +896,7 @@ class _HslColorSliderRow extends StatelessWidget {
     );
     final labelText = Text(label, style: labelStyle);
     return ConstrainedBox(
-      constraints: const BoxConstraints(minHeight: 40),
+      constraints: BoxConstraints(minHeight: isWindows ? 30 : 36),
       child: LayoutBuilder(
         builder: (context, constraints) {
           if (constraints.maxWidth < 260 ||

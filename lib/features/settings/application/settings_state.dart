@@ -19,6 +19,8 @@ export '../../../core/ui/visual_settings_providers.dart'
 export '../../library/domain/library_node.dart'
     show LibrarySortCriterion, WorkNameDisplay;
 
+enum WindowsCloseBehavior { minimizeToTray, exitApp }
+
 enum StartupPage { asmrOne, library, playlist, my, settings }
 
 enum ListeningChartStyle { bar, heatmap }
@@ -64,6 +66,8 @@ class SettingsState {
     this.maxCacheBytes = 300 * 1024 * 1024,
     this.asmrPlaybackCacheEnabled = true,
     this.recordPlaybackProgress = true,
+    this.windowsCloseBehavior = WindowsCloseBehavior.minimizeToTray,
+    this.windowsLaunchAtStartup = false,
     this.privatePlayback = false,
     this.headphonesOnly = false,
     this.allowVideoPlayback = true,
@@ -83,6 +87,8 @@ class SettingsState {
     this.asmrDownloadRetryCount = kDefaultAsmrDownloadRetryCount,
     this.asmrDownloadThreadCount = kDefaultAsmrDownloadThreadCount,
     this.asmrDownloadSaveMetadata = true,
+    this.asmrDownloadSpeedLimitMB = 0,
+    this.asmrDownloadGroups = 'all',
     this.asmrDownloadSaveCover = true,
     List<AsmrDownloadFolderNameField> asmrDownloadFolderNameFields =
         kDefaultAsmrDownloadFolderNameFields,
@@ -91,6 +97,10 @@ class SettingsState {
     this.transientAudioFocusLossBehavior = TransientAudioFocusLossBehavior.duck,
     this.interruptionResumeBehavior = InterruptionResumeBehavior.resume,
     this.sleepModeAutoTrigger = SleepModeAutoTrigger.manual,
+    this.timerFadeOutDurationSeconds = 30,
+    this.softTransitionFadeEnabled = false,
+    this.resumeOnHeadphoneReconnect = false,
+    this.rememberWorkEffectsEnabled = false,
     this.reduceAnimations = false,
     this.isInitialized = false,
   }) : pinnedLibraryPaths = immutableList(pinnedLibraryPaths),
@@ -122,6 +132,8 @@ class SettingsState {
   final int maxCacheBytes;
   final bool asmrPlaybackCacheEnabled;
   final bool recordPlaybackProgress;
+  final WindowsCloseBehavior windowsCloseBehavior;
+  final bool windowsLaunchAtStartup;
   final bool privatePlayback;
   final bool headphonesOnly;
   final bool allowVideoPlayback;
@@ -141,6 +153,8 @@ class SettingsState {
   final int asmrDownloadRetryCount;
   final int asmrDownloadThreadCount;
   final bool asmrDownloadSaveMetadata;
+  final int asmrDownloadSpeedLimitMB;
+  final String asmrDownloadGroups;
   final bool asmrDownloadSaveCover;
   final List<AsmrDownloadFolderNameField> asmrDownloadFolderNameFields;
   final AudioDeviceDisconnectBehavior audioDeviceDisconnectBehavior;
@@ -148,6 +162,10 @@ class SettingsState {
   final TransientAudioFocusLossBehavior transientAudioFocusLossBehavior;
   final InterruptionResumeBehavior interruptionResumeBehavior;
   final SleepModeAutoTrigger sleepModeAutoTrigger;
+  final int timerFadeOutDurationSeconds;
+  final bool softTransitionFadeEnabled;
+  final bool resumeOnHeadphoneReconnect;
+  final bool rememberWorkEffectsEnabled;
   final bool reduceAnimations;
   final bool isInitialized;
 
@@ -168,6 +186,8 @@ class SettingsState {
     maxCacheBytes,
     asmrPlaybackCacheEnabled,
     recordPlaybackProgress,
+    windowsCloseBehavior,
+    windowsLaunchAtStartup,
     privatePlayback,
     headphonesOnly,
     allowVideoPlayback,
@@ -187,12 +207,18 @@ class SettingsState {
     asmrDownloadRetryCount,
     asmrDownloadThreadCount,
     asmrDownloadSaveMetadata,
+    asmrDownloadSpeedLimitMB,
+    asmrDownloadGroups,
     asmrDownloadSaveCover,
     audioDeviceDisconnectBehavior,
     audioFocusStrategy,
     transientAudioFocusLossBehavior,
     interruptionResumeBehavior,
     sleepModeAutoTrigger,
+    timerFadeOutDurationSeconds,
+    softTransitionFadeEnabled,
+    resumeOnHeadphoneReconnect,
+    rememberWorkEffectsEnabled,
     reduceAnimations,
     isInitialized,
   );

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/logging/app_log_service.dart';
 import '../../../../core/media/audio_detail.dart';
 import '../../../../core/media/music_track.dart';
@@ -494,7 +495,10 @@ class _QueueSheetHeader extends StatelessWidget {
           : count == null
           ? null
           : Container(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.xxs,
+              ),
               decoration: ShapeDecoration(
                 color: cs.surfaceContainerHighest,
                 shape: const StadiumBorder(),

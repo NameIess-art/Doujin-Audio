@@ -3899,7 +3899,7 @@ void main() {
       findsOneWidget,
     );
     expect(
-      find.text(harness.language.tr('asmr_category_collected')),
+      find.text('${harness.language.tr('asmr_category_collected')} ↓'),
       findsOneWidget,
     );
     expect(
@@ -4043,7 +4043,7 @@ void main() {
     expect(recommendationController, isNot(same(collectedController)));
 
     await tester.tap(
-      find.text(harness.languageProvider.tr('asmr_category_collected')),
+      find.text('${harness.languageProvider.tr('asmr_category_collected')} ↓'),
     );
     await tester.pump(const Duration(milliseconds: 400));
     final restoredCollectedController = tester
@@ -7419,7 +7419,7 @@ void main() {
       inSessionCard(find.byKey(const ValueKey('retry'))),
       findsOneWidget,
     );
-    expect(find.byType(SessionFeatureBadgeStack), findsNothing);
+    expect(inSessionCard(find.byIcon(Icons.subtitles_rounded)), findsNothing);
 
     session.beginTransportCommand(
       commandId: 1,
@@ -8946,6 +8946,8 @@ final class _AppShellNativePlaybackRepository extends NativePlaybackRepository {
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
+    bool softTransitionFade = false,
+    bool resumeOnHeadphoneReconnect = false,
   }) async => const NativeSuccess<void>();
 
   @override

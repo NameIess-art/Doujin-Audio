@@ -82,6 +82,63 @@ final _historySourceProvider = FutureProvider.autoDispose
       return (local: null, linked: cachedRemote);
     });
 
+Future<void> _openListeningWork(
+  BuildContext context,
+  WidgetRef ref,
+  ListeningHistoryEntry entry,
+  bool Function() canOpen,
+) async {
+  final provider = _historySourceProvider(entry);
+  // Date drill-down has no mounted history row keeping this lookup alive.
+  final subscription = ref.listenManual(provider, (_, _) {});
+  late final _HistorySource source;
+  try {
+    source = await ref.read(provider.future);
+  } catch (error, stack) {
+    AppLogService.error(
+      'history_source_failed',
+      error: error,
+      stackTrace: stack,
+    );
+    if (context.mounted && canOpen()) {
+      showAppSnackBar(
+        context,
+        ref.read(appLanguageProviderInstanceProvider).tr('my_load_failed'),
+      );
+    }
+    return;
+  } finally {
+    subscription.close();
+  }
+  if (!context.mounted || !canOpen()) return;
+  if (source.local case final local?) {
+    await showAudioDetailSheet(
+      context,
+      ref.read(libraryFacadeProvider).audioDetailTargetForTrack(local),
+    );
+  } else if (source.linked case final linked?) {
+    await openCollectionWork(context, ref, linked);
+  } else {
+    ref.invalidate(provider);
+    showAppSnackBar(
+      context,
+      ref.read(appLanguageProviderInstanceProvider).tr('my_work_unavailable'),
+    );
+  }
+}
+
+final _historyTotals = FutureProvider.autoDispose
+    .family<Map<String, int>, List<ListeningHistoryEntry>>((
+      ref,
+      history,
+    ) async {
+      final activity = ref.watch(listeningActivityServiceProvider);
+      if (activity == null || history.isEmpty) return const {};
+      return activity.loadWorkTotalMilliseconds(
+        history.map((entry) => entry.workKey),
+      );
+    });
+
 class MyHistoryPage extends ConsumerStatefulWidget {
   const MyHistoryPage({super.key});
   @override
@@ -95,25 +152,117 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
   late final int _instanceGeneration = ++_activeInstanceGeneration;
   int _historyOpenRequest = 0;
   int _filter = 0;
+  final _search = TextEditingController();
+  Timer? _debounce;
+  final _searchFocus = FocusNode();
+  bool _searchExpanded = false;
+  bool get _selecting => _selected.isNotEmpty;
+  bool _deleting = false;
+  final _selected = <String>{};
+
+  void _onSearchFocusChanged() {
+    if (!_searchFocus.hasFocus && _searchExpanded && mounted) {
+      setState(() => _searchExpanded = false);
+    }
+  }
+
+  void _toggleSelection(String key) {
+    if (_deleting || _debounce?.isActive == true) return;
+    _historyOpenRequest++;
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+    setState(() {
+      if (!_selected.add(key)) _selected.remove(key);
+    });
+  }
+
+  void _exitSelection() {
+    if (!_deleting) setState(_selected.clear);
+  }
+
+  bool _handleKey(KeyEvent event) => handleSelectionEscapeKey(
+    event,
+    mounted: mounted,
+    isSelectionMode: _selecting,
+    context: context,
+    onExit: _exitSelection,
+  );
+
+  void _searchChanged() {
+    _debounce?.cancel();
+    _debounce = Timer(const Duration(milliseconds: 180), () {
+      unawaited(_load(reset: true));
+    });
+  }
+
+  Future<void> _delete({required bool all}) async {
+    final activity = _activity;
+    if (activity == null || _deleting || (!all && _selected.isEmpty)) return;
+    final keys = all ? null : Set.of(_selected);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final confirmed = await showConfirmActionDialog(
+      context: context,
+      title: i18n.tr(all ? 'my_clear_history' : 'my_delete_selected'),
+      message: keys == null
+          ? i18n.tr('my_clear_history_prompt')
+          : i18n.tr('my_delete_selected_prompt', {'count': keys.length}),
+      cancelLabel: i18n.tr('cancel'),
+      confirmLabel: i18n.tr('my_history_delete'),
+    );
+    if (!mounted || !confirmed) return;
+    setState(() => _deleting = true);
+    try {
+      await activity.removeHistoryEntries(keys);
+      if (!mounted) return;
+      _selected.clear();
+      showAppSnackBar(context, i18n.tr('my_history_deleted'));
+    } catch (error, stack) {
+      AppLogService.error(
+        'history_bulk_delete_failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          i18n.tr('removal_failed'),
+          tone: AppFeedbackTone.destructive,
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
   DateTimeRange? _custom;
   bool _loading = false;
   bool _failed = false;
   int _generation = 0;
-  late final _activity = ref.read(listeningActivityServiceProvider);
+  late final _activity = ref.read(listeningDashboardServiceProvider);
 
   @override
   void initState() {
     super.initState();
-    _scroll.addListener(_checkMore);
+    HardwareKeyboard.instance.addHandler(_handleKey);
+    _searchFocus.addListener(_onSearchFocusChanged);
+    _scroll.addListener(() {
+      if (!_resetting && _searchFocus.hasFocus) _searchFocus.unfocus();
+      _checkMore();
+    });
     final activity = _activity;
     if (activity != null) unawaited(_load(reset: true));
   }
 
   @override
   void dispose() {
+    _debounce?.cancel();
+    HardwareKeyboard.instance.removeHandler(_handleKey);
+    _searchFocus.dispose();
+    _search.dispose();
     _scroll.dispose();
     final activity = _activity;
-    if (activity != null && (_filter != 0 || _expanded)) {
+    if (activity != null && _generation > 1) {
       final disposedGeneration = _instanceGeneration;
       scheduleMicrotask(() {
         if (disposedGeneration != _activeInstanceGeneration) return;
@@ -162,12 +311,11 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
       if (!mounted || dates == null) return;
       _custom = dates;
     }
-    if (_scroll.hasClients) _scroll.jumpTo(0);
+    _debounce?.cancel();
     _filter = index;
     await _load(reset: true);
   }
 
-  bool _expanded = false;
   bool _resetting = false;
   Future<void> _load({required bool reset}) async {
     final generation = ++_generation;
@@ -178,9 +326,10 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     });
     try {
       if (reset) {
-        await _activity?.filterHistory(_range);
+        if (_scroll.hasClients) _scroll.jumpTo(0);
+        _selected.clear();
+        await _activity?.filterHistory(_range, keyword: _search.text);
       } else {
-        _expanded = true;
         await _activity?.loadMoreHistory();
       }
     } catch (e, stack) {
@@ -213,28 +362,18 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
   }
 
   Future<void> _openHistory(ListeningHistoryEntry entry) async {
+    if (_selecting) {
+      _toggleSelection(entry.workKey);
+      return;
+    }
     final request = ++_historyOpenRequest;
     final origin = readAppRoute(context);
     bool canOpen() =>
-        request == _historyOpenRequest && origin?.isCurrent != false;
+        !_selecting &&
+        request == _historyOpenRequest &&
+        origin?.isCurrent != false;
 
-    final provider = _historySourceProvider(entry);
-    final source = await ref.read(provider.future);
-    if (!mounted || !canOpen()) return;
-    if (source.local case final local?) {
-      await showAudioDetailSheet(
-        context,
-        ref.read(libraryFacadeProvider).audioDetailTargetForTrack(local),
-      );
-    } else if (source.linked case final linked?) {
-      await openCollectionWork(context, ref, linked);
-    } else {
-      ref.invalidate(provider);
-      showAppSnackBar(
-        context,
-        ref.read(appLanguageProviderInstanceProvider).tr('my_work_unavailable'),
-      );
-    }
+    await _openListeningWork(context, ref, entry, canOpen);
   }
 
   Future<void> _removeHistory(String workKey) async {
@@ -298,6 +437,116 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     });
   }
 
+  Widget _selectionHeader(
+    AppLanguageProvider i18n,
+    List<ListeningHistoryEntry> history,
+  ) {
+    return LibrarySelectionHeader(
+      keyPrefix: 'history',
+      icon: Icons.history_rounded,
+      i18n: i18n,
+      selectedCount: _selected.length,
+      allSelected: history.every((entry) => _selected.contains(entry.workKey)),
+      selectAllLabel: 'select_loaded_works',
+      onSelectAll: _deleting
+          ? null
+          : () => setState(() {
+              _selected.addAll(history.map((entry) => entry.workKey));
+            }),
+      onExit: _exitSelection,
+      leading: ItemActionBar(
+        prefix: 'history_',
+        selectedCount: _selected.length,
+        actions: resolveItemActions(
+          i18n,
+          {ItemAction.remove: _deleting ? null : () => _delete(all: false)},
+          count: _selected.length,
+          selecting: true,
+          removeLabel: i18n.tr('my_delete_selected'),
+        ),
+      ),
+    );
+  }
+
+  Widget _historyHeader(
+    AppLanguageProvider i18n,
+    List<String> labels,
+    bool loading,
+  ) {
+    final enabled = !_deleting && _activity != null;
+    return TopPageHeader(
+      topCapsuleChild: Row(
+        children: [
+          const HeaderFloatingButton(child: AppHeaderBackButton()),
+          TopPageHeader.buttonGap,
+          Expanded(
+            child: HeaderTopCapsule(
+              title: i18n.tr('my_history'),
+              leading: const Icon(Icons.history_rounded),
+              loading: loading,
+            ),
+          ),
+          TopPageHeader.buttonGap,
+          HeaderFloatingButton(
+            child: IconButton(
+              tooltip: i18n.tr('my_clear_history'),
+              onPressed: enabled ? () => _delete(all: true) : null,
+              icon: const Icon(Icons.delete_sweep_outlined),
+            ),
+          ),
+        ],
+      ),
+      titleWidget: _searchExpanded
+          ? TextFieldTapRegion(
+              onTapOutside: (_) => _searchFocus.unfocus(),
+              child: AppSearchCapsule(
+                controller: _search,
+                focusNode: _searchFocus,
+                hintText: i18n.tr('my_history_search'),
+                onChanged: (_) => _searchChanged(),
+                suffixIcon: ValueListenableBuilder<TextEditingValue>(
+                  valueListenable: _search,
+                  builder: (_, value, _) => value.text.isEmpty
+                      ? const SizedBox.shrink()
+                      : IconButton(
+                          style: appCompactIconButtonStyle(
+                            size: AppPageHeaderMetrics.buttonSize,
+                            iconSize: AppControlMetrics.buttonIconSize,
+                            shape: HeaderFloatingButton.highlightShape,
+                            foregroundColor: Theme.of(
+                              context,
+                            ).colorScheme.onSurfaceVariant,
+                          ),
+                          tooltip: i18n.tr('clear'),
+                          icon: const Icon(Icons.close_rounded),
+                          onPressed: () {
+                            _search.clear();
+                            _searchChanged();
+                            _searchFocus.requestFocus();
+                          },
+                        ),
+                ),
+              ),
+            )
+          : _MyTabs(labels: labels, selected: _filter, onSelect: _select),
+      trailing: _searchExpanded
+          ? null
+          : IconButton(
+              tooltip: i18n.tr('my_history_search'),
+              onPressed: enabled
+                  ? () {
+                      setState(() => _searchExpanded = true);
+                      _searchFocus.requestFocus();
+                    }
+                  : null,
+              icon: Badge(
+                isLabelVisible: _search.text.trim().isNotEmpty,
+                child: const Icon(Icons.search_rounded),
+              ),
+            ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final i18n = ref.watch(appLanguageProviderInstanceProvider);
@@ -317,6 +566,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     final history = _resetting
         ? const <ListeningHistoryEntry>[]
         : activity.history ?? const <ListeningHistoryEntry>[];
+    final totals = ref.watch(_historyTotals(history)).value;
     final top = AppPageHeaderMetrics.contentTopInset(
       context,
       contentHeight: AppPageHeaderMetrics.expandedContentHeight,
@@ -407,10 +657,10 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                       controller: _scroll,
                       addAutomaticKeepAlives: false,
                       padding: EdgeInsets.fromLTRB(
-                        16,
+                        AppSpacing.md,
                         top,
-                        16,
-                        safeBottom + 16,
+                        AppSpacing.md,
+                        safeBottom + AppSpacing.md,
                       ),
                       itemCount: history.length + 1,
                       itemBuilder: (context, index) {
@@ -455,7 +705,11 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                           return history.isEmpty
                               ? AppEmptyState(
                                   icon: Icons.history_rounded,
-                                  title: i18n.tr('my_no_history'),
+                                  title: i18n.tr(
+                                    _search.text.trim().isEmpty
+                                        ? 'my_no_history'
+                                        : 'no_results_found',
+                                  ),
                                 )
                               : const SizedBox.shrink();
                         }
@@ -478,10 +732,12 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                                         ))
                                   Padding(
                                     padding: EdgeInsets.fromLTRB(
-                                      8,
-                                      index == 0 ? 8 : AppSpacing.lg,
-                                      8,
-                                      6,
+                                      AppSpacing.xs,
+                                      index == 0
+                                          ? AppSpacing.xs
+                                          : AppSpacing.lg,
+                                      AppSpacing.xs,
+                                      AppSpacing.tight,
                                     ),
                                     child: Row(
                                       children: [
@@ -490,7 +746,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                                           size: 16,
                                           color: theme.colorScheme.primary,
                                         ),
-                                        const SizedBox(width: 8),
+                                        const SizedBox(width: AppSpacing.xs),
                                         Expanded(
                                           child: Text(
                                             localizations.formatShortDate(date),
@@ -535,6 +791,13 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                                         ),
                                         child: _HistoryWorkRow(
                                           entry: entry,
+                                          milliseconds: totals?[entry.workKey],
+                                          selected: _selecting
+                                              ? _selected.contains(
+                                                  entry.workKey,
+                                                )
+                                              : null,
+                                          onSelect: _toggleSelection,
                                           onOpen: _openHistory,
                                           onRemove: _removeHistory,
                                         ),
@@ -554,28 +817,18 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                   top: 0,
                   left: 0,
                   right: 0,
-                  child: TopPageHeader(
-                    collapseController: _scroll,
-                    topCapsuleChild: Row(
-                      children: [
-                        const HeaderFloatingButton(
-                          child: AppHeaderBackButton(),
-                        ),
-                        TopPageHeader.buttonGap,
-                        Expanded(
-                          child: HeaderTopCapsule(
-                            title: i18n.tr('my_history'),
-                            leading: const Icon(Icons.history_rounded),
-                            loading: _loading || activity.isLoading,
+                  child: PopScope(
+                    canPop: !_selecting,
+                    onPopInvokedWithResult: (didPop, _) {
+                      if (!didPop && _selecting) _exitSelection();
+                    },
+                    child: _selecting
+                        ? _selectionHeader(i18n, history)
+                        : _historyHeader(
+                            i18n,
+                            labels,
+                            _loading || activity.isLoading,
                           ),
-                        ),
-                      ],
-                    ),
-                    titleWidget: _MyTabs(
-                      labels: labels,
-                      selected: _filter,
-                      onSelect: _select,
-                    ),
                   ),
                 ),
               ],
@@ -603,11 +856,11 @@ class _HistoryTimelineMarker extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = Theme.of(context).colorScheme;
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 3),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.xxs),
       child: Column(
         children: [
           Text(time, style: timeStyle, maxLines: 1, softWrap: false),
-          const SizedBox(height: 2),
+          const SizedBox(height: AppSpacing.micro),
           SizedBox.square(
             dimension: 8,
             child: DecoratedBox(
@@ -652,6 +905,9 @@ final _historyWorkTitleProvider = FutureProvider.autoDispose
 class _HistoryWorkRow extends ConsumerStatefulWidget {
   const _HistoryWorkRow({
     required this.entry,
+    required this.milliseconds,
+    required this.selected,
+    required this.onSelect,
     required this.onOpen,
     required this.onRemove,
   });
@@ -668,6 +924,9 @@ class _HistoryWorkRow extends ConsumerStatefulWidget {
   static double coverInset(double rowHeight) => (rowHeight - coverHeight) / 2;
 
   final ListeningHistoryEntry entry;
+  final int? milliseconds;
+  final bool? selected;
+  final ValueChanged<String> onSelect;
   final Future<void> Function(ListeningHistoryEntry entry) onOpen;
   final Future<void> Function(String workKey) onRemove;
 
@@ -779,6 +1038,7 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
           source.any((command) => command.action == ItemAction.queue))
         ItemAction.queue: () =>
             addAudioToQueue(context, ref, () async => displayTrack),
+      ItemAction.select: () => widget.onSelect(entry.workKey),
       ItemAction.remove: () => widget.onRemove(entry.workKey),
     }, removeLabel: language.tr('my_history_delete'));
   }
@@ -811,6 +1071,32 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
         _HistoryWorkRow.layoutHeight(context),
       ),
       onTap: () => widget.onOpen(entry),
+      trailing: widget.selected == null && widget.milliseconds == null
+          ? null
+          : Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: AppSpacing.xs,
+              children: [
+                if (widget.milliseconds case final ms?)
+                  Text(
+                    compactListeningTime(
+                      i18n,
+                      ms / Duration.millisecondsPerMinute,
+                    ),
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                if (widget.selected case final selected?)
+                  Icon(
+                    selected
+                        ? Icons.check_circle_rounded
+                        : Icons.radio_button_unchecked_rounded,
+                    color: theme.colorScheme.primary,
+                    size: 20,
+                  ),
+              ],
+            ),
       leading: SizedBox(
         width: _HistoryWorkRow._coverWidth,
         height: _HistoryWorkRow.coverHeight,
@@ -846,7 +1132,10 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
               ),
       ),
     );
-    if (ref.watch(listeningActivityServiceProvider) == null) return row;
+    if (widget.selected != null ||
+        ref.watch(listeningActivityServiceProvider) == null) {
+      return row;
+    }
     const shape = RoundedRectangleBorder(
       borderRadius: FileTreeRow.borderRadius,
     );
@@ -858,18 +1147,20 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
     return UnifiedContextMenuRegion(
       shape: shape,
       skipTraversal: true,
-      openOnAndroidLongPress: true,
       buildEntries: _historyActions,
-      child: theme.platform == TargetPlatform.android
-          ? SwipeRevealCard(
-              shape: shape,
-              closedColor: surface,
-              onRemove: remove,
-              actionLabel: label,
-              removeTooltip: label,
-              child: row,
-            )
-          : Material(shape: shape, color: surface, child: row),
+      child: GestureDetector(
+        onLongPress: () => widget.onSelect(entry.workKey),
+        child: theme.platform == TargetPlatform.android
+            ? SwipeRevealCard(
+                shape: shape,
+                closedColor: surface,
+                onRemove: remove,
+                actionLabel: label,
+                removeTooltip: label,
+                child: row,
+              )
+            : Material(shape: shape, color: surface, child: row),
+      ),
     );
   }
 }

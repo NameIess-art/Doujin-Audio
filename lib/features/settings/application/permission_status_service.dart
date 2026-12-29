@@ -17,7 +17,9 @@ class PermissionStatusSnapshot {
   const PermissionStatusSnapshot({
     required this.backgroundRunAllowed,
     this.notificationsAllowed = true,
+    required this.exactAlarmsAllowed,
     this.sleepStandbyOptimizationEnabled = false,
+    this.manufacturer,
     required this.manageFilesAllowed,
     required this.overlayAllowed,
     required this.updateInstallsAllowed,
@@ -25,7 +27,9 @@ class PermissionStatusSnapshot {
 
   final bool backgroundRunAllowed;
   final bool notificationsAllowed;
+  final bool exactAlarmsAllowed;
   final bool sleepStandbyOptimizationEnabled;
+  final String? manufacturer;
   final bool manageFilesAllowed;
   final bool overlayAllowed;
   final bool updateInstallsAllowed;
@@ -33,6 +37,7 @@ class PermissionStatusSnapshot {
   Map<String, bool> toJson() => <String, bool>{
     'backgroundRunAllowed': backgroundRunAllowed,
     'notificationsAllowed': notificationsAllowed,
+    'exactAlarmsAllowed': exactAlarmsAllowed,
     'manageFilesAllowed': manageFilesAllowed,
     'overlayAllowed': overlayAllowed,
     'updateInstallsAllowed': updateInstallsAllowed,
@@ -198,6 +203,7 @@ class PermissionStatusService {
     if (!_isAndroid) {
       return const PermissionStatusSnapshot(
         backgroundRunAllowed: true,
+        exactAlarmsAllowed: true,
         manageFilesAllowed: true,
         overlayAllowed: true,
         updateInstallsAllowed: true,
@@ -207,6 +213,7 @@ class PermissionStatusService {
     final (
       backgroundRun,
       notifications,
+      exactAlarms,
       diagnostics,
       manageFiles,
       overlay,
@@ -214,6 +221,7 @@ class PermissionStatusService {
     ) = await (
       isGranted(PermissionCapability.backgroundRun),
       isGranted(PermissionCapability.notifications),
+      isGranted(PermissionCapability.exactAlarms),
       loadBackgroundRunDiagnostics().catchError(
         (Object _, StackTrace _) => null,
       ),
@@ -224,12 +232,39 @@ class PermissionStatusService {
     return PermissionStatusSnapshot(
       backgroundRunAllowed: backgroundRun,
       notificationsAllowed: notifications,
+      exactAlarmsAllowed: exactAlarms,
       sleepStandbyOptimizationEnabled:
           diagnostics?.sleepStandbyOptimizationEnabled == true,
+      manufacturer: diagnostics?.manufacturer,
       manageFilesAllowed: manageFiles,
       overlayAllowed: overlay,
       updateInstallsAllowed: updateInstalls,
     );
+  }
+
+  static String? oemBackgroundGuidanceKey(String? manufacturer) {
+    final vendor = manufacturer?.trim().toLowerCase() ?? '';
+    if (vendor.isEmpty) return null;
+    if (vendor.contains('xiaomi') ||
+        vendor.contains('redmi') ||
+        vendor.contains('poco')) {
+      return 'permission_oem_guidance_xiaomi';
+    }
+    if (vendor.contains('huawei') || vendor.contains('honor')) {
+      return 'permission_oem_guidance_huawei';
+    }
+    if (vendor.contains('oppo') ||
+        vendor.contains('oneplus') ||
+        vendor.contains('realme')) {
+      return 'permission_oem_guidance_oppo';
+    }
+    if (vendor.contains('vivo') || vendor.contains('iqoo')) {
+      return 'permission_oem_guidance_vivo';
+    }
+    if (vendor.contains('samsung')) {
+      return 'permission_oem_guidance_samsung';
+    }
+    return null;
   }
 
   Future<bool> _check(String capability, Future<bool> Function() action) =>

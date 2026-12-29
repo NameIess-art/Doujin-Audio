@@ -130,6 +130,70 @@ List<MusicTrack> flattenAsmrPlayableTracks(
   return result;
 }
 
+WorkTextFile? buildAsmrWorkTextFile(
+  AsmrTrackFile node, {
+  AsmrDownloadTaskSnapshot? downloadTask,
+}) {
+  final destinationRoot = downloadTask?.destinationRoot;
+  final workFolderName = downloadTask?.workFolderName;
+  String? localPath;
+  if (destinationRoot != null &&
+      destinationRoot.isNotEmpty &&
+      workFolderName != null &&
+      workFolderName.isNotEmpty &&
+      !PathMatcher.isContentUri(destinationRoot)) {
+    try {
+      // Match new flattened outputs and files saved by older tasks.
+      final flattened = PathDisplay.withoutJapaneseAsmrSiteFolder(
+        node.relativePath,
+      );
+      for (final relativePath in {
+        ?downloadTask!.actualOutputPaths[node.relativePath],
+        downloadTask.actualOutputPaths[flattened] ?? flattened,
+        node.relativePath,
+      }) {
+        final candidate = const AsmrDownloadPlanner().resolveLocalPathWithin(
+          downloadTask.workRootPath,
+          relativePath,
+        );
+        if (File(candidate).existsSync()) {
+          localPath = candidate;
+          break;
+        }
+      }
+    } on FormatException {
+      // A malformed remote filename can still be opened through its URL.
+    }
+  }
+
+  final usesOfficialMedia = <String?>[
+    node.streamUrl,
+    node.downloadUrl,
+    node.lowQualityUrl,
+  ].any(AsmrApiService.isOfficialMediaUrl);
+
+  final urls = <String>[
+    node.downloadUrl ?? '',
+    node.streamUrl ?? '',
+    if (usesOfficialMedia)
+      ...AsmrApiService.mediaDownloadUrlsForHash(node.hash),
+    if (usesOfficialMedia)
+      ...AsmrApiService.mediaStreamUrlsForHash(node.hash),
+  ].where((url) => url.trim().isNotEmpty).toSet().toList(growable: false);
+
+  final resolvedPath = localPath ?? urls.firstOrNull ?? '';
+  if (resolvedPath.isEmpty) return null;
+  return WorkTextFile(
+    name: node.title,
+    relativePath: node.relativePath,
+    path: resolvedPath,
+    fileSizeBytes: node.size > 0 ? node.size : null,
+    fallbackUrls: localPath == null
+        ? urls.skip(1).toList(growable: false)
+        : const [],
+  );
+}
+
 List<WorkTextFile> collectAsmrWorkTextFiles(
   Iterable<AsmrTrackFile> tree, {
   AsmrDownloadManager? downloadManager,
@@ -137,70 +201,14 @@ List<WorkTextFile> collectAsmrWorkTextFiles(
 }) {
   final result = <WorkTextFile>[];
   final task = workKey != null ? downloadManager?.getTask(workKey) : null;
-  final destinationRoot = task?.destinationRoot;
-  final workFolderName = task?.workFolderName;
 
   void visit(Iterable<AsmrTrackFile> nodes) {
     for (final node in nodes) {
       if (node.isFolder) {
         visit(node.children);
       } else if (node.isText) {
-        String? localPath;
-        if (destinationRoot != null &&
-            destinationRoot.isNotEmpty &&
-            workFolderName != null &&
-            workFolderName.isNotEmpty &&
-            !PathMatcher.isContentUri(destinationRoot)) {
-          try {
-            // Match new flattened outputs and files saved by older tasks.
-            final flattened = PathDisplay.withoutJapaneseAsmrSiteFolder(
-              node.relativePath,
-            );
-            for (final relativePath in {
-              ?task!.actualOutputPaths[node.relativePath],
-              task.actualOutputPaths[flattened] ?? flattened,
-              node.relativePath,
-            }) {
-              final candidate = const AsmrDownloadPlanner()
-                  .resolveLocalPathWithin(task.workRootPath, relativePath);
-              if (File(candidate).existsSync()) {
-                localPath = candidate;
-                break;
-              }
-            }
-          } on FormatException {
-            // A malformed remote filename can still be opened through its URL.
-          }
-        }
-
-        final usesOfficialMedia = <String?>[
-          node.streamUrl,
-          node.downloadUrl,
-          node.lowQualityUrl,
-        ].any(AsmrApiService.isOfficialMediaUrl);
-
-        final urls = <String>[
-          node.downloadUrl ?? '',
-          node.streamUrl ?? '',
-          if (usesOfficialMedia)
-            ...AsmrApiService.mediaDownloadUrlsForHash(node.hash),
-          if (usesOfficialMedia)
-            ...AsmrApiService.mediaStreamUrlsForHash(node.hash),
-        ].where((url) => url.trim().isNotEmpty).toSet().toList(growable: false);
-
-        final resolvedPath = localPath ?? urls.firstOrNull ?? '';
-        if (resolvedPath.isNotEmpty) {
-          result.add(
-            WorkTextFile(
-              name: node.title,
-              relativePath: node.relativePath,
-              path: resolvedPath,
-              fallbackUrls: localPath == null
-                  ? urls.skip(1).toList(growable: false)
-                  : const [],
-            ),
-          );
-        }
+        final file = buildAsmrWorkTextFile(node, downloadTask: task);
+        if (file != null) result.add(file);
       }
     }
   }

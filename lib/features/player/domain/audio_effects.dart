@@ -12,7 +12,17 @@ class AudioEffectsState {
     Map<int, double> eqBandLevels = const <int, double>{},
     this.panning = 0.0,
     this.frontBack = 0.0,
-  }) : eqBandLevels = immutableMap(eqBandLevels);
+    double pitch = 1.0,
+    double stereoWidth = 1.0,
+    this.peakLimiterEnabled = false,
+    this.autoOrbitEnabled = false,
+    double autoOrbitSpeed = 1.0,
+  }) : eqBandLevels = immutableMap(eqBandLevels),
+       pitch = pitch.isFinite ? pitch.clamp(0.5, 2.0) : 1.0,
+       stereoWidth = stereoWidth.isFinite ? stereoWidth.clamp(0.0, 1.0) : 1.0,
+       autoOrbitSpeed = autoOrbitSpeed.isFinite
+           ? autoOrbitSpeed.clamp(0.5, 2.0)
+           : 1.0;
 
   static final AudioEffectsState flat = AudioEffectsState();
 
@@ -24,6 +34,11 @@ class AudioEffectsState {
   final Map<int, double> eqBandLevels;
   final double panning;
   final double frontBack;
+  final double pitch;
+  final double stereoWidth;
+  final bool peakLimiterEnabled;
+  final bool autoOrbitEnabled;
+  final double autoOrbitSpeed;
 
   AudioEffectsState copyWith({
     bool? skipSilenceEnabled,
@@ -34,6 +49,11 @@ class AudioEffectsState {
     Map<int, double>? eqBandLevels,
     double? panning,
     double? frontBack,
+    double? pitch,
+    double? stereoWidth,
+    bool? peakLimiterEnabled,
+    bool? autoOrbitEnabled,
+    double? autoOrbitSpeed,
   }) {
     return AudioEffectsState(
       skipSilenceEnabled: skipSilenceEnabled ?? this.skipSilenceEnabled,
@@ -50,6 +70,11 @@ class AudioEffectsState {
       ),
       panning: panning ?? this.panning,
       frontBack: frontBack ?? this.frontBack,
+      pitch: pitch ?? this.pitch,
+      stereoWidth: stereoWidth ?? this.stereoWidth,
+      peakLimiterEnabled: peakLimiterEnabled ?? this.peakLimiterEnabled,
+      autoOrbitEnabled: autoOrbitEnabled ?? this.autoOrbitEnabled,
+      autoOrbitSpeed: autoOrbitSpeed ?? this.autoOrbitSpeed,
     );
   }
 
@@ -70,6 +95,11 @@ class AudioEffectsState {
           .toList(growable: false),
       'panning': panning,
       'frontBack': frontBack,
+      'pitch': pitch,
+      'stereoWidth': stereoWidth,
+      'peakLimiterEnabled': peakLimiterEnabled,
+      'autoOrbitEnabled': autoOrbitEnabled,
+      'autoOrbitSpeed': autoOrbitSpeed,
     };
   }
 
@@ -104,6 +134,11 @@ class AudioEffectsState {
       ),
       panning: (raw['panning'] as num?)?.toDouble() ?? 0.0,
       frontBack: (raw['frontBack'] as num?)?.toDouble() ?? 0.0,
+      pitch: (raw['pitch'] as num?)?.toDouble() ?? 1.0,
+      stereoWidth: (raw['stereoWidth'] as num?)?.toDouble() ?? 1.0,
+      peakLimiterEnabled: raw['peakLimiterEnabled'] as bool? ?? false,
+      autoOrbitEnabled: raw['autoOrbitEnabled'] as bool? ?? false,
+      autoOrbitSpeed: (raw['autoOrbitSpeed'] as num?)?.toDouble() ?? 1.0,
     );
   }
 
@@ -121,7 +156,12 @@ class AudioEffectsState {
         other.eqPresetId == eqPresetId &&
         _mapEquals(other.eqBandLevels, eqBandLevels) &&
         other.panning == panning &&
-        other.frontBack == frontBack;
+        other.frontBack == frontBack &&
+        other.pitch == pitch &&
+        other.stereoWidth == stereoWidth &&
+        other.peakLimiterEnabled == peakLimiterEnabled &&
+        other.autoOrbitEnabled == autoOrbitEnabled &&
+        other.autoOrbitSpeed == autoOrbitSpeed;
   }
 
   @override
@@ -136,6 +176,11 @@ class AudioEffectsState {
     ),
     panning,
     frontBack,
+    pitch,
+    stereoWidth,
+    peakLimiterEnabled,
+    autoOrbitEnabled,
+    autoOrbitSpeed,
   );
 }
 

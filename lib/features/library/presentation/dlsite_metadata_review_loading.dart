@@ -105,28 +105,21 @@ class DlsiteReviewErrorView extends StatelessWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
-    return Center(
-      child: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          mainAxisAlignment: MainAxisAlignment.center,
-          children: [
-            AppEmptyState(
-              icon: Icons.cloud_off_rounded,
-              title: i18n.tr('dlsite_fetch_failed'),
-              actionLabel: i18n.tr('retry'),
-              actionIcon: Icons.refresh_rounded,
-              onAction: onRetry,
-            ),
-            if (onSkip != null)
-              TextButton(
-                style: appTextButtonStyle(),
-                onPressed: onSkip,
-                child: Text(i18n.tr('skip')),
+    return AppEmptyState(
+      icon: Icons.cloud_off_rounded,
+      title: i18n.tr('dlsite_fetch_failed'),
+      actionLabel: i18n.tr('retry'),
+      actionIcon: Icons.refresh_rounded,
+      onAction: onRetry,
+      footer: onSkip == null
+          ? null
+          : TextButton(
+              style: appCompactTextButtonStyle(
+                platform: Theme.of(context).platform,
               ),
-          ],
-        ),
-      ),
+              onPressed: onSkip,
+              child: Text(i18n.tr('skip')),
+            ),
     );
   }
 }

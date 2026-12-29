@@ -134,30 +134,51 @@ String _compactAxisDuration(AppLanguageProvider i18n, Duration duration) {
   ].join(' ');
 }
 
+String compactListeningTime(AppLanguageProvider i18n, double minutes) {
+  if (minutes >= 60) {
+    return i18n.tr('my_axis_hours', {
+      'count': (minutes / 60).toStringAsFixed(1),
+    });
+  }
+  if (minutes >= 1) {
+    return i18n.tr('my_axis_minutes', {'count': minutes.floor()});
+  }
+  if (minutes > 0 && minutes < 1 / 60) {
+    return '<${i18n.tr('my_axis_seconds', {'count': 1})}';
+  }
+  return i18n.tr('my_axis_seconds', {'count': (minutes * 60).floor()});
+}
+
 class ListeningTimeChart extends StatefulWidget {
   const ListeningTimeChart({
     super.key,
     required this.days,
     required this.i18n,
     required this.builder,
+    this.leading,
     this.style = ListeningChartStyle.bar,
     this.onStyleChanged,
+    this.onDaySelected,
   }) : _skeleton = false;
 
   const ListeningTimeChart.skeleton({
     super.key,
     required this.i18n,
     required this.builder,
+    this.leading,
     this.style = ListeningChartStyle.bar,
   }) : days = const [],
        onStyleChanged = null,
+       onDaySelected = null,
        _skeleton = true;
 
+  final ValueChanged<DateTime>? onDaySelected;
   final bool _skeleton;
   final ListeningChartStyle style;
   final ValueChanged<ListeningChartStyle>? onStyleChanged;
   final List<ListeningDay> days;
   final AppLanguageProvider i18n;
+  final Widget? leading;
   final Widget Function(Widget styles, Widget chart) builder;
 
   @override
@@ -173,7 +194,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
   double _heatmapExtent = 0;
   int _heatmapColumnCount = 0;
   static const int _heatmapRows = 7;
-  static const double _heatmapGap = 2;
+  static const double _heatmapGap = AppSpacing.micro;
   ScrollController? _scrollController;
   ListeningInterval _interval = ListeningInterval.day;
   DateTime? _selected;
@@ -362,8 +383,13 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       confirmLabel: i18n.tr('confirm'),
     );
     if (!mounted || date == null) return;
-    setState(() => _selected = date);
+    _selectPeriod(date);
     _revealSelection();
+  }
+
+  void _selectPeriod(DateTime start) {
+    setState(() => _selected = start);
+    if (_interval == ListeningInterval.day) widget.onDaySelected?.call(start);
   }
 
   @override
@@ -392,7 +418,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       Widget child, {
       double? width,
       double height = 16,
-      double radius = 6,
+      double radius = AppRadius.micro,
       Alignment alignment = Alignment.centerLeft,
     }) => skeleton
         ? Stack(
@@ -458,7 +484,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
             hoverColor: Colors.transparent,
             highlightColor: Colors.transparent,
             splashFactory: NoSplash.splashFactory,
-            onTap: () => setState(() => _selected = period.start),
+            onTap: () => _selectPeriod(period.start),
             borderRadius: BorderRadius.circular(radius),
             child: ExcludeSemantics(
               child: isWindows
@@ -502,7 +528,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                 : appReadableOnColor(fillColor);
           }, growable: false);
     Widget heatmapCell(int index) {
-      if (skeleton) return const ShimmerContainer(borderRadius: 3);
+      if (skeleton) {
+        return const ShimmerContainer(borderRadius: AppRadius.micro);
+      }
       final period = index >= 0
           ? periods[index]
           : ListeningPeriod(
@@ -520,7 +548,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
         selected: selected.start == period.start,
         fillColor: heatmapFillColors![level],
         borderColor: heatmapBorderColors![level],
-        onTap: () => setState(() => _selected = period.start),
+        onTap: () => _selectPeriod(period.start),
       );
     }
 
@@ -646,7 +674,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       final latestDay = periods.last.start;
       final narrowWeekdays = localizations.narrowWeekdays;
       return Padding(
-        padding: const EdgeInsets.only(right: 4),
+        padding: const EdgeInsets.only(right: AppSpacing.xxs),
         child: heatmapRows(16, cellSize, monthHeaderHeight, null, (row) {
           if (row.isOdd) return const SizedBox.shrink();
           final day = DateTime(
@@ -661,23 +689,23 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
 
     Widget heatmapLegend() => Padding(
       key: const ValueKey('listening-heatmap-legend'),
-      padding: const EdgeInsetsDirectional.only(start: 8),
+      padding: const EdgeInsetsDirectional.only(start: AppSpacing.xs),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           Text(i18n.tr('my_heatmap_less'), style: axisStyle),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.tight),
           for (var level = 0; level <= 4; level++)
             Container(
               width: 10,
               height: 10,
-              margin: EdgeInsets.only(left: level == 0 ? 0 : 3),
+              margin: EdgeInsets.only(left: level == 0 ? 0 : AppSpacing.micro),
               decoration: BoxDecoration(
                 color: listeningHeatmapFillColor(colors, level),
                 borderRadius: BorderRadius.circular(2),
               ),
             ),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.tight),
           Text(i18n.tr('my_heatmap_more'), style: axisStyle),
         ],
       ),
@@ -687,7 +715,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     final summary = listeningDurationText(i18n, selected.duration);
     final styles = Row(
       mainAxisSize: MainAxisSize.min,
-      spacing: 4,
+      spacing: isWindows ? AppSpacing.xxs : 0,
       children: [
         for (final style in ListeningChartStyle.values)
           placeholderFor(
@@ -724,6 +752,134 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
           ),
       ],
     );
+    final plotHeight =
+        _BarListeningChartState.barPlotHeightFor(context, labelStyle) +
+        8 +
+        labelHeight.ceilToDouble();
+    final plot = SizedBox(
+      key: const ValueKey('listening-chart-bars'),
+      height: plotHeight,
+      child: AnimatedSwitcher(
+        duration: disableAnimations ? Duration.zero : kAppFadeDuration,
+        switchInCurve: kAppFadeCurve,
+        switchOutCurve: kAppFadeCurve,
+        layoutBuilder: (current, previous) => Stack(
+          fit: StackFit.expand,
+          children: [
+            for (final child in previous)
+              ExcludeFocus(
+                child: ExcludeSemantics(child: IgnorePointer(child: child)),
+              ),
+            ?current,
+          ],
+        ),
+        child: WindowsHorizontalWheelScroll(
+          key: ValueKey((chartStyle, interval)),
+          // Each fading chart owns its scroll position, including rapid
+          // reversals while an older instance is still fading out.
+          builder: (controller) {
+            if (_interval == interval && widget.style == chartStyle) {
+              _scrollController = controller;
+            }
+            return ScrollConfiguration(
+              behavior: ScrollConfiguration.of(context).copyWith(
+                dragDevices: PointerDeviceKind.values.toSet(),
+                scrollbars: false,
+              ),
+              child: LayoutBuilder(
+                builder: (_, constraints) {
+                  final monthHeaderHeight =
+                      labelHeight.ceilToDouble() + AppSpacing.micro;
+                  final showWeekdayAxis =
+                      heatmap && !skeleton && interval == ListeningInterval.day;
+                  final listWidth = showWeekdayAxis
+                      ? math.max(1.0, constraints.maxWidth - 20)
+                      : constraints.maxWidth;
+                  final cellSize = math.max(
+                    4.0,
+                    math.min(
+                      listWidth,
+                      (constraints.maxHeight -
+                              monthHeaderHeight -
+                              _heatmapGap * (_heatmapRows - 1)) /
+                          _heatmapRows,
+                    ),
+                  );
+                  var itemExtent = _barExtent(constraints.maxWidth);
+                  var itemCount = periods.length;
+                  if (heatmap) {
+                    final visibleColumns = math.max(
+                      1,
+                      ((listWidth + _heatmapGap) / (cellSize + _heatmapGap))
+                          .floor(),
+                    );
+                    itemExtent = listWidth / visibleColumns;
+                    itemCount = math.max(
+                      visibleColumns,
+                      (periods.length + _heatmapRows - 1) ~/ _heatmapRows,
+                    );
+                    if (identical(_scrollController, controller)) {
+                      _heatmapExtent = itemExtent;
+                      _heatmapColumnCount = itemCount;
+                    }
+                    final heatmapHeaders = buildHeatmapHeaders(itemCount);
+                    final heatmapList = ListView.builder(
+                      key: ValueKey('listening-chart-${chartStyle.name}'),
+                      controller: controller,
+                      reverse: true,
+                      scrollDirection: Axis.horizontal,
+                      padding: EdgeInsets.zero,
+                      itemExtent: itemExtent,
+                      itemCount: itemCount,
+                      itemBuilder: (context, index) => heatmapColumn(
+                        index,
+                        cellSize,
+                        itemExtent,
+                        monthHeaderHeight,
+                        itemCount,
+                        heatmapHeaders,
+                      ),
+                    );
+                    if (!showWeekdayAxis) return heatmapList;
+                    return Row(
+                      children: [
+                        heatmapWeekdayAxis(cellSize, monthHeaderHeight),
+                        Expanded(child: heatmapList),
+                      ],
+                    );
+                  }
+
+                  return _BarListeningChart(
+                    listKey: ValueKey('listening-chart-${chartStyle.name}'),
+                    controller: controller,
+                    periods: periods,
+                    itemExtent: itemExtent,
+                    viewportWidth: constraints.maxWidth,
+                    skeleton: skeleton,
+                    fallbackMaximum: maximum,
+                    selectedStart: selected.start,
+                    disableAnimations: disableAnimations,
+                    labelHeight: labelHeight,
+                    labelStyle: labelStyle,
+                    colors: colors,
+                    labelFor: label,
+                    i18n: i18n,
+                    wrapPeriod: selectablePeriod,
+                    wrapPlaceholder: (child) => placeholderFor(
+                      child,
+                      width: 30,
+                      height: 12,
+                      alignment: Alignment.center,
+                    ),
+                  );
+                },
+              ),
+            );
+          },
+        ),
+      ),
+    );
+    final leading = widget.leading;
     final chart = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -760,7 +916,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                   height: 26,
                 ),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: AppSpacing.xs),
               ConstrainedBox(
                 constraints: BoxConstraints(
                   maxWidth: math.max(120.0, headerBox.maxWidth * 0.65),
@@ -770,20 +926,22 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                     TextButton.icon,
                     key: const ValueKey('listening-date-selector'),
                     onPressed: () => _selectDate(periods, selected),
-                    style: TextButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 6,
-                      ),
-                      minimumSize: const Size(0, dateVisualHeight),
-                      visualDensity: VisualDensity.standard,
-                      tapTargetSize: isWindows
-                          ? MaterialTapTargetSize.shrinkWrap
-                          : MaterialTapTargetSize.padded,
-                      alignment: AlignmentDirectional.centerEnd,
-                      foregroundColor: colors.onSurfaceVariant,
-                      textStyle: theme.textTheme.bodySmall,
-                    ),
+                    style:
+                        appCompactTextButtonStyle(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: AppSpacing.xs,
+                            vertical: AppSpacing.tight,
+                          ),
+                          minHeight: dateVisualHeight,
+                          tapTargetSize: isWindows
+                              ? MaterialTapTargetSize.shrinkWrap
+                              : MaterialTapTargetSize.padded,
+                          foregroundColor: colors.onSurfaceVariant,
+                          textStyle: theme.textTheme.bodySmall,
+                        ).copyWith(
+                          visualDensity: VisualDensity.standard,
+                          alignment: AlignmentDirectional.centerEnd,
+                        ),
                     icon: const Icon(Icons.calendar_month_rounded, size: 16),
                     label: Text(
                       interval == ListeningInterval.day
@@ -802,135 +960,32 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
             ],
           ),
         ),
-        const SizedBox(height: 2),
-        SizedBox(
-          key: const ValueKey('listening-chart-bars'),
-          height:
-              _BarListeningChartState.barPlotHeightFor(context, labelStyle) +
-              8 +
-              labelHeight.ceilToDouble(),
-          child: AnimatedSwitcher(
-            duration: disableAnimations ? Duration.zero : kAppFadeDuration,
-            switchInCurve: kAppFadeCurve,
-            switchOutCurve: kAppFadeCurve,
-            layoutBuilder: (current, previous) => Stack(
-              fit: StackFit.expand,
-              children: [
-                for (final child in previous)
-                  ExcludeFocus(
-                    child: ExcludeSemantics(child: IgnorePointer(child: child)),
+        if (isWindows) const SizedBox(height: AppSpacing.micro),
+        if (leading == null)
+          plot
+        else
+          LayoutBuilder(
+            builder: (context, plotBox) {
+              final compact = plotBox.maxWidth < 360;
+              final leadingWidth = compact
+                  ? (plotBox.maxWidth * 0.28).clamp(72.0, 96.0)
+                  : (plotBox.maxWidth * 0.24).clamp(88.0, 112.0);
+              final gap = compact ? AppSpacing.xs : AppSpacing.sm;
+              return Row(
+                children: [
+                  SizedBox(width: leadingWidth, child: leading),
+                  Container(
+                    width: 1,
+                    height: math.max(0.0, plotHeight - 12),
+                    margin: EdgeInsets.symmetric(horizontal: gap),
+                    color: colors.outlineVariant.withValues(alpha: 0.4),
                   ),
-                ?current,
-              ],
-            ),
-            child: WindowsHorizontalWheelScroll(
-              key: ValueKey((chartStyle, interval)),
-              // Each fading chart owns its scroll position, including rapid
-              // reversals while an older instance is still fading out.
-              builder: (controller) {
-                if (_interval == interval && widget.style == chartStyle) {
-                  _scrollController = controller;
-                }
-                return ScrollConfiguration(
-                  behavior: ScrollConfiguration.of(context).copyWith(
-                    dragDevices: PointerDeviceKind.values.toSet(),
-                    scrollbars: false,
-                  ),
-                  child: LayoutBuilder(
-                    builder: (_, constraints) {
-                      final monthHeaderHeight = labelHeight.ceilToDouble() + 2;
-                      final showWeekdayAxis =
-                          heatmap &&
-                          !skeleton &&
-                          interval == ListeningInterval.day;
-                      final listWidth = showWeekdayAxis
-                          ? math.max(1.0, constraints.maxWidth - 20)
-                          : constraints.maxWidth;
-                      final cellSize = math.max(
-                        4.0,
-                        math.min(
-                          listWidth,
-                          (constraints.maxHeight -
-                                  monthHeaderHeight -
-                                  _heatmapGap * (_heatmapRows - 1)) /
-                              _heatmapRows,
-                        ),
-                      );
-                      var itemExtent = _barExtent(constraints.maxWidth);
-                      var itemCount = periods.length;
-                      if (heatmap) {
-                        final visibleColumns = math.max(
-                          1,
-                          ((listWidth + _heatmapGap) / (cellSize + _heatmapGap))
-                              .floor(),
-                        );
-                        itemExtent = listWidth / visibleColumns;
-                        itemCount = math.max(
-                          visibleColumns,
-                          (periods.length + _heatmapRows - 1) ~/ _heatmapRows,
-                        );
-                        if (identical(_scrollController, controller)) {
-                          _heatmapExtent = itemExtent;
-                          _heatmapColumnCount = itemCount;
-                        }
-                        final heatmapHeaders = buildHeatmapHeaders(itemCount);
-                        final heatmapList = ListView.builder(
-                          key: ValueKey('listening-chart-${chartStyle.name}'),
-                          controller: controller,
-                          reverse: true,
-                          scrollDirection: Axis.horizontal,
-                          padding: EdgeInsets.zero,
-                          itemExtent: itemExtent,
-                          itemCount: itemCount,
-                          itemBuilder: (context, index) => heatmapColumn(
-                            index,
-                            cellSize,
-                            itemExtent,
-                            monthHeaderHeight,
-                            itemCount,
-                            heatmapHeaders,
-                          ),
-                        );
-                        if (!showWeekdayAxis) return heatmapList;
-                        return Row(
-                          children: [
-                            heatmapWeekdayAxis(cellSize, monthHeaderHeight),
-                            Expanded(child: heatmapList),
-                          ],
-                        );
-                      }
-
-                      return _BarListeningChart(
-                        listKey: ValueKey('listening-chart-${chartStyle.name}'),
-                        controller: controller,
-                        periods: periods,
-                        itemExtent: itemExtent,
-                        viewportWidth: constraints.maxWidth,
-                        skeleton: skeleton,
-                        fallbackMaximum: maximum,
-                        selectedStart: selected.start,
-                        disableAnimations: disableAnimations,
-                        labelHeight: labelHeight,
-                        labelStyle: labelStyle,
-                        colors: colors,
-                        labelFor: label,
-                        i18n: i18n,
-                        wrapPeriod: selectablePeriod,
-                        wrapPlaceholder: (child) => placeholderFor(
-                          child,
-                          width: 30,
-                          height: 12,
-                          alignment: Alignment.center,
-                        ),
-                      );
-                    },
-                  ),
-                );
-              },
-            ),
+                  Expanded(child: plot),
+                ],
+              );
+            },
           ),
-        ),
-        const SizedBox(height: 2),
+        const SizedBox(height: AppSpacing.micro),
         SizedBox(
           width: double.infinity,
           child: _ListeningChartFooter(
@@ -1029,7 +1084,7 @@ class _RenderListeningChartFooter extends RenderWrap {
   _RenderListeningChartFooter(TextDirection direction)
     : super(
         textDirection: direction,
-        runSpacing: 6,
+        runSpacing: AppSpacing.tight,
         crossAxisAlignment: WrapCrossAlignment.center,
       );
 
@@ -1287,7 +1342,7 @@ class _BarListeningChartState extends State<_BarListeningChart>
                           child: Center(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 12,
+                                horizontal: AppSpacing.sm,
                               ),
                               child: Text(
                                 widget.i18n.tr('listening_chart_empty'),
@@ -1336,7 +1391,7 @@ class _BarListeningChartState extends State<_BarListeningChart>
                                 ),
                               ),
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: AppSpacing.micro),
                             Container(height: 1, color: lineColor),
                           ],
                         ),
@@ -1376,7 +1431,7 @@ class _BarListeningChartState extends State<_BarListeningChart>
                             ? ShimmerContainer(
                                 width: 18,
                                 height: 28.0 + (index % 4) * 30,
-                                borderRadius: 5,
+                                borderRadius: AppRadius.micro,
                               )
                             : _ChartBar(
                                 chart: this,
@@ -1390,9 +1445,10 @@ class _BarListeningChartState extends State<_BarListeningChart>
                               ),
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: AppSpacing.tight),
                     SizedBox(
-                      height: widget.labelHeight.ceilToDouble() + 2,
+                      height:
+                          widget.labelHeight.ceilToDouble() + AppSpacing.micro,
                       child: widget.wrapPlaceholder(
                         FittedBox(
                           fit: BoxFit.scaleDown,
@@ -1538,7 +1594,7 @@ class _BarFill extends StatelessWidget {
             decoration: BoxDecoration(
               color: active ? activeColor : color,
               borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(5),
+                top: Radius.circular(AppRadius.micro),
               ),
             ),
           );
@@ -1591,12 +1647,12 @@ class _HeatmapPeriodCellState extends State<_HeatmapPeriodCell> {
           onHover: (hovering) {
             if (_hovered != hovering) setState(() => _hovered = hovering);
           },
-          borderRadius: BorderRadius.circular(3),
+          borderRadius: AppRadius.borderMicro,
           child: ExcludeSemantics(
             child: Container(
               decoration: BoxDecoration(
                 color: widget.fillColor,
-                borderRadius: BorderRadius.circular(3),
+                borderRadius: AppRadius.borderMicro,
                 border: isWindows && _focused
                     ? Border.all(color: theme.colorScheme.primary, width: 2)
                     : widget.selected || _hovered

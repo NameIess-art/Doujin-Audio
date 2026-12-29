@@ -45,7 +45,6 @@ import 'playlist_view_models.dart';
 
 export 'playlist/playlist_audio_features.dart';
 export 'playlist/playlist_batch_controller.dart';
-export 'playlist/playlist_feature_icons.dart';
 export 'playlist/playlist_list_view.dart';
 export 'playlist/playlist_loop_widgets.dart';
 export 'playlist/playlist_media_widgets.dart';

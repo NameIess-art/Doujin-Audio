@@ -993,6 +993,11 @@ final class LibraryFacade
     return result;
   }
 
+  Future<void> refreshPreparedWorkFiles(AudioDetailTarget target) async {
+    if (!_preparedWorks.isRestored) return;
+    await _preparedWorks.refresh(refreshTarget: target);
+  }
+
   Future<String> renameWorkEntryToName({
     required String libraryRootPath,
     required String entryPath,

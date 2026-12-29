@@ -120,6 +120,7 @@ class LanMediaServerService extends ChangeNotifier {
       LinkedHashMap<String, DateTime>();
   final Map<String, Future<String?>> _inFlightFileRecoveries =
       <String, Future<String?>>{};
+  final Map<String, Future<void>> _inFlightUploads = <String, Future<void>>{};
   final Set<String> _fallbackPinnedNormalizedPaths = <String>{};
   ({
     (int, int, int, int) revision,
@@ -460,6 +461,10 @@ class LanMediaServerService extends ChangeNotifier {
             }
             if (segments[3] == 'remove') {
               await _handleRemoveWorks(request);
+              return;
+            }
+            if (segments[3] == 'upload') {
+              await _handleUploadWorkFile(request);
               return;
             }
           }
@@ -1152,6 +1157,189 @@ class LanMediaServerService extends ChangeNotifier {
     _writeJson(request.response, HttpStatus.ok, <String, Object?>{
       'pinnedWorkIds': pinnedWorkIds,
     });
+  }
+
+  Future<void> _handleUploadWorkFile(HttpRequest request) async {
+    final response = request.response;
+    if (!_settings.allowRemoteEdit) {
+      _writeError(response, HttpStatus.forbidden, 'remote_edit_disabled');
+      return;
+    }
+    // Never permit anonymous unauthenticated file writes even when browsing
+    // access code is disabled.
+    if (!_settings.requireAccessCode || !_isAuthorized(request)) {
+      response.headers.set(
+        HttpHeaders.wwwAuthenticateHeader,
+        'Bearer realm="DoujinAudioLAN"',
+      );
+      _writeError(response, HttpStatus.unauthorized, 'upload_auth_required');
+      return;
+    }
+    final rawWorkFolder =
+        request.headers.value('x-work-folder')?.trim() ?? '';
+    final rawRelativePath =
+        request.headers.value('x-relative-path')?.trim() ?? '';
+    if (rawWorkFolder.isEmpty || rawRelativePath.isEmpty) {
+      _writeError(response, HttpStatus.badRequest, 'missing_upload_headers');
+      return;
+    }
+    String decodeHeader(String value) {
+      try {
+        return Uri.decodeComponent(value);
+      } on ArgumentError {
+        return value;
+      }
+    }
+
+    final workFolder = decodeHeader(rawWorkFolder);
+    final relativePath = decodeHeader(rawRelativePath).replaceAll('\\', '/');
+    final invalidChars = RegExp(r'[<>:"|?*\x00]');
+    if (workFolder.contains('/') ||
+        workFolder.contains('\\') ||
+        workFolder == '.' ||
+        workFolder == '..' ||
+        invalidChars.hasMatch(workFolder)) {
+      _writeError(response, HttpStatus.badRequest, 'invalid_work_folder');
+      return;
+    }
+    final relSegments = relativePath
+        .split('/')
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (relSegments.isEmpty ||
+        relSegments.any(
+          (s) => s == '.' || s == '..' || invalidChars.hasMatch(s),
+        )) {
+      _writeError(response, HttpStatus.badRequest, 'invalid_relative_path');
+      return;
+    }
+    final targetRoot = _library.watchedFolders
+        .where((folder) => !PathMatcher.isContentUri(folder))
+        .firstOrNull;
+    if (targetRoot == null || targetRoot.isEmpty) {
+      _writeError(
+        response,
+        HttpStatus.preconditionFailed,
+        'no_writable_library_root',
+      );
+      return;
+    }
+    final canonicalRoot = await Directory(targetRoot).resolveSymbolicLinks();
+    final destination = path.normalize(
+      path.joinAll([canonicalRoot, workFolder, ...relSegments]),
+    );
+    if (!path.isWithin(canonicalRoot, destination)) {
+      _writeError(response, HttpStatus.badRequest, 'path_escape');
+      return;
+    }
+    // Verify the deepest existing ancestor does not traverse out via symlinks/junctions.
+    var probe = path.dirname(destination);
+    while (probe.isNotEmpty && probe != path.dirname(probe)) {
+      if (await FileSystemEntity.type(probe, followLinks: false) !=
+          FileSystemEntityType.notFound) {
+        final resolvedProbe = await Directory(probe).resolveSymbolicLinks();
+        if (!PathMatcher.isWithinOrEqual(resolvedProbe, canonicalRoot)) {
+          _writeError(response, HttpStatus.badRequest, 'path_escape');
+          return;
+        }
+        break;
+      }
+      probe = path.dirname(probe);
+    }
+
+    const maxUploadBytes = 512 * 1024 * 1024;
+    if (request.contentLength > maxUploadBytes) {
+      _writeError(
+        response,
+        HttpStatus.requestEntityTooLarge,
+        'upload_too_large',
+      );
+      return;
+    }
+
+    final lockKey = PathMatcher.equivalenceKey(destination);
+    final previousLock = _inFlightUploads[lockKey];
+    final releaseLock = Completer<void>();
+    _inFlightUploads[lockKey] = releaseLock.future;
+    try {
+      if (previousLock != null) await previousLock;
+      final destFile = File(destination);
+      await destFile.parent.create(recursive: true);
+      final resolvedParent = await destFile.parent.resolveSymbolicLinks();
+      if (!PathMatcher.isWithinOrEqual(resolvedParent, canonicalRoot)) {
+        _writeError(response, HttpStatus.badRequest, 'path_escape');
+        return;
+      }
+      final nonce = DateTime.now().microsecondsSinceEpoch;
+      final partFile = File('$destination.$nonce.part');
+      final backupFile = File('$destination.$nonce.bak');
+      var received = 0;
+      var committed = false;
+      var sinkClosed = false;
+      final sink = partFile.openWrite();
+      try {
+        await for (final chunk in request) {
+          received += chunk.length;
+          if (received > maxUploadBytes) {
+            throw const HttpException('upload_too_large');
+          }
+          sink.add(chunk);
+        }
+        await sink.flush();
+        await sink.close();
+        sinkClosed = true;
+        final hadExisting = await destFile.exists();
+        if (hadExisting) {
+          await destFile.rename(backupFile.path);
+        }
+        try {
+          await partFile.rename(destFile.path);
+          committed = true;
+          if (hadExisting && await backupFile.exists()) {
+            await backupFile.delete();
+          }
+        } catch (_) {
+          if (hadExisting &&
+              !await destFile.exists() &&
+              await backupFile.exists()) {
+            try {
+              await backupFile.rename(destFile.path);
+            } catch (_) {}
+          }
+          rethrow;
+        }
+      } on HttpException catch (error) {
+        _writeError(
+          response,
+          HttpStatus.requestEntityTooLarge,
+          error.message,
+        );
+        return;
+      } finally {
+        if (!sinkClosed) {
+          try {
+            await sink.close();
+          } catch (_) {}
+        }
+        if (!committed && await partFile.exists()) {
+          try {
+            await partFile.delete();
+          } catch (_) {}
+        }
+      }
+      _workCatalog = null;
+      _writeJson(response, HttpStatus.ok, <String, Object?>{
+        'ok': true,
+        'workFolder': workFolder,
+        'relativePath': relSegments.join('/'),
+        'bytes': received,
+      });
+    } finally {
+      if (identical(_inFlightUploads[lockKey], releaseLock.future)) {
+        unawaited(_inFlightUploads.remove(lockKey));
+      }
+      releaseLock.complete();
+    }
   }
 
   Future<void> _handleRemoveWorks(HttpRequest request) async {

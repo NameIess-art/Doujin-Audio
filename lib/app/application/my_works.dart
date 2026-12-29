@@ -13,8 +13,9 @@ class MyWork {
   final AsmrWork? review;
   String get key => work.code.isEmpty ? work.id : work.code.toUpperCase();
   String get listeningKey {
-    if (key.startsWith('RJ')) return 'rj:$key';
+    if (AudioDetail.findRjCodeInText(key) == key) return 'rj:$key';
     if (work.online case final online?) return 'asmr:${online.id}';
+    if (work.lan case final lan?) return 'remote:${lan.uniqueKey}';
     return 'local:${work.target!.targetPath.replaceAll('\\', '/').toLowerCase()}';
   }
 
@@ -78,15 +79,20 @@ List<MyWork> personalWorks(LibraryFacade library, List<AsmrWork> reviewed) {
   return items.values.toList(growable: false);
 }
 
+enum PersonalWorkMode { discover, local, saved, replay }
+
 MyWork? pickPersonalWork(
   Iterable<MyWork> candidates,
   Set<String> seen,
   bool Function(CollectionWork) collected,
   String? previous,
   Random random,
-  List<List<AsmrTagInterest>> interests,
-) {
+  List<List<AsmrTagInterest>> interests, {
+  PersonalWorkMode mode = PersonalWorkMode.discover,
+  Set<String> skipped = const {},
+}) {
   MyWork? result;
+  MyWork? repeat;
   var best = double.infinity;
   var fresh = false;
   final weights = [
@@ -98,12 +104,25 @@ MyWork? pickPersonalWork(
       },
   ];
   for (final entry in candidates) {
-    if (entry.key == previous) continue;
-    final unseen =
-        !seen.contains(entry.listeningKey) &&
-        (entry.status == null) &&
-        entry.review?.isFavorite != true &&
-        !collected(entry.work);
+    if (skipped.contains(entry.key)) continue;
+    final played =
+        seen.contains(entry.listeningKey) ||
+        entry.status == WorkListenStatus.listened ||
+        entry.status == WorkListenStatus.replay ||
+        entry.status == WorkListenStatus.listening;
+    final saved = entry.review?.isFavorite == true || collected(entry.work);
+    final eligible = switch (mode) {
+      PersonalWorkMode.discover => true,
+      PersonalWorkMode.local => entry.work.isLocal,
+      PersonalWorkMode.saved => saved && !played,
+      PersonalWorkMode.replay => played,
+    };
+    if (!eligible) continue;
+    if (entry.key == previous) {
+      repeat = entry;
+      continue;
+    }
+    final unseen = !played && entry.status == null && !saved;
     if (fresh && !unseen) continue;
     if (!fresh && unseen) {
       best = double.infinity;
@@ -125,5 +144,5 @@ MyWork? pickPersonalWork(
       result = entry;
     }
   }
-  return result;
+  return result ?? repeat;
 }

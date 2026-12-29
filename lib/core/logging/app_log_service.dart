@@ -13,7 +13,7 @@ abstract final class AppLogService {
       r'(?:token|password|passwd|authorization|api[_-]?key|access[_-]?token|refresh[_-]?token)';
   static final _httpUrl = RegExp(r'https?://[^\s]+');
   static final _bearerToken = RegExp(
-    r'\bBearer\s+[A-Za-z0-9._~+/=-]+',
+    r'\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+',
     caseSensitive: false,
   );
   static final _doubleQuotedKeyValue = RegExp(
@@ -322,14 +322,14 @@ abstract final class AppLogService {
       return message;
     }
     final lower = message.toLowerCase();
-    final hasBearer = lower.contains('bearer');
+    final hasAuthScheme = lower.contains('bearer') || lower.contains('basic ');
     final hasSensitiveKey =
         hasDelimiter &&
         (lower.contains('token') ||
             lower.contains('passw') ||
             lower.contains('authorization') ||
             lower.contains('api'));
-    if (!hasUrl && !hasBearer && !hasSensitiveKey) {
+    if (!hasUrl && !hasAuthScheme && !hasSensitiveKey) {
       return message;
     }
     var sanitized = message;
@@ -337,12 +337,23 @@ abstract final class AppLogService {
       sanitized = sanitized.replaceAllMapped(_httpUrl, (match) {
         final value = match.group(0)!;
         final uri = Uri.tryParse(value);
-        if (uri == null || !uri.hasQuery) return value;
-        return uri.replace(query: '').toString();
+        if (uri == null) return value;
+        if (!uri.hasQuery && uri.userInfo.isEmpty) return value;
+        var cleaned = uri.replace(
+          userInfo: uri.userInfo.isNotEmpty ? 'REDACTED' : '',
+          query: '',
+        ).toString();
+        if (uri.userInfo.isNotEmpty) {
+          cleaned = cleaned.replaceFirst('://REDACTED@', '://[REDACTED]@');
+        }
+        return cleaned;
       });
     }
-    if (hasBearer) {
-      sanitized = sanitized.replaceAll(_bearerToken, 'Bearer [REDACTED]');
+    if (hasAuthScheme) {
+      sanitized = sanitized.replaceAllMapped(
+        _bearerToken,
+        (match) => '${match.group(1)} [REDACTED]',
+      );
     }
     if (hasSensitiveKey) {
       final hasDoubleQuote = sanitized.contains('"');

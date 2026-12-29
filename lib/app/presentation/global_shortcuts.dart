@@ -356,13 +356,18 @@ class GlobalShortcuts extends ConsumerWidget {
             return TableRow(
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 4, 12, 4),
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    AppSpacing.xxs,
+                    AppSpacing.sm,
+                    AppSpacing.xxs,
+                  ),
                   child: Align(
                     alignment: AlignmentDirectional.topStart,
                     child: Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 8,
-                        vertical: 2,
+                        horizontal: AppSpacing.xs,
+                        vertical: AppSpacing.micro,
                       ),
                       decoration: BoxDecoration(
                         color: cs.surfaceContainerHighest,
@@ -381,7 +386,12 @@ class GlobalShortcuts extends ConsumerWidget {
                   ),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 7, 0, 4),
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    AppSpacing.tight,
+                    0,
+                    AppSpacing.xxs,
+                  ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -418,11 +428,21 @@ class GlobalShortcuts extends ConsumerWidget {
               ),
               children: [
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 4, 12, 8),
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    AppSpacing.xxs,
+                    AppSpacing.sm,
+                    AppSpacing.xs,
+                  ),
                   child: Text(keys, style: style),
                 ),
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(0, 4, 0, 8),
+                  padding: const EdgeInsets.fromLTRB(
+                    0,
+                    AppSpacing.xxs,
+                    0,
+                    AppSpacing.xs,
+                  ),
                   child: Text(action, style: style),
                 ),
               ],

@@ -48,6 +48,45 @@ class WindowsDesktopService {
     await _channel.invokeMethod<void>('ready');
   }
 
+  Future<void> setCloseToTray(bool enabled) =>
+      _channel.invokeMethod<void>('setCloseToTray', {'enabled': enabled});
+
+  Future<void> setLaunchAtStartup(bool enabled) =>
+      _channel.invokeMethod<void>('setLaunchAtStartup', {'enabled': enabled});
+
+  Future<bool> getLaunchAtStartup() async =>
+      await _channel.invokeMethod<bool>('getLaunchAtStartup') ??
+      (throw const FormatException('Missing Windows startup status'));
+
+  Future<void> setTrayLabels(Map<String, String> labels) =>
+      _channel.invokeMethod<void>('setTrayLabels', labels);
+
+  Future<void> setTrayState({
+    required String tooltip,
+    required bool muted,
+    required bool privatePlayback,
+    required String timer,
+    bool? subtitleEnabled,
+  }) => _channel.invokeMethod<void>('setTrayState', {
+    'tooltip': tooltip,
+    'muted': muted,
+    'privatePlayback': privatePlayback,
+    'timer': timer,
+    'subtitleEnabled': ?subtitleEnabled,
+  });
+
+  Future<void> setTimeline({
+    required int revision,
+    required int positionMs,
+    required int durationMs,
+    required bool playing,
+  }) => _channel.invokeMethod<void>('setTimeline', {
+    'revision': revision,
+    'positionMs': positionMs,
+    'durationMs': durationMs,
+    'playing': playing,
+  });
+
   Future<void> setFullscreen(bool enabled) =>
       _channel.invokeMethod<void>('setFullscreen', {'enabled': enabled});
 

@@ -12,6 +12,7 @@ import '../domain/library_work_index.dart';
 import '../domain/library_work_index_store.dart';
 import 'audio_detail_cache_service.dart';
 import 'audio_detail_repository.dart';
+import 'library_work_preparation_service.dart';
 
 typedef PrepareLibraryWork =
     Future<LibraryWorkRecord> Function(
@@ -374,7 +375,8 @@ final class LibraryWorkIndexCoordinator {
       final work = currentWork?.call(card) ?? card;
       final refreshThisWork = refreshFiles || key == refreshKey;
       if (!refreshThisWork &&
-          previousHeader?.preparationVersion == 1 &&
+          previousHeader?.preparationVersion ==
+              LibraryWorkPreparationService.preparationVersion &&
           !_missingArtifacts.contains(key) &&
           previousHeader!.sourceFingerprint == inputFingerprint(work, detail)) {
         if (!identical(previousHeader.detail, detail)) {

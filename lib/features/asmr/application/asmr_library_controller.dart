@@ -13,7 +13,9 @@ import 'asmr_category_catalog.dart';
 import 'asmr_playback_coordinator.dart';
 import 'asmr_preferences.dart';
 import 'asmr_search_suggestions_seed.dart';
-import 'asmr_api_service.dart' show AsmrWorkInfo;
+import 'asmr_api_service.dart' show AsmrWorkInfo, AsmrPlaylist;
+import '../../work_collection/application/collection_controller.dart';
+import '../../work_collection/domain/collection_work.dart';
 import 'asmr_remote_catalog_service.dart';
 import 'asmr_request_cancellation.dart';
 import 'asmr_library_view_state.dart';
@@ -378,6 +380,14 @@ class AsmrLibraryController extends ChangeNotifier
     AsmrInterestKind.circle => _circlePreferences,
   };
 
+  Future<void> resetInterestLearning(AsmrInterestKind kind, String key) =>
+      _mutateInterestPreferences(
+        kind,
+        (state) => state.resetLearning(key),
+        interruptRecommendations: true,
+        recommendationsOnly: true,
+      );
+
   Future<void> _mutateInterestPreferences(
     AsmrInterestKind kind,
     bool Function(AsmrTagPreferences)? mutate, {
@@ -714,6 +724,20 @@ class AsmrLibraryController extends ChangeNotifier
   bool _disposed = false;
   String get browseCacheScope => '$asmrAccountName:${_contentLanguage.name}';
 
+  bool isAscending(AsmrCategoryType category) => _catalog.ascending(category);
+  Future<void> toggleSortDirection(AsmrCategoryType category) async {
+    _catalog.toggleDirection(category);
+    await refreshCategory(category);
+  }
+
+  void setSearchOptions({
+    required bool subtitleOnly,
+    required bool ascending,
+  }) => _catalog.setSearchOptions(
+    subtitleOnly: subtitleOnly,
+    ascending: ascending,
+  );
+
   void beginSearchSession() => _catalog.beginSearchSession();
   void endSearchSession() => _catalog.endSearchSession();
   void setSearchQuery(String query, AsmrCategoryType category) =>
@@ -855,6 +879,55 @@ class AsmrLibraryController extends ChangeNotifier
   }
 
   bool isFavorite(String workKey) => _favoriteIds.contains(workKey);
+  Future<({int epoch, List<AsmrPlaylist> playlists})>
+  loadAccountPlaylists() async {
+    final epoch = _authEpoch;
+    final playlists = await _remoteCatalogService.loadPlaylists(
+      _playlistToken(epoch),
+    );
+    _playlistToken(epoch);
+    return (epoch: epoch, playlists: playlists);
+  }
+
+  String _playlistToken(int epoch) {
+    if (_disposed || !isAsmrAccountLoggedIn || epoch != _authEpoch) {
+      throw StateError('ASMR account changed');
+    }
+    return _authSession!.token;
+  }
+
+  Future<int> importPlaylists(
+    int epoch,
+    List<AsmrPlaylist> selected,
+    CollectionController collections,
+  ) async {
+    await collections.settled;
+    var imported = 0;
+    for (final playlist in selected) {
+      final token = _playlistToken(epoch);
+      try {
+        final works = await _remoteCatalogService.loadPlaylistWorks(
+          token,
+          playlist.id,
+          _contentLanguage,
+        );
+        _playlistToken(epoch);
+        await collections.importGroupWithWorks(
+          name: playlist.name,
+          works: works.map(CollectionWork.online).toList(growable: false),
+        );
+        imported++;
+      } catch (error, stack) {
+        AppLogService.warning(
+          'asmr_playlist_import_failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    return imported;
+  }
+
   bool get isAsmrAccountLoggedIn {
     final session = _authSession;
     return session != null &&
@@ -906,6 +979,7 @@ class AsmrLibraryController extends ChangeNotifier
     String searchQuery = '',
     bool searchSession = false,
   }) => (
+    searchSession ? _catalog.searchEpoch : 0,
     _catalog.stateRevision(
       category,
       searchQuery: searchQuery,

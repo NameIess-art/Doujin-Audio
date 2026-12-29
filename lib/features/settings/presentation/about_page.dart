@@ -187,17 +187,23 @@ class AboutPage extends ConsumerWidget {
                           ),
                         ),
                         Padding(
-                          padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                          padding: const EdgeInsets.fromLTRB(
+                            AppSpacing.md,
+                            AppSpacing.xxs,
+                            AppSpacing.md,
+                            AppSpacing.md,
+                          ),
                           child: SizedBox(
                             width: double.infinity,
                             child: AppLabelledButton(
                               OutlinedButton.icon,
                               onPressed: () =>
                                   unawaited(_openSponsor(context, ref)),
-                              style: OutlinedButton.styleFrom(
-                                minimumSize: const Size.fromHeight(
-                                  AppControlMetrics.expandedButtonHeight,
-                                ),
+                              style: appCompactOutlinedButtonStyle(
+                                context,
+                                minHeight:
+                                    AppControlMetrics.expandedButtonHeight,
+                                padding: AppControlMetrics.expandedPillPadding,
                               ),
                               icon: const Icon(
                                 Icons.favorite_border_rounded,

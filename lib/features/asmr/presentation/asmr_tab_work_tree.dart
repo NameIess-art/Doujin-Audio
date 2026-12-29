@@ -111,7 +111,7 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
       trailingActions: actions,
     );
     final cardBody = Padding(
-      padding: const EdgeInsets.all(AppSpacing.xs),
+      padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
       child: metadataCard,
     );
 
@@ -219,6 +219,7 @@ class AsmrWorkCardContent extends ConsumerWidget {
       coverBuilder: (coverWidth) {
         final cover = AsmrWorkCover(
           workKey: work.workKey,
+          localCode: work.workCode,
           urls: work.browseCoverUrls,
           width: coverWidth,
           duration: work.duration,

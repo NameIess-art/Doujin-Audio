@@ -48,6 +48,7 @@ class LibraryEmptyState extends StatelessWidget {
       context,
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
 
@@ -86,10 +87,13 @@ class LibraryEmptyState extends StatelessWidget {
           icon: Icons.library_add_rounded,
           label: i18n.tr('import_library'),
         );
+        final compactGap = isAndroid ? AppSpacing.xs : AppSpacing.sm;
+        final regularGap = isAndroid ? AppSpacing.sm : AppSpacing.md;
+        final buttonGap = isCompactHeight ? compactGap : regularGap;
         final actionsWidget = isWideCompact
             ? Wrap(
                 spacing: AppSpacing.sm,
-                runSpacing: AppSpacing.sm,
+                runSpacing: compactGap,
                 alignment: WrapAlignment.center,
                 children: [
                   ConstrainedBox(
@@ -110,13 +114,9 @@ class LibraryEmptyState extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   SizedBox(width: double.infinity, child: importFolderButton),
-                  SizedBox(
-                    height: isCompactHeight ? AppSpacing.sm : AppSpacing.md,
-                  ),
+                  SizedBox(height: buttonGap),
                   SizedBox(width: double.infinity, child: importFileButton),
-                  SizedBox(
-                    height: isCompactHeight ? AppSpacing.sm : AppSpacing.md,
-                  ),
+                  SizedBox(height: buttonGap),
                   SizedBox(width: double.infinity, child: importLibraryButton),
                 ],
               );

@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/application/audio_path_coordinator.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
 import '../../../../app/state/app_runtime_providers.dart';
+import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../core/media/path_display.dart';
 import '../../../../core/media/path_matcher.dart';
 import '../../../../core/media/time_segment_label.dart';
@@ -82,6 +83,8 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
   bool _segmentEditorVisible = false;
   bool _segmentLoading = false;
   List<TimeSegmentLabel> _segmentLabels = const <TimeSegmentLabel>[];
+  (TempAbLoopState, List<TimeSegmentLabel>, String, int)? _progressLabelInputs;
+  List<TimeSegmentLabel> _loopProgressLabels = const [];
   String? _segmentTrackKey;
   String? _selectedSegmentId;
   Duration? _draftStart;
@@ -114,6 +117,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
   AudioPathCoordinator get _paths => ref.read(audioPathCoordinatorProvider);
   late final PlaybackTimeSegmentService _timeSegments;
   late final StreamSubscription<void> _segmentSyncSubscription;
+  late final StreamSubscription<void> _loopStateSubscription;
 
   void expandSegmentPanel() {
     if (_segmentPanelExpanded) return;
@@ -160,6 +164,9 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
       _segmentLabelsLoaded = false;
       _segmentLoading = false;
       _scheduleSegmentLoad();
+    });
+    _loopStateSubscription = _timeSegments.loopStateChanged.listen((_) {
+      if (mounted) setState(() {});
     });
     widget.transitionActive?.addListener(_scheduleSegmentResult);
     widget.transitionActive?.addListener(_scheduleSiblingQuery);
@@ -211,6 +218,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
   @override
   void dispose() {
     unawaited(_segmentSyncSubscription.cancel());
+    unawaited(_loopStateSubscription.cancel());
     _flushSegmentNameDraft();
     _segmentLoadGeneration++;
     widget.transitionActive?.removeListener(_scheduleSegmentResult);
@@ -786,10 +794,43 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
     unawaited(showAudioDetailSheet(context, target, returnToMain: true));
   }
 
+  List<TimeSegmentLabel> _progressLabels(TempAbLoopState? loop) {
+    if (loop == null || !loop.isActive) {
+      _progressLabelInputs = null;
+      _loopProgressLabels = const [];
+      return _segmentLabels;
+    }
+    ref.watch(appLanguageStateProvider);
+    final name = ref
+        .read(appLanguageProviderInstanceProvider)
+        .tr('ab_loop_quick_title');
+    final color = Theme.of(context).colorScheme.primary.toARGB32();
+    // The slider resets its hit index and drag tooltip when list identity changes.
+    final inputs = (loop, _segmentLabels, name, color);
+    if (_progressLabelInputs != inputs) {
+      _loopProgressLabels = [
+        ..._segmentLabels,
+        _timeSegments.buildLabel(
+          trackKey: loop.trackKey,
+          name: name,
+          start: loop.pointA!,
+          end: loop.pointB!,
+          colorValue: color,
+        ),
+      ];
+      _progressLabelInputs = inputs;
+    }
+    return _loopProgressLabels;
+  }
+
   @override
   Widget build(BuildContext context) {
-    final visibleSegmentLabels = _segmentLabels;
     final session = widget.session;
+    final tempLoop = _timeSegments.tempLoopForSession(
+      session.id,
+      trackKey: _segmentTrackKey,
+    );
+    final progressLabels = _progressLabels(tempLoop);
     final playback = _playback;
     final paths = _paths;
 
@@ -844,8 +885,10 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         inlineTimecodes: widget.isLandscape,
         // This row's height also determines how much room the cover gets.
         compactSeekTarget: widget.isLandscape,
-        timeSegmentLabels: visibleSegmentLabels,
-        selectedSegmentId: selectedSegmentId,
+        timeSegmentLabels: progressLabels,
+        selectedSegmentId:
+            selectedSegmentId ??
+            (tempLoop?.isActive == true ? progressLabels.last.id : null),
         onManualSeek: _handleSegmentManualSeek,
       );
       Widget withWaveform() => AudioWaveformProgress(
@@ -908,14 +951,23 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
     final transport = buildTransportControls();
     Widget layout(bool hasWaveform) => SessionDetailLayout(
       isVideo: track?.isVideo == true,
-      hasTimeSegments: visibleSegmentLabels.isNotEmpty,
+      hasTimeSegments: progressLabels.isNotEmpty,
       hasWaveform: hasWaveform,
       showCoverOverlays: widget.showCoverOverlays,
       isLandscape: widget.isLandscape,
       compactLandscape: widget.compactLandscape,
       padding: resolvedDetailPadding,
       segmentPanelExpanded: _segmentPanelExpanded,
-      artwork: KeyedSubtree(key: _artworkKey, child: widget.artworkWidget),
+      artwork: KeyedSubtree(
+        key: _artworkKey,
+        child: track?.isVideo == true
+            ? widget.artworkWidget
+            : _AudioArtworkLongPressSpeedHost(
+                sessionId: session.id,
+                playback: playback,
+                child: widget.artworkWidget,
+              ),
+      ),
       statusIndicators: widget.statusIndicators,
       title: title.replaceAll('\n', ' '),
       circleName: circleName,
@@ -972,7 +1024,7 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
         key: key,
         session: session,
         playback: playback,
-        labels: visibleSegmentLabels,
+        labels: _segmentLabels,
         selectedId: _selectedSegmentId,
         showEditor: _segmentEditorVisible,
         loading: _segmentLoading,
@@ -983,6 +1035,19 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
           session.id,
           trackKey: _segmentTrackKey,
         ),
+        tempAbLoop: tempLoop,
+        onSetTempLoopA: () {
+          AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+          _timeSegments.setTempLoopPointA(session.id);
+        },
+        onSetTempLoopB: () {
+          AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+          _timeSegments.setTempLoopPointB(session.id);
+        },
+        onClearTempLoop: () {
+          AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+          _timeSegments.clearTempLoop(session.id);
+        },
         onSelect: _selectSegment,
         onAdd: _startNewSegment,
         onSetStart: () => _setDraftToCurrent(isStart: true),
@@ -1002,6 +1067,122 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
                 (state) => state.value?.audioWaveformEnabled == true,
               ),
             ),
+      ),
+    );
+  }
+}
+
+class _AudioArtworkLongPressSpeedHost extends StatefulWidget {
+  const _AudioArtworkLongPressSpeedHost({
+    required this.sessionId,
+    required this.playback,
+    required this.child,
+  });
+
+  final String sessionId;
+  final PlaybackFacade playback;
+  final Widget child;
+
+  @override
+  State<_AudioArtworkLongPressSpeedHost> createState() =>
+      _AudioArtworkLongPressSpeedHostState();
+}
+
+class _AudioArtworkLongPressSpeedHostState
+    extends State<_AudioArtworkLongPressSpeedHost> {
+  bool _boosting = false;
+
+  void _startBoost() {
+    if (_boosting) return;
+    setState(() => _boosting = true);
+    AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
+    unawaited(widget.playback.setSessionTemporarySpeed(widget.sessionId, 2.0));
+  }
+
+  void _endBoost() {
+    if (!_boosting) return;
+    if (mounted) setState(() => _boosting = false);
+    unawaited(widget.playback.setSessionTemporarySpeed(widget.sessionId, null));
+  }
+
+  @override
+  void didUpdateWidget(covariant _AudioArtworkLongPressSpeedHost oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.sessionId != widget.sessionId && _boosting) {
+      _boosting = false;
+      unawaited(
+        oldWidget.playback.setSessionTemporarySpeed(oldWidget.sessionId, null),
+      );
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_boosting) {
+      unawaited(
+        widget.playback.setSessionTemporarySpeed(widget.sessionId, null),
+      );
+    }
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onLongPressStart: (_) => _startBoost(),
+      onLongPressEnd: (_) => _endBoost(),
+      onLongPressCancel: _endBoost,
+      child: Stack(
+        fit: StackFit.passthrough,
+        children: [
+          widget.child,
+          if (_boosting)
+            Positioned(
+              top: 10,
+              left: 0,
+              right: 0,
+              child: Center(
+                child: IgnorePointer(
+                  child: Container(
+                    key: const ValueKey('audio_long_press_2x_badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: cs.inverseSurface.withValues(alpha: 0.86),
+                      borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.fast_forward_rounded,
+                          size: 14,
+                          color: cs.onInverseSurface,
+                        ),
+                        const SizedBox(width: 4),
+                        Text(
+                          '2.0x',
+                          style: Theme.of(context).textTheme.labelSmall
+                              ?.copyWith(
+                                color: cs.onInverseSurface,
+                                fontWeight: FontWeight.w700,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
+                              ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ),
     );
   }

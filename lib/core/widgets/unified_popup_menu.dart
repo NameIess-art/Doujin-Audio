@@ -27,6 +27,9 @@ import 'windows_smooth_scroll_controller.dart';
 const _contextMenuScale = 0.75;
 const _textSelectionMenuWidth = 236.0 * _contextMenuScale;
 
+const _menuHorizontalInset = 10.0;
+const _compactItemPadding = 10.0;
+
 // Report the painted size to the anchor delegate so edge placement and hit
 // testing use the same bounds, including when a long menu needs to scroll.
 class _ContextMenuSize extends SingleChildRenderObjectWidget {
@@ -709,7 +712,9 @@ class _UnifiedPopupOverlayState<T> extends State<_UnifiedPopupOverlay<T>> {
                     builder: (context, constraints) {
                       final size = constraints.biggest;
                       final layout = _PopupMenuPositionDelegate(
-                        horizontalInset: widget.compact ? 6 : 10,
+                        horizontalInset: widget.compact
+                            ? AppSpacing.tight
+                            : _menuHorizontalInset,
                         preferredLeft: widget.pointerAnchored
                             ? widget.anchorRect.left
                             : null,
@@ -781,7 +786,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     this.preferredBottom,
     this.menuWidth,
     this.avoidRect,
-    this.horizontalInset = 10,
+    this.horizontalInset = _menuHorizontalInset,
   });
 
   final double preferredRight;
@@ -816,7 +821,10 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
       horizontalInset,
       size.width - childSize.width - horizontalInset,
     );
-    final maxTop = math.max(8.0, size.height - childSize.height - 8.0);
+    final maxTop = math.max(
+      AppSpacing.xs,
+      size.height - childSize.height - AppSpacing.xs,
+    );
     final item = avoidRect;
     if (item != null && !item.isEmpty) {
       // Keep element actions outside the source. Side corners also work when
@@ -837,7 +845,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
       for (final candidate in candidates) {
         final position = Offset(
           candidate.dx.clamp(horizontalInset, maxLeft),
-          candidate.dy.clamp(8.0, maxTop),
+          candidate.dy.clamp(AppSpacing.xs, maxTop),
         );
         final intersection = (position & childSize).intersect(item);
         final overlap = intersection.isEmpty
@@ -867,7 +875,7 @@ class _PopupMenuPositionDelegate extends SingleChildLayoutDelegate {
     final desiredTop = preferredTop > maxTop && preferredBottom != null
         ? preferredBottom! - childSize.height
         : preferredTop;
-    final resolvedTop = desiredTop.clamp(8.0, maxTop);
+    final resolvedTop = desiredTop.clamp(AppSpacing.xs, maxTop);
     return Offset(resolvedLeft, resolvedTop);
   }
 
@@ -982,7 +990,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     );
     Widget glass(double opacity, Widget foreground) => AppGlassSurface(
       enabled: tokens.barGlassEnabled,
-      blurSigma: 10,
+      blurSigma: AppGlassBlur.menu,
       blurProgress: opacity,
       backgroundColor: background.withValues(alpha: background.a * opacity),
       borderRadius: borderRadius,
@@ -1104,7 +1112,10 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     if (entry.divider) {
       return Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: AppSpacing.tight,
+        ),
         child: Divider(
           height: 1,
           thickness: 1,
@@ -1176,15 +1187,15 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
         : entry.destructive
         ? cs.error
         : cs.primary;
-    const iconSize = 20.0;
+    const iconSize = AppControlMetrics.standardIconSize;
     final opticalSize = AppDesignTokens.opticalIconSize(entry.icon, iconSize);
     final icon = entry.iconWidget ?? Icon(entry.icon);
     return ConstrainedBox(
       constraints: const BoxConstraints(minHeight: 44),
       child: Padding(
         padding: EdgeInsets.symmetric(
-          horizontal: compact ? 10 : 12,
-          vertical: 6,
+          horizontal: compact ? _compactItemPadding : AppSpacing.sm,
+          vertical: AppSpacing.tight,
         ),
         child: Row(
           children: [
@@ -1206,7 +1217,7 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
                       )
                     : icon,
               ),
-              SizedBox(width: compact ? 8 : 12),
+              SizedBox(width: compact ? AppSpacing.xs : AppSpacing.sm),
             ],
             Expanded(
               child: Text(
@@ -1221,7 +1232,7 @@ class _UnifiedPopupMenuContent<T> extends StatelessWidget {
               ),
             ),
             if (entry.trailing != null) ...[
-              const SizedBox(width: 10),
+              const SizedBox(width: _compactItemPadding),
               if (entry.trailingValue != null && onTrailingSelected != null)
                 IconButton(
                   style: appCompactIconButtonStyle(

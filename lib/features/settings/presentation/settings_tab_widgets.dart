@@ -90,13 +90,13 @@ Widget _settingsDropdownRow({required Widget label, required Widget dropdown}) {
           (constraints.hasBoundedWidth && constraints.maxWidth < 220);
       if (stacked) {
         return Padding(
-          padding: const EdgeInsets.symmetric(vertical: 6),
+          padding: const EdgeInsets.symmetric(vertical: AppSpacing.tight),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               label,
-              const SizedBox(height: 4),
+              const SizedBox(height: AppSpacing.xxs),
               Align(alignment: AlignmentDirectional.centerEnd, child: dropdown),
             ],
           ),

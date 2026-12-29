@@ -925,10 +925,10 @@ Future<T?> _showMenu<T>({
           final outerPadding = current.desktopMaxWidth != null && desktop
               ? (compactHeight
                     ? const EdgeInsets.symmetric(
-                        horizontal: 28,
+                        horizontal: AppSpacing.xl,
                         vertical: AppSpacing.sm,
                       )
-                    : const EdgeInsets.all(28))
+                    : const EdgeInsets.all(AppSpacing.xl))
               : current.padding;
           final anchor = current.desktopMaxWidth != null && desktop
               ? Alignment.center
@@ -1352,7 +1352,9 @@ class AppDialog extends StatefulWidget {
     this.trailing,
     this.actions,
     this.scrollable = false,
-    this.contentPadding = const EdgeInsets.symmetric(horizontal: AppSpacing.lg),
+    this.contentPadding = const EdgeInsets.symmetric(
+      horizontal: AppControlMetrics.dialogContentInset,
+    ),
   });
 
   final String title;
@@ -1376,7 +1378,9 @@ class _AppDialogState extends State<AppDialog> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final resolvedAccentColor = widget.accentColor ?? cs.primary;
-    const horizontalPadding = EdgeInsets.symmetric(horizontal: AppSpacing.lg);
+    const horizontalPadding = EdgeInsets.symmetric(
+      horizontal: AppControlMetrics.dialogContentInset,
+    );
 
     final header = Padding(
       padding: horizontalPadding,
@@ -1436,7 +1440,7 @@ class _AppDialogState extends State<AppDialog> {
                   type: MaterialType.transparency,
                   child: SingleChildScrollView(
                     padding: const EdgeInsets.symmetric(
-                      vertical: AppSpacing.sm,
+                      vertical: AppControlMetrics.dialogContentInset,
                     ),
                     child: widget.scrollable
                         ? Column(
@@ -1444,13 +1448,17 @@ class _AppDialogState extends State<AppDialog> {
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
                               header,
-                              const SizedBox(height: AppSpacing.sm),
+                              const SizedBox(
+                                height: AppControlMetrics.dialogSectionGap,
+                              ),
                               Padding(
                                 padding: widget.contentPadding,
                                 child: keyedContent,
                               ),
                               if (widget.actions != null) ...[
-                                const SizedBox(height: AppSpacing.sm),
+                                const SizedBox(
+                                  height: AppControlMetrics.dialogSectionGap,
+                                ),
                                 Padding(
                                   padding: horizontalPadding,
                                   child: widget.actions!,
@@ -1465,7 +1473,9 @@ class _AppDialogState extends State<AppDialog> {
                               crossAxisAlignment: CrossAxisAlignment.stretch,
                               children: [
                                 header,
-                                const SizedBox(height: AppSpacing.sm),
+                                const SizedBox(
+                                  height: AppControlMetrics.dialogSectionGap,
+                                ),
                                 Flexible(
                                   child: Padding(
                                     padding: widget.contentPadding,
@@ -1473,7 +1483,9 @@ class _AppDialogState extends State<AppDialog> {
                                   ),
                                 ),
                                 if (widget.actions != null) ...[
-                                  const SizedBox(height: AppSpacing.sm),
+                                  const SizedBox(
+                                    height: AppControlMetrics.dialogSectionGap,
+                                  ),
                                   Padding(
                                     padding: horizontalPadding,
                                     child: widget.actions!,
@@ -1486,13 +1498,15 @@ class _AppDialogState extends State<AppDialog> {
                 );
               }
               return Padding(
-                padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
+                padding: const EdgeInsets.symmetric(
+                  vertical: AppControlMetrics.dialogContentInset,
+                ),
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     header,
-                    const SizedBox(height: AppSpacing.md),
+                    const SizedBox(height: AppControlMetrics.dialogSectionGap),
                     Flexible(
                       // Paint row ink above the dialog surface.
                       child: Material(
@@ -1509,7 +1523,9 @@ class _AppDialogState extends State<AppDialog> {
                       ),
                     ),
                     if (widget.actions != null) ...[
-                      const SizedBox(height: AppSpacing.lg),
+                      const SizedBox(
+                        height: AppControlMetrics.dialogSectionGap,
+                      ),
                       Padding(
                         padding: horizontalPadding,
                         child: widget.actions!,
@@ -1646,7 +1662,7 @@ class AppDialogActions extends StatelessWidget {
               for (var index = 0; index < children.length; index++) ...[
                 SizedBox(width: double.infinity, child: children[index]),
                 if (index != children.length - 1)
-                  const SizedBox(height: AppSpacing.sm),
+                  const SizedBox(height: AppControlMetrics.dialogSectionGap),
               ],
             ],
           )
@@ -1655,8 +1671,8 @@ class AppDialogActions extends StatelessWidget {
             child: Wrap(
               alignment: WrapAlignment.end,
               crossAxisAlignment: WrapCrossAlignment.center,
-              spacing: 8,
-              runSpacing: 4,
+              spacing: AppSpacing.xs,
+              runSpacing: AppSpacing.xxs,
               children: children,
             ),
           );

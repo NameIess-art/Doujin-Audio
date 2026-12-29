@@ -109,37 +109,28 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                                       24,
                                 ),
                               ),
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    AppEmptyState(
-                                      icon: query.isEmpty
-                                          ? Icons.folder_open_rounded
-                                          : Icons.search_off_rounded,
-                                      title: i18n.tr(
-                                        query.isEmpty
-                                            ? 'library_manage_empty'
-                                            : 'no_search_results',
-                                      ),
-                                      message: query.isEmpty
-                                          ? null
-                                          : i18n.tr('search_no_match'),
-                                    ),
-                                    if (query.isNotEmpty) ...[
-                                      const SizedBox(height: 16),
-                                      AppSecondaryButton(
+                              child: AppEmptyState(
+                                icon: query.isEmpty
+                                    ? Icons.folder_open_rounded
+                                    : Icons.search_off_rounded,
+                                title: i18n.tr(
+                                  query.isEmpty
+                                      ? 'library_manage_empty'
+                                      : 'no_search_results',
+                                ),
+                                message: query.isEmpty
+                                    ? null
+                                    : i18n.tr('search_no_match'),
+                                footer: query.isEmpty
+                                    ? null
+                                    : AppSecondaryButton(
                                         key: const ValueKey<String>(
                                           'library_management_clear_search',
                                         ),
                                         expanded: false,
-                                        onPressed: () =>
-                                            _searchController.clear(),
+                                        onPressed: _searchController.clear,
                                         label: i18n.tr('clear_search'),
                                       ),
-                                    ],
-                                  ],
-                                ),
                               ),
                             ),
                           ).withWindowsSmoothScroll()
@@ -210,11 +201,14 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                                   ),
                                   onTap: openLibraryEditor,
                                   trailing: IconButton(
+                                    style: appCompactIconButtonStyle(
+                                      foregroundColor: cs.error,
+                                      platform: Theme.of(context).platform,
+                                    ),
                                     tooltip: i18n.tr('remove_library'),
                                     onPressed: removeLibrary,
-                                    icon: Icon(
+                                    icon: const Icon(
                                       Icons.delete_outline_rounded,
-                                      color: cs.error,
                                     ),
                                   ),
                                 ),

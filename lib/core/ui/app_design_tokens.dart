@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 
 @immutable
 class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
+  static const double defaultSpaceMicro = 2.0;
   static const double defaultSpaceXxs = 4.0;
+  static const double defaultSpaceTight = 6.0;
   static const double defaultSpaceXs = 8.0;
   static const double defaultSpaceSm = 12.0;
   static const double defaultSpaceMd = 16.0;
@@ -26,6 +28,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   static const openFolderIcon = Icons.folder_open_rounded;
   static const audioFileIcon = Icons.audio_file_rounded;
   static const textFileIcon = Icons.description_rounded;
+  static const subtitleFileIcon = Icons.subtitles_rounded;
   static const imageFileIcon = Icons.image_rounded;
   static const fileEntryIconSize = 20.0;
   static const fileTypeIcons = [
@@ -33,6 +36,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     openFolderIcon,
     audioFileIcon,
     textFileIcon,
+    subtitleFileIcon,
     imageFileIcon,
   ];
 
@@ -70,7 +74,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     this.barGlassEnabled = false,
     this.pureBlack = false,
     this.highContrast = false,
+    this.spaceMicro = defaultSpaceMicro,
     this.spaceXxs = defaultSpaceXxs,
+    this.spaceTight = defaultSpaceTight,
     this.spaceXs = defaultSpaceXs,
     this.spaceSm = defaultSpaceSm,
     this.spaceMd = defaultSpaceMd,
@@ -184,7 +190,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final bool barGlassEnabled;
   final bool pureBlack;
   final bool highContrast;
+  final double spaceMicro;
   final double spaceXxs;
+  final double spaceTight;
   final double spaceXs;
   final double spaceSm;
   final double spaceMd;
@@ -227,7 +235,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     bool? barGlassEnabled,
     bool? pureBlack,
     bool? highContrast,
+    double? spaceMicro,
     double? spaceXxs,
+    double? spaceTight,
     double? spaceXs,
     double? spaceSm,
     double? spaceMd,
@@ -269,7 +279,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       barGlassEnabled: barGlassEnabled ?? this.barGlassEnabled,
       pureBlack: pureBlack ?? this.pureBlack,
       highContrast: highContrast ?? this.highContrast,
+      spaceMicro: spaceMicro ?? this.spaceMicro,
       spaceXxs: spaceXxs ?? this.spaceXxs,
+      spaceTight: spaceTight ?? this.spaceTight,
       spaceXs: spaceXs ?? this.spaceXs,
       spaceSm: spaceSm ?? this.spaceSm,
       spaceMd: spaceMd ?? this.spaceMd,
@@ -343,7 +355,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       folderColor: Color.lerp(folderColor, other.folderColor, t)!,
       textFileColor: Color.lerp(textFileColor, other.textFileColor, t)!,
       imageFileColor: Color.lerp(imageFileColor, other.imageFileColor, t)!,
+      spaceMicro: lerpDouble(spaceMicro, other.spaceMicro, t)!,
       spaceXxs: lerpDouble(spaceXxs, other.spaceXxs, t)!,
+      spaceTight: lerpDouble(spaceTight, other.spaceTight, t)!,
       spaceXs: lerpDouble(spaceXs, other.spaceXs, t)!,
       spaceSm: lerpDouble(spaceSm, other.spaceSm, t)!,
       spaceMd: lerpDouble(spaceMd, other.spaceMd, t)!,
@@ -410,7 +424,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         other.barGlassEnabled == barGlassEnabled &&
         other.pureBlack == pureBlack &&
         other.highContrast == highContrast &&
+        other.spaceMicro == spaceMicro &&
         other.spaceXxs == spaceXxs &&
+        other.spaceTight == spaceTight &&
         other.spaceXs == spaceXs &&
         other.spaceSm == spaceSm &&
         other.spaceMd == spaceMd &&
@@ -454,7 +470,9 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     barGlassEnabled,
     pureBlack,
     highContrast,
+    spaceMicro,
     spaceXxs,
+    spaceTight,
     spaceXs,
     spaceSm,
     spaceMd,

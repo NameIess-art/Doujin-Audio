@@ -106,6 +106,59 @@ extension AppDatabaseListening on AppDatabase {
         (db) => db.query('listening_days', orderBy: 'date'),
       );
 
+  Future<List<({String workKey, MusicTrack track, int milliseconds})>>
+  loadWorkDurationsForDate(DateTime date) {
+    final day = date.toLocal().toIso8601String().split('T').first;
+    return _runDatabaseReadSync((db) {
+      final rows = db.select(
+        '''
+        SELECT h.*, w.milliseconds AS heard_ms
+        FROM listening_work_days w
+        JOIN listening_history h ON h.work_key = w.work_key
+        WHERE w.date = ? AND w.milliseconds > 0
+        ORDER BY w.milliseconds DESC, w.work_key
+      ''',
+        [day],
+      );
+      return [
+        for (final row in rows)
+          (
+            workKey: row['work_key'] as String,
+            track: _listeningHistoryTrackFromRow(row),
+            milliseconds: row['heard_ms'] as int,
+          ),
+      ];
+    });
+  }
+
+  Future<double?> loadOtherDeviceShare() => _runDatabaseReadSync((db) {
+    // The local ledger is checkpointed only on sync. Use live daily totals
+    // as the denominator so subsequent local playback is included.
+    final row = db
+        .select(
+          '''
+      SELECT SUM(milliseconds) AS peers,
+             (SELECT SUM(milliseconds) FROM listening_days) AS total
+      FROM sync_listening_day_ledger
+      WHERE milliseconds > 0 AND device_id <> (
+        SELECT TRIM(value) FROM app_kv_settings WHERE key = ? AND TRIM(value) <> ''
+      )
+    ''',
+          [_crossPlatformSyncDeviceIdKey],
+        )
+        .single;
+    final peers = row['peers'] as int?;
+    final total = row['total'] as int?;
+    if (peers == null ||
+        total == null ||
+        total <= 0 ||
+        peers <= 0 ||
+        peers > total) {
+      return null;
+    }
+    return peers / total;
+  });
+
   Future<Map<String, int>> loadListeningWorkTotalMilliseconds(
     Iterable<String> workKeys,
   ) {
@@ -200,6 +253,7 @@ extension AppDatabaseListening on AppDatabase {
   /// [MusicTrack] records directly inside the read-only WAL worker isolate.
   Future<List<ListeningHistoryRowRecord>> loadListeningHistoryRecords({
     int limit = 40,
+    String keyword = '',
     int? start,
     int? end,
     (int, int, String)? after,
@@ -210,15 +264,88 @@ extension AppDatabaseListening on AppDatabase {
       after: after,
     );
     final sql = StringBuffer('SELECT * FROM listening_history');
-    if (where != null) {
-      sql.write(' WHERE $where');
+    final parameters = <Object>[...?args];
+    if (where != null) sql.write(' WHERE $where');
+    if (keyword.isNotEmpty) {
+      sql.write(where == null ? ' WHERE ' : ' AND ');
+      // Include locally edited work titles, which may differ from the snapshot.
+      sql.write(r'''
+        (instr(lower(group_title), ?) OR instr(lower(group_subtitle), ?)
+          OR instr(lower(display_name), ?) OR instr(lower(work_key), ?)
+          OR CASE WHEN json_valid(extras_json) THEN
+            instr(lower(json_extract(extras_json, '$.remoteMetadata.title')), ?)
+            OR instr(lower(json_extract(extras_json, '$.remoteMetadata.rjCode')), ?)
+            OR instr(lower(json_extract(extras_json, '$.remoteMetadata.sourceId')), ?)
+            OR instr(lower(json_extract(extras_json, '$.remoteMetadata.syncWorkKey')), ?)
+            OR EXISTS (
+              SELECT 1 FROM json_each(extras_json, '$.remoteMetadata.resources') r
+              WHERE r.type = 'object' AND instr(lower(json_extract(r.value, '$.code')), ?)
+            )
+          END OR EXISTS (
+            SELECT 1 FROM audio_details d
+            WHERE d.target_type = CASE WHEN is_single = 1
+              THEN 'singleAudioFile' ELSE 'libraryRootFolder' END
+              AND d.target_path = CASE WHEN is_single = 1 THEN track_path ELSE group_key END
+              AND (instr(lower(d.work_title), ?) OR instr(lower(d.rj_code), ?))
+          ))
+      ''');
+      parameters.addAll(List.filled(11, keyword));
     }
     sql.write(
       ' ORDER BY last_played_at_ms DESC, legacy_order, work_key LIMIT ?',
     );
-    final rows = db.select(sql.toString(), [...?args, limit]);
+    final rows = db.select(sql.toString(), [...parameters, limit]);
     return [for (final row in rows) _listeningHistoryRecordFromRow(row)];
   });
+
+  Future<void> removeListeningHistoryEntries(Set<String>? keys) =>
+      _runDatabaseWrite(
+        (db) => db.transaction((txn) async {
+          if (keys != null && keys.isEmpty) return;
+          final now = DateTime.now().millisecondsSinceEpoch;
+          // Capture tombstones and the playback watermark before deleting rows.
+          // Chunk selections to stay below the Android SQLite parameter limit.
+          final chunks = keys == null
+              ? [<String>[]]
+              : _stringChunks(keys.toList());
+          for (final chunk in chunks) {
+            final where = keys == null
+                ? ''
+                : 'WHERE work_key IN (${_sqlPlaceholders(chunk.length)})';
+            await txn.rawInsert(
+              '''
+            INSERT OR REPLACE INTO sync_listening_history_edits(work_key, updated_at_ms, deleted)
+            SELECT work_key, MAX(?, last_played_at_ms + 1, COALESCE((
+              SELECT updated_at_ms + 1 FROM sync_listening_history_edits e
+              WHERE e.work_key = listening_history.work_key
+            ), 0)), 1 FROM listening_history $where
+          ''',
+              [now, ...chunk],
+            );
+            await txn.rawInsert(
+              '''
+            INSERT OR REPLACE INTO app_kv_settings(key, value)
+            SELECT ?, MAX(latest, COALESCE((
+              SELECT CAST(value AS INTEGER) FROM app_kv_settings WHERE key = ?
+            ), -1)) FROM (SELECT MAX(last_played_at_ms) AS latest FROM listening_history $where) WHERE latest IS NOT NULL
+          ''',
+              [
+                _listeningActivityPlaybackAtKey,
+                _listeningActivityPlaybackAtKey,
+                ...chunk,
+              ],
+            );
+            await txn.rawDelete('DELETE FROM listening_history $where', chunk);
+          }
+          await txn.rawInsert(
+            '''
+          INSERT OR REPLACE INTO app_kv_settings(key, value)
+          SELECT ?, latest FROM (SELECT MAX(updated_at_ms) AS latest FROM sync_listening_history_edits) WHERE latest IS NOT NULL
+        ''',
+            [_listeningHistoryEditedAtKey],
+          );
+        }),
+      );
 
   Future<Map<String, Object?>?> removeListeningHistoryEntry(String workKey) =>
       _runDatabaseWrite<Map<String, Object?>?>(

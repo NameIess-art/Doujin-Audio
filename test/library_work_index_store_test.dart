@@ -80,7 +80,7 @@ void main() {
       );
       final state = (await store.loadWorkPreparationStates()).single;
       expect(state.generation, 7);
-      expect(state.preparationVersion, 1);
+      expect(state.preparationVersion, libraryWorkPreparationVersion);
       expect(state.sourceFingerprint, 'fingerprint');
       expect(state.detail, isNull);
       expect(state.entries, isEmpty);

@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../../core/media/subtitle_parser.dart';
 import '../../../core/platform/subtitle_overlay_platform_service.dart';
 import 'playback_session.dart';
 import 'playback_subtitle_service.dart';
@@ -359,17 +360,23 @@ final class SubtitleOverlayController {
     _sendFrame(targets);
   }
 
-  String _readCue(SubtitleOverlayTarget target, Duration position) =>
-      target.ready && target.trackPath == target.session.currentTrackPath
-      ? _observedRuntimeSubtitles!
-                .readPlaybackSubtitle(
-                  target.trackPath,
-                  position,
-                  loadIfMissing: false,
-                )
-                .text ??
-            ''
-      : '';
+  SubtitleDisplayMode _displayMode = SubtitleDisplayMode.bilingual;
+
+  void setDisplayMode(SubtitleDisplayMode mode) {
+    if (_displayMode == mode) return;
+    _displayMode = mode;
+    _updateRuntime();
+  }
+
+  String _readCue(SubtitleOverlayTarget target, Duration position) {
+    if (!target.ready || target.trackPath != target.session.currentTrackPath) {
+      return '';
+    }
+    final cue = _observedRuntimeSubtitles!
+        .trackSync(target.trackPath)
+        ?.cueAt(position);
+    return cue?.displayTextForMode(_displayMode).trim() ?? '';
+  }
 
   void _sendFrame(List<SubtitleOverlayTarget> targets) {
     final frame = <SubtitleOverlayEntry>[];

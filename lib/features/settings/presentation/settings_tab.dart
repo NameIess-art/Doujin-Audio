@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../library/application/lan_pairing.dart';
 import '../../library/presentation/library_providers.dart'
     show lanMediaServerServiceProvider;
 import '../../player/application/playback_subtitle_service.dart';
@@ -636,9 +637,8 @@ class _SettingsCategoryTile extends StatelessWidget {
             ),
           ],
         ),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 16),
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpacing.md),
         minTileHeight: SettingsTileTheme.minTileHeight,
-        minVerticalPadding: 0,
         titleAlignment: ListTileTitleAlignment.center,
       ),
     );
@@ -690,7 +690,10 @@ class _SettingsMasterRailTile extends StatelessWidget {
           borderRadius: radius,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(
+              horizontal: AppSpacing.sm,
+              vertical: AppSpacing.xs,
+            ),
             child: Row(
               children: [
                 Icon(

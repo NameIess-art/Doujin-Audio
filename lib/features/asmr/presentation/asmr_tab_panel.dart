@@ -57,7 +57,10 @@ class _AsmrAccountStatusLine extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
     return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
       child: Row(
         children: [
           Container(
@@ -242,6 +245,112 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
       if (mounted) {
         setState(() => _submitting = false);
       }
+    }
+  }
+
+  Future<void> _importPlaylists() async {
+    if (_submitting) return;
+    final controller = ref.read(asmrLibraryControllerProvider);
+    final collections = ref.read(collectionControllerProvider);
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    if (controller == null || collections == null) {
+      showAppSnackBar(context, i18n.tr('operation_failed_retry'));
+      return;
+    }
+    setState(() => _submitting = true);
+    try {
+      final result = await controller.loadAccountPlaylists();
+      if (!mounted) return;
+      if (result.playlists.isEmpty) {
+        showAppSnackBar(context, i18n.tr('asmr_playlists_empty'));
+        return;
+      }
+      final selected = <String>{};
+      final confirmed = await showAppDialog<bool>(
+        context: context,
+        builder: (dialogContext) => StatefulBuilder(
+          builder: (context, update) => AppDialog(
+            title: i18n.tr('asmr_import_playlists'),
+            icon: Icons.playlist_add_rounded,
+            content: SizedBox(
+              width: 380,
+              child: Theme(
+                data: AppEntryInkWell.entryTheme(context),
+                child: ListTileTheme.merge(
+                  minTileHeight: AppControlMetrics.modalTileMinHeight(
+                    Theme.of(context).platform,
+                  ),
+                  minVerticalPadding:
+                      AppControlMetrics.modalTileMinVerticalPadding,
+                  shape: const RoundedRectangleBorder(
+                    borderRadius: AppRadius.borderCard,
+                  ),
+                  child: ListView.builder(
+                    shrinkWrap: true,
+                    itemCount: result.playlists.length,
+                    itemBuilder: (context, index) {
+                      final playlist = result.playlists[index];
+                      return CheckboxListTile(
+                        contentPadding: AppControlMetrics.modalTilePadding,
+                        title: Text(playlist.name),
+                        value: selected.contains(playlist.id),
+                        onChanged: (v) => update(() {
+                          if (v == true) {
+                            selected.add(playlist.id);
+                          } else {
+                            selected.remove(playlist.id);
+                          }
+                        }),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+            actions: AppDialogActions(
+              children: [
+                AppSecondaryButton(
+                  onPressed: () => Navigator.of(dialogContext).pop(),
+                  label: i18n.tr('cancel'),
+                ),
+                AppPrimaryButton(
+                  onPressed: selected.isEmpty
+                      ? null
+                      : () => Navigator.of(dialogContext).pop(true),
+                  label: i18n.tr('confirm'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      final count = await controller.importPlaylists(
+        result.epoch,
+        result.playlists.where((item) => selected.contains(item.id)).toList(),
+        collections,
+      );
+      if (mounted) {
+        showAppSnackBar(
+          context,
+          i18n.tr('asmr_playlist_result', {
+            'count': count,
+            'total': selected.length,
+          }),
+          tone: count == selected.length
+              ? AppFeedbackTone.success
+              : AppFeedbackTone.warning,
+        );
+      }
+    } catch (error, stack) {
+      AppLogService.warning(
+        'asmr_playlist_request_failed',
+        error: error,
+        stackTrace: stack,
+      );
+      if (mounted) showAppSnackBar(context, i18n.tr('operation_failed_retry'));
+    } finally {
+      if (mounted) setState(() => _submitting = false);
     }
   }
 
@@ -495,6 +604,27 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                   'name': authState.userName.isEmpty ? '-' : authState.userName,
                 }),
               ),
+              if (!authExpired) ...[
+                divider,
+                Padding(
+                  padding: AppControlMetrics.cardInsetPadding,
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: AppLabelledButton(
+                      TextButton.icon,
+                      style: appCompactTextButtonStyle(
+                        platform: Theme.of(context).platform,
+                      ),
+                      onPressed: busy ? null : _importPlaylists,
+                      icon: const Icon(
+                        Icons.playlist_add_rounded,
+                        size: AppControlMetrics.buttonIconSize,
+                      ),
+                      label: Text(i18n.tr('asmr_import_playlists')),
+                    ),
+                  ),
+                ),
+              ],
               divider,
               _AsmrAccountStatusLine(
                 icon: Icons.schedule_rounded,

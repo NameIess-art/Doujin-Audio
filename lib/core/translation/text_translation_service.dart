@@ -131,8 +131,8 @@ class TextTranslationService {
     Duration requestTimeout = const Duration(seconds: 20),
     Duration llmRequestTimeout = const Duration(seconds: 90),
     Duration diskWriteDebounce = const Duration(seconds: 3),
-    int memoryCapacity = 1000,
-    int diskCapacity = 3000,
+    int memoryCapacity = 2000,
+    int diskCapacity = 10000,
     TranslationServiceSettings initialSettings =
         const TranslationServiceSettings(),
     String? initialApiKey,
@@ -230,7 +230,7 @@ class TextTranslationService {
   _TranslationConfiguration get _configuration => (
     settings: _settings,
     apiKey: _apiKey,
-    prompt: _settings.effectivePrompt(_promptLanguage),
+    prompt: _settings.effectivePromptWithGlossary(_promptLanguage),
   );
 
   bool usesCustomBackendFor(TextTranslationScene scene) =>
@@ -288,6 +288,43 @@ class TextTranslationService {
 
   String? cached(String text, String target, {String source = 'auto'}) =>
       _cachedInternal(text, target, source: source, scene: TextTranslationScene.browse);
+
+  int segmentLimitForScene(TextTranslationScene scene) =>
+      _settings.usesCustomFor(scene)
+      ? textTranslationLlmBatchMaxCharacters
+      : textTranslationBatchMaxCharacters;
+
+  Future<Map<String, String>> lookupCachedInScene(
+    Iterable<String> texts,
+    String target, {
+    String source = 'auto',
+    TextTranslationScene scene = TextTranslationScene.browse,
+  }) async {
+    final normalizedTarget = target.trim();
+    if (normalizedTarget.isEmpty) return const {};
+    final backend = backendSignatureFor(scene);
+    final result = <String, String>{};
+    final missing = <String>[];
+    for (final text in texts) {
+      if (!canTranslateText(text)) continue;
+      final mem = _memory[(backend, text, source, normalizedTarget)];
+      if (mem != null) {
+        result[text] = mem;
+      } else {
+        missing.add(text);
+      }
+    }
+    if (missing.isEmpty) return result;
+    final disk = await _loadDisk();
+    for (final text in missing) {
+      final hit = disk[(backend, text, source, normalizedTarget)];
+      if (hit != null) {
+        result[text] = hit;
+        _remember((backend, text, source, normalizedTarget), hit);
+      }
+    }
+    return result;
+  }
 
   String? cachedInScene(
     String text,
@@ -521,42 +558,69 @@ class TextTranslationService {
         rollingContext = rollingContext.sublist(rollingContext.length - 4);
       }
       for (final batch in batches) {
-        final cooldown = useCustom
-            ? (configuration == _configuration ? _llmCooldownUntil : null)
-            : _cooldownUntil;
-        final cooldownFailure = useCustom
-            ? _llmCooldownFailure
-            : _cooldownFailure;
-        if (cooldown != null && _now().isBefore(cooldown)) {
+        final llmInCooldown =
+            useCustom &&
+            configuration == _configuration &&
+            _llmCooldownUntil != null &&
+            _now().isBefore(_llmCooldownUntil!);
+        final googleInCooldown =
+            _cooldownUntil != null && _now().isBefore(_cooldownUntil!);
+        final routeDirectlyToGoogle =
+            llmInCooldown &&
+            configuration.settings.fallbackToGoogleOnLlmFailure &&
+            !googleInCooldown;
+        if (!useCustom && googleInCooldown) {
           return TextTranslationResult(
             translations: result,
-            failure: cooldownFailure,
+            failure: _cooldownFailure,
           );
         }
-        final last = useCustom ? _lastLlmRequestAt : _lastGoogleRequestAt;
+        if (llmInCooldown && !routeDirectlyToGoogle) {
+          return TextTranslationResult(
+            translations: result,
+            failure: configuration.settings.fallbackToGoogleOnLlmFailure
+                ? _cooldownFailure
+                : _llmCooldownFailure,
+          );
+        }
+        final usingGoogleNow = !useCustom || routeDirectlyToGoogle;
+        final last = usingGoogleNow ? _lastGoogleRequestAt : _lastLlmRequestAt;
         if (last != null) {
           final delay = _requestInterval - _now().difference(last);
           if (delay > Duration.zero) {
             await request._active(Future<void>.delayed(delay));
           }
         }
-        final translated = useCustom
-            ? await _fetchOpenAiCompatible(
-                batch,
-                source,
-                target,
-                request,
-                contextBefore: rollingContext,
-                configuration: configuration,
-              )
-            : await _fetchGoogle(batch, source, target, request);
+        final List<({String text, String backend})> translated;
+        if (usingGoogleNow) {
+          final googleTexts = await _fetchGoogle(
+            batch,
+            source,
+            target,
+            request,
+          );
+          translated = [
+            for (final t in googleTexts) (text: t, backend: 'google'),
+          ];
+        } else {
+          translated = await _fetchOpenAiWithFallback(
+            batch,
+            source,
+            target,
+            request,
+            llmBackend: backend,
+            contextBefore: rollingContext,
+            configuration: configuration,
+          );
+        }
         for (var index = 0; index < batch.length; index++) {
-          final key = (backend, batch[index], source, target);
-          result[batch[index]] = translated[index];
-          _remember(key, translated[index]);
+          final item = translated[index];
+          final key = (item.backend, batch[index], source, target);
+          result[batch[index]] = item.text;
+          _remember(key, item.text);
           entries.remove(key);
-          entries[key] = translated[index];
-          additions[key] = translated[index];
+          entries[key] = item.text;
+          additions[key] = item.text;
         }
         if (useCustom) {
           rollingContext = [
@@ -681,7 +745,7 @@ class TextTranslationService {
         configuration: (
           settings: candidate,
           apiKey: resolvedKey,
-          prompt: candidate.effectivePrompt(_promptLanguage),
+          prompt: candidate.effectivePromptWithGlossary(_promptLanguage),
         ),
         recordCooldown: false,
       );
@@ -847,6 +911,90 @@ class TextTranslationService {
       throw const _TranslationError(TextTranslationFailure.unavailable);
     }
     return _parseGoogle(body, texts.length);
+  }
+
+  Future<List<({String text, String backend})>> _fetchOpenAiWithFallback(
+    List<String> texts,
+    String source,
+    String target,
+    TextTranslationRequest request, {
+    required String llmBackend,
+    required List<String> contextBefore,
+    required _TranslationConfiguration configuration,
+  }) async {
+    Future<List<({String text, String backend})>> fallbackToGoogle(
+      Object reason,
+    ) async {
+      if (_cooldownUntil != null && _now().isBefore(_cooldownUntil!)) {
+        throw _TranslationError(
+          _cooldownFailure ?? TextTranslationFailure.rateLimited,
+        );
+      }
+      AppLogService.warning('llm_translation_fallback_to_google reason=$reason');
+      final googleTexts = await _fetchGoogle(texts, source, target, request);
+      return [for (final t in googleTexts) (text: t, backend: 'google')];
+    }
+
+    try {
+      final llmTexts = await _fetchOpenAiCompatible(
+        texts,
+        source,
+        target,
+        request,
+        contextBefore: contextBefore,
+        configuration: configuration,
+      );
+      return [for (final t in llmTexts) (text: t, backend: llmBackend)];
+    } on _TranslationError catch (error) {
+      if (error.failure == TextTranslationFailure.invalidResponse &&
+          texts.length > 1) {
+        final mid = texts.length ~/ 2;
+        final left = texts.sublist(0, mid);
+        final right = texts.sublist(mid);
+        final leftTranslated = await _fetchOpenAiWithFallback(
+          left,
+          source,
+          target,
+          request,
+          llmBackend: llmBackend,
+          contextBefore: contextBefore,
+          configuration: configuration,
+        );
+        final rightContext = [
+          ...contextBefore,
+          ...left.map((line) => line.trim()).where((line) => line.isNotEmpty),
+        ];
+        final trimmedRightContext = rightContext.length > 4
+            ? rightContext.sublist(rightContext.length - 4)
+            : rightContext;
+        final rightTranslated = await _fetchOpenAiWithFallback(
+          right,
+          source,
+          target,
+          request,
+          llmBackend: llmBackend,
+          contextBefore: trimmedRightContext,
+          configuration: configuration,
+        );
+        return [...leftTranslated, ...rightTranslated];
+      }
+      if (configuration.settings.fallbackToGoogleOnLlmFailure &&
+          error.failure != TextTranslationFailure.unauthorized &&
+          error.failure != TextTranslationFailure.misconfigured) {
+        return fallbackToGoogle(error.failure);
+      }
+      rethrow;
+    } on IOException catch (error) {
+      if (configuration.settings.fallbackToGoogleOnLlmFailure) {
+        return fallbackToGoogle(error.runtimeType);
+      }
+      rethrow;
+    } on TimeoutException catch (error) {
+      if (configuration.settings.fallbackToGoogleOnLlmFailure) {
+        return fallbackToGoogle(error.runtimeType);
+      }
+      rethrow;
+    }
   }
 
   Future<List<String>> _fetchOpenAiCompatible(

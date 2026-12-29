@@ -30,6 +30,7 @@ internal object NativePlaybackMethods {
     const val UPDATE_ARTWORK = "updateArtwork"
     const val UPDATE_PLAYBACK_SUBTITLE = "updatePlaybackSubtitle"
     const val SET_AUDIO_EFFECTS = "setAudioEffects"
+    const val SET_AB_LOOP = "setAbLoop"
     const val SET_FADE_MULTIPLIER = "setFadeMultiplier"
     const val SET_STOP_AFTER_CURRENT_TRACK = "setStopAfterCurrentTrack"
     const val REMOVE_SESSION = "removeSession"

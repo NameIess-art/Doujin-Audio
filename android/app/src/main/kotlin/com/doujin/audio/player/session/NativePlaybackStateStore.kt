@@ -60,7 +60,12 @@ data class StoredNativePlaybackSession(
     val isTemporary: Boolean = false,
     val completed: Boolean = false,
     val frontBack: Float = 0f,
-    val discardedQueuePrefix: Boolean = false
+    val discardedQueuePrefix: Boolean = false,
+    val pitch: Float = 1f,
+    val stereoWidth: Float = 1f,
+    val peakLimiterEnabled: Boolean = false,
+    val autoOrbitEnabled: Boolean = false,
+    val autoOrbitSpeed: Float = 1f
 )
 
 data class StoredNativePlaybackQueueItem(
@@ -109,7 +114,9 @@ data class StoredPlaybackBehavior(
     val pauseOnTransientAudioFocusLoss: Boolean = false,
     val resumeAfterTransientAudioFocusGain: Boolean = true,
     val privatePlayback: Boolean = false,
-    val headphonesOnly: Boolean = false
+    val headphonesOnly: Boolean = false,
+    val softTransitionFade: Boolean = false,
+    val resumeOnHeadphoneReconnect: Boolean = false
 )
 
 object NativePlaybackStateStore {
@@ -408,6 +415,8 @@ object NativePlaybackStateStore {
                 "resumeAfterTransientAudioFocusGain",
                 behavior.resumeAfterTransientAudioFocusGain
             )
+            .put("softTransitionFade", behavior.softTransitionFade)
+            .put("resumeOnHeadphoneReconnect", behavior.resumeOnHeadphoneReconnect)
         owner.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
             .edit()
             .putString(keyPlaybackBehavior, encoded.toString())
@@ -453,7 +462,10 @@ object NativePlaybackStateStore {
                 pauseOnTransientAudioFocusLoss =
                     json.optBoolean("pauseOnTransientAudioFocusLoss", false),
                 resumeAfterTransientAudioFocusGain =
-                    json.optBoolean("resumeAfterTransientAudioFocusGain", true)
+                    json.optBoolean("resumeAfterTransientAudioFocusGain", true),
+                softTransitionFade = json.optBoolean("softTransitionFade", false),
+                resumeOnHeadphoneReconnect =
+                    json.optBoolean("resumeOnHeadphoneReconnect", false)
             )
         } catch (_: Exception) {
             StoredPlaybackBehavior()

@@ -180,12 +180,12 @@ class LibraryLikeCardMetrics {
   static const double contentHeight = coverHeight;
   static const double rootTileHeight = contentHeight + coverDistance * 2;
   static const double coverAspectRatio = kStandardCoverAspectRatio;
-  static const double coverRadius = 8;
-  static const double coverDistance = AppSpacing.xs;
+  static const double coverRadius = AppRadius.small;
+  static const double coverDistance = AppSpacing.xxs;
   static const double cardRadius = coverRadius + coverDistance;
-  static const double listHorizontalPadding = AppSpacing.xs;
+  static const double listHorizontalPadding = AppSpacing.sm;
   static const EdgeInsets rootTilePadding = EdgeInsets.symmetric(
-    horizontal: AppSpacing.xs,
+    horizontal: coverDistance,
   );
 
   static double estimatedGridTileExtent(double coverWidth) =>
@@ -214,9 +214,9 @@ class LibraryLikeCardMetrics {
       cardWidth -
           coverDistance * 2 -
           coverHeight * coverAspectRatio -
-          10 -
+          AppSpacing.xs -
           11 -
-          8 +
+          AppSpacing.xs +
           16,
     );
   }
@@ -314,7 +314,7 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
         LibraryLikeCardMetrics.coverHeight *
         LibraryLikeCardMetrics.coverAspectRatio;
     const content = Padding(
-      padding: EdgeInsets.all(8),
+      padding: EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
       child: SizedBox(
         height: LibraryLikeCardMetrics.contentHeight,
         child: Row(
@@ -325,7 +325,7 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
               height: LibraryLikeCardMetrics.coverHeight,
               borderRadius: LibraryLikeCardMetrics.coverRadius,
             ),
-            SizedBox(width: 10),
+            SizedBox(width: AppSpacing.xs),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,7 +342,7 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
                       child: ShimmerContainer(
                         width: 140,
                         height: 9,
-                        borderRadius: 4,
+                        borderRadius: AppRadius.micro,
                       ),
                     ),
                   ),
@@ -379,8 +379,12 @@ class _SkeletonInfoLine extends StatelessWidget {
       child: Row(
         children: [
           if (icon) ...[
-            const ShimmerContainer(width: 11, height: 11, borderRadius: 4),
-            const SizedBox(width: 8),
+            const ShimmerContainer(
+              width: 11,
+              height: 11,
+              borderRadius: AppRadius.micro,
+            ),
+            const SizedBox(width: AppSpacing.xs),
           ],
           Expanded(
             child: Align(
@@ -388,7 +392,7 @@ class _SkeletonInfoLine extends StatelessWidget {
               child: ShimmerContainer(
                 width: textWidth,
                 height: 11,
-                borderRadius: 4,
+                borderRadius: AppRadius.micro,
               ),
             ),
           ),
@@ -548,43 +552,63 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
               borderRadius: LibraryLikeCardMetrics.coverRadius,
             ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.xs),
           const ShimmerContainer(
             width: double.infinity,
             height: 13,
-            borderRadius: 4,
+            borderRadius: AppRadius.micro,
           ),
-          const SizedBox(height: 5),
+          const SizedBox(height: AppSpacing.xxs),
           const Align(
             alignment: Alignment.centerLeft,
-            child: ShimmerContainer(width: 110, height: 13, borderRadius: 4),
+            child: ShimmerContainer(
+              width: 110,
+              height: 13,
+              borderRadius: AppRadius.micro,
+            ),
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.xs),
           const Row(
             children: [
-              ShimmerContainer(width: 11, height: 11, borderRadius: 4),
-              SizedBox(width: 6),
+              ShimmerContainer(
+                width: 11,
+                height: 11,
+                borderRadius: AppRadius.micro,
+              ),
+              SizedBox(width: AppSpacing.tight),
               Expanded(
                 child: ShimmerContainer(
                   width: double.infinity,
                   height: 10,
-                  borderRadius: 4,
+                  borderRadius: AppRadius.micro,
                 ),
               ),
-              SizedBox(width: 10),
-              ShimmerContainer(width: 58, height: 10, borderRadius: 4),
+              SizedBox(width: AppSpacing.xs),
+              ShimmerContainer(
+                width: 58,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
             ],
           ),
-          const SizedBox(height: 6),
+          const SizedBox(height: AppSpacing.tight),
           const Row(
             children: [
-              ShimmerContainer(width: 11, height: 11, borderRadius: 4),
-              SizedBox(width: 6),
-              ShimmerContainer(width: 96, height: 10, borderRadius: 4),
+              ShimmerContainer(
+                width: 11,
+                height: 11,
+                borderRadius: AppRadius.micro,
+              ),
+              SizedBox(width: AppSpacing.tight),
+              ShimmerContainer(
+                width: 96,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
             ],
           ),
           for (var i = 0; i < tagLineCount; i++) ...[
-            const SizedBox(height: 5),
+            const SizedBox(height: AppSpacing.xxs),
             Row(
               children: [
                 SizedBox(
@@ -594,25 +618,33 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
                       ? const ShimmerContainer(
                           width: 11,
                           height: 11,
-                          borderRadius: 4,
+                          borderRadius: AppRadius.micro,
                         )
                       : null,
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: AppSpacing.tight),
                 ShimmerContainer(
                   width: i.isEven ? 116 : 84,
                   height: 10,
-                  borderRadius: 4,
+                  borderRadius: AppRadius.micro,
                 ),
               ],
             ),
           ],
-          const SizedBox(height: 8),
+          const SizedBox(height: AppSpacing.xs),
           const Row(
             children: [
-              ShimmerContainer(width: 40, height: 10, borderRadius: 4),
+              ShimmerContainer(
+                width: 40,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
               Spacer(),
-              ShimmerContainer(width: 64, height: 10, borderRadius: 4),
+              ShimmerContainer(
+                width: 64,
+                height: 10,
+                borderRadius: AppRadius.micro,
+              ),
             ],
           ),
         ],
@@ -624,11 +656,7 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
 enum LibraryLikeElementKind { other, tag, voiceActor, circle }
 
 typedef LibraryLikeElementBuilder =
-    Widget Function(
-      String value,
-      Widget child, {
-      LibraryLikeElementKind kind,
-    });
+    Widget Function(String value, Widget child, {LibraryLikeElementKind kind});
 typedef _LibraryLikeElement = ({String text, String value});
 
 class LibraryLikeInfoLineData {
@@ -1773,7 +1801,9 @@ Widget _libraryLikeElement(
   String value,
   Widget child, {
   LibraryLikeElementKind kind = LibraryLikeElementKind.other,
-}) => builder == null || value.isEmpty ? child : builder(value, child, kind: kind);
+}) => builder == null || value.isEmpty
+    ? child
+    : builder(value, child, kind: kind);
 
 Widget _libraryLikeElementSequence(
   BuildContext context, {
@@ -1905,8 +1935,7 @@ Widget _libraryLikeElementSequence(
       maxRowWidth != null &&
       maxRowWidth.isFinite &&
       elements.length > 6 &&
-      !(textContext.isWindows &&
-          !MarqueePauseScope.isPausedOf(context))) {
+      !(textContext.isWindows && !MarqueePauseScope.isPausedOf(context))) {
     final resolvedStyle = textContext.resolveStyle(style);
     final sepWidth = separator.isEmpty
         ? 0.0
@@ -2330,7 +2359,7 @@ class LibraryLikeWorkCardContent extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             coverBuilder(coverWidth),
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.xs),
             Expanded(
               child: _LibraryLikeCardInfo(
                 title: title,
@@ -2523,7 +2552,11 @@ Widget _libraryLikeSecondaryInfo(
                   children: [
                     for (var i = 0; i < lines.length; i++) ...[
                       if (i > 0)
-                        SizedBox(width: lines[i].highlightAccent ? 8 : 12),
+                        SizedBox(
+                          width: lines[i].highlightAccent
+                              ? AppSpacing.xs
+                              : AppSpacing.sm,
+                        ),
                       _LazyCardTooltip(
                         message: lines[i].label,
                         textDirection: textDirection,
@@ -2537,7 +2570,7 @@ Widget _libraryLikeSecondaryInfo(
                         ),
                       ),
                       if (lines[i].text.isNotEmpty) ...[
-                        const SizedBox(width: 3),
+                        const SizedBox(width: AppSpacing.micro),
                         _libraryLikeElement(
                           elementBuilder,
                           lines[i].text,
@@ -2558,7 +2591,7 @@ Widget _libraryLikeSecondaryInfo(
               ),
             ),
           if (trailingActions != null) ...[
-            if (lines.isNotEmpty) const SizedBox(width: 6),
+            if (lines.isNotEmpty) const SizedBox(width: AppSpacing.tight),
             trailingActions,
           ],
         ],
@@ -2598,7 +2631,7 @@ class LibraryLikeCardActions extends StatelessWidget {
           onAdd,
           compact,
         ),
-        if (!isWindows) const SizedBox(width: 4),
+        if (!isWindows) const SizedBox(width: AppSpacing.xxs),
         _LibraryLikeCardAction(
           Icons.play_arrow_rounded,
           playLabel,
@@ -3264,7 +3297,8 @@ class LibraryLikeMetadataWorkCardContent extends StatelessWidget {
   final double? gridContentWidth;
   final LibraryLikeElementBuilder? elementBuilder;
 
-  Widget _buildCard(BuildContext context, {
+  Widget _buildCard(
+    BuildContext context, {
     required String resolvedTitle,
     required LibraryLikeInfoMetadata resolvedMetadata,
     String Function(String)? translateTag,
@@ -3464,7 +3498,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
       bool searchable = true,
       bool wrapElement = true,
     }) => [
-      if (leadingGap) const SizedBox(width: 6),
+      if (leadingGap) const SizedBox(width: AppSpacing.tight),
       _LazyCardTooltip(
         message: tooltip,
         textDirection: textDirection,
@@ -3476,7 +3510,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
         ),
       ),
       if (value != null) ...[
-        const SizedBox(width: 2),
+        const SizedBox(width: AppSpacing.micro),
         wrapElement
             ? _libraryLikeElement(
                 elementBuilder,
@@ -3524,7 +3558,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
         children: [
           if (coverBuilder != null) ...[
             coverBuilder!(cardWidth),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.tight),
           ],
           if (titleLeading == null)
             titleWidget
@@ -3537,7 +3571,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
               ],
             ),
           if (circle.isNotEmpty || workCode.isNotEmpty) ...[
-            const SizedBox(height: 5),
+            const SizedBox(height: AppSpacing.xxs),
             Row(
               children: [
                 if (circle.isNotEmpty) ...[
@@ -3551,7 +3585,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                       textDirection: textDirection,
                     ),
                   ),
-                  const SizedBox(width: 5),
+                  const SizedBox(width: AppSpacing.xxs),
                   Expanded(
                     child: Align(
                       alignment: AlignmentDirectional.centerStart,
@@ -3570,7 +3604,8 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (workCode.isNotEmpty) const SizedBox(width: 6),
+                  if (workCode.isNotEmpty)
+                    const SizedBox(width: AppSpacing.tight),
                 ],
                 if (workCode.isNotEmpty)
                   ConstrainedBox(
@@ -3600,7 +3635,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             ),
           ],
           if (!loading && voiceActors.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xxs),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -3608,7 +3643,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                   voiceActorLabel,
                   Icons.record_voice_over_rounded,
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: AppSpacing.xxs),
                 Expanded(
                   child: elementBuilder == null
                       ? _libraryLikeText(
@@ -3639,12 +3674,12 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             ),
           ],
           if (!loading && tags.isNotEmpty) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xxs),
             Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 buildGridIconBox(tagsLabel, Icons.local_offer_rounded),
-                const SizedBox(width: 5),
+                const SizedBox(width: AppSpacing.xxs),
                 Expanded(
                   child: tags.length == 1
                       ? Align(
@@ -3665,8 +3700,8 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                           ),
                         )
                       : Wrap(
-                          spacing: 6,
-                          runSpacing: 2,
+                          spacing: AppSpacing.tight,
+                          runSpacing: AppSpacing.micro,
                           children: [
                             for (final tag in tags)
                               _libraryLikeElement(
@@ -3690,7 +3725,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             ),
           ],
           if (loading) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: AppSpacing.xxs),
             Align(
               alignment: Alignment.centerLeft,
               child: _CompactCardIcon(
@@ -3702,7 +3737,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
             ),
           ],
           if (hasFooter || trailingActions != null) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.tight),
             Builder(
               builder: (_) {
                 final leftFooterItems = hasFooter && hasLeftFooter
@@ -3792,7 +3827,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                           child: leftFooterItems,
                         ),
                       ),
-                      const SizedBox(height: 3),
+                      const SizedBox(height: AppSpacing.micro),
                       Row(
                         children: [
                           Expanded(
@@ -3806,7 +3841,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                             ),
                           ),
                           if (actionsWidget != null) ...[
-                            const SizedBox(width: 4),
+                            const SizedBox(width: AppSpacing.xxs),
                             actionsWidget,
                           ],
                         ],
@@ -3843,7 +3878,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                     else
                       const Spacer(),
                     if (leftFooterItems != null && releaseDateWidget != null)
-                      const SizedBox(width: 6),
+                      const SizedBox(width: AppSpacing.tight),
                     if (releaseDateWidget != null)
                       Expanded(
                         flex: leftFooterItems != null
@@ -3861,7 +3896,7 @@ class LibraryLikeSingleAudioGridCardContent extends StatelessWidget {
                               ),
                       ),
                     if (actionsWidget != null) ...[
-                      if (hasFooter) const SizedBox(width: 4),
+                      if (hasFooter) const SizedBox(width: AppSpacing.xxs),
                       actionsWidget,
                     ],
                   ],
@@ -4052,11 +4087,11 @@ class LibraryLikeDetailInfoLine extends StatelessWidget {
               ),
             ),
           ),
-          const SizedBox(width: 8),
+          const SizedBox(width: AppSpacing.xs),
           Expanded(flex: 2, child: buildValue(text)),
         ],
         if (!loading && trailingText.isNotEmpty) ...[
-          if (text.isNotEmpty) const SizedBox(width: 8),
+          if (text.isNotEmpty) const SizedBox(width: AppSpacing.xs),
           Expanded(
             child: FittedBox(
               fit: BoxFit.scaleDown,
@@ -4468,12 +4503,15 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip>
             );
         final padding =
             tooltipTheme.padding ??
-            const EdgeInsets.symmetric(horizontal: 10, vertical: 6);
+            const EdgeInsets.symmetric(
+              horizontal: AppSpacing.xs,
+              vertical: AppSpacing.tight,
+            );
         final verticalOffset = tooltipTheme.verticalOffset ?? 20.0;
         final preferBelow = tooltipTheme.preferBelow ?? true;
-        final margin = (tooltipTheme.margin ?? const EdgeInsets.all(8)).resolve(
-          Directionality.of(context),
-        );
+        final margin =
+            (tooltipTheme.margin ?? const EdgeInsets.all(AppSpacing.xs))
+                .resolve(Directionality.of(context));
         final constraints =
             tooltipTheme.constraints ?? const BoxConstraints(minHeight: 24);
         return Positioned.fill(

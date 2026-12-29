@@ -86,7 +86,13 @@ void main() {
         );
         final isSubtitle = name.startsWith('translation.');
         expect(snapshot.hasSubtitle, isSubtitle);
-        expect(snapshot.entriesAt(['Extras', '字幕']).length, isSubtitle ? 0 : 1);
+        final entries = snapshot.entriesAt(['Extras', '字幕']);
+        expect(entries.length, 1);
+        expect(
+          entries.single.type,
+          isSubtitle ? WorkEntryType.subtitle : WorkEntryType.text,
+        );
+        expect(snapshot.texts.length, isSubtitle ? 0 : 1);
       },
     );
   }
@@ -167,7 +173,13 @@ void main() {
       'audio2',
       'audio10',
       'cover.jpg',
+      'sub.lrc',
     ]);
+    expect(
+      snapshot.entriesAt(['Extras']).last.type,
+      WorkEntryType.subtitle,
+    );
+    expect(snapshot.texts, isEmpty);
     expect(snapshot.hasSubtitle, isTrue);
     expect(snapshot.images.single.path, 'https://example.test/cover.jpg');
     expect(snapshot.validDepth(['Missing']), 0);

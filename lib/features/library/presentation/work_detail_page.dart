@@ -35,6 +35,7 @@ import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/path_display.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/media/playback_media_reference.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart'
     show CoverImageReference;
 import '../../../core/ui/undoable_removal_service.dart';
@@ -56,6 +57,7 @@ import '../../../core/widgets/file_tree_row.dart';
 import '../../../core/widgets/scroll_activity_gate.dart';
 import '../../../core/widgets/top_page_header.dart';
 import '../../player/presentation/playback_providers.dart';
+import '../../player/presentation/playlist/subtitle_editor_page.dart';
 import '../../settings/presentation/settings_providers.dart';
 import '../application/cover_artwork_cache_service.dart';
 import '../application/work_text_service.dart';
@@ -147,16 +149,21 @@ class WorkDetailPage extends ConsumerStatefulWidget {
     this.initialDetail,
     this.initialCoverPath,
   }) : localTarget = target,
-       remoteWork = null;
+       remoteWork = null,
+       onlineAction = null;
 
-  const WorkDetailPage.forRemote({super.key, required RemoteWorkDetail work})
-    : remoteWork = work,
-      localTarget = null,
-      initialDetail = null,
-      initialCoverPath = null;
+  const WorkDetailPage.forRemote({
+    super.key,
+    required RemoteWorkDetail work,
+    this.onlineAction,
+  }) : remoteWork = work,
+       localTarget = null,
+       initialDetail = null,
+       initialCoverPath = null;
 
   final AudioDetailTarget? localTarget;
   final RemoteWorkDetail? remoteWork;
+  final Widget Function(OnlineCatalogWorkDetail)? onlineAction;
   final AudioDetail? initialDetail;
   final String? initialCoverPath;
 
@@ -1393,6 +1400,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
               _enterFolder(item.name);
             case WorkEntryType.text:
               await _openTextFile(item);
+            case WorkEntryType.subtitle:
+              await _openSubtitleFile(item);
             case WorkEntryType.image:
               await _openImageFile(item);
             case WorkEntryType.audio:
@@ -1634,6 +1643,49 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
             : _buildRemoteViewer((data) => viewer(data?.texts ?? const [])),
       ),
     );
+  }
+
+  // Open subtitle file in subtitle editor
+  Future<void> _openSubtitleFile(WorkEntryItem item) async {
+    final file = item.textFile;
+    var subtitlePath = (file?.path.trim().isNotEmpty == true
+            ? file!.path
+            : item.fullPathOrUrl)
+        .trim();
+    if (subtitlePath.isEmpty) return;
+    final remote = _activeRemoteWork;
+    if (!widget.isLocal &&
+        remote is LibrarySourceWorkDetail &&
+        PathMatcher.isRemoteUri(subtitlePath)) {
+      subtitlePath = PlaybackMediaReference.bindRemoteSource(
+        subtitlePath,
+        remote.work.sourceId,
+      );
+    }
+    final readOnly = !widget.isLocal || PathMatcher.isRemoteUri(subtitlePath);
+    var savedAny = false;
+    await Navigator.of(context).push<void>(
+      buildAppPageRoute(
+        context: context,
+        child: SubtitleEditorPage.forFile(
+          subtitlePath: subtitlePath,
+          subtitleFileName: file?.name ?? item.name,
+          subtitleFallbackUrls: file?.fallbackUrls ?? const [],
+          subtitleGroupKey: widget.isLocal ? _localTarget?.targetPath : null,
+          title: item.displayName,
+          readOnly: readOnly,
+          onSaved: widget.isLocal ? () => savedAny = true : null,
+        ),
+      ),
+    );
+    if (!mounted || !savedAny || !widget.isLocal) return;
+    if (_indexedLocalDirectory != null) {
+      await ref
+          .read(libraryFacadeProvider)
+          .refreshPreparedWorkFiles(_localTarget!);
+    } else {
+      await _loadLocalData(refresh: true);
+    }
   }
 
   // Open image file
@@ -1952,9 +2004,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         final collectIcon = collected
             ? Icons.star_rounded
             : Icons.star_border_rounded;
-        return WorkDetailActionBar(
-          key: const ValueKey('work_detail_action_bar'),
-          items: [
+        return Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: WorkDetailActionBar(
+            key: const ValueKey('work_detail_action_bar'),
+            items: [
             button(
               key: ValueKey(
                 remote == null
@@ -2040,7 +2094,8 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     itemBuilder: buildWebsiteEntry,
                   ),
             ),
-          ],
+            ],
+          ),
         );
       },
     );
@@ -2448,7 +2503,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                   size: 16,
                   color: hasSubtitle ? subtitleAccent : cs.onSurfaceVariant,
                 ),
-                const SizedBox(width: 5),
+                const SizedBox(width: AppSpacing.xxs),
                 ConstrainedBox(
                   constraints: const BoxConstraints(maxWidth: 100),
                   child: Text(
@@ -2623,8 +2678,11 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
           if (widget.isLocal ||
               remote is LibrarySourceWorkDetail ||
               remote is OnlineCatalogWorkDetail) ...[
+            if (remote is OnlineCatalogWorkDetail &&
+                widget.onlineAction != null)
+              widget.onlineAction!(remote),
             _buildWorkActions(i18n, remote, displayTitle, coverPath),
-            const SizedBox(height: 6),
+            const SizedBox(height: AppSpacing.tight),
           ],
           if (remote == null || remote.supportsReview)
             Consumer(
@@ -3111,7 +3169,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                                   size: 20,
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                             ],
                             if (remote is! LibrarySourceWorkDetail &&
                                 (remote?.supportsEditInfo ?? false)) ...[
@@ -3124,7 +3182,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                                 tooltip: i18n.tr('edit'),
                                 icon: const Icon(Icons.edit_rounded, size: 20),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                             ] else if (remote != null &&
                                 remote is! LibrarySourceWorkDetail) ...[
                               Semantics(
@@ -3178,7 +3236,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                                         ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
+                              const SizedBox(width: AppSpacing.tight),
                             ],
                             const WorkPageTranslationButton(overlay: true),
                           ],

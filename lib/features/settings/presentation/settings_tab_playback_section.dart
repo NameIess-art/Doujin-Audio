@@ -49,6 +49,34 @@ List<_SettingsSectionCard> _buildSettingsPlaybackSection({
           onSave: settings.setRecordPlaybackProgress,
           contentPadding: null,
         ),
+        _SettingsDropdownTile<int>(
+          title: i18n.tr('timer_fade_out_duration'),
+          icon: Icons.trending_down_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.timerFadeOutDurationSeconds ?? 30,
+          values: const <int>[30, 60, 180, 300],
+          labelFor: (seconds) => i18n.tr('timer_fade_out_${seconds}s'),
+          onSave: settings.setTimerFadeOutDurationSeconds,
+        ),
+        _SettingsSwitchTile(
+          title: i18n.tr('soft_transition_fade'),
+          subtitle: i18n.tr('soft_transition_fade_desc'),
+          icon: Icons.waves_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.softTransitionFadeEnabled ?? false,
+          onSave: settingsController.setSoftTransitionFadeEnabled,
+          retryOnFailure: true,
+          contentPadding: null,
+        ),
+        _SettingsSwitchTile(
+          title: i18n.tr('remember_work_effects'),
+          subtitle: i18n.tr('remember_work_effects_desc'),
+          icon: Icons.tune_rounded,
+          iconColor: cs.primary,
+          select: (s) => s?.rememberWorkEffectsEnabled ?? false,
+          onSave: settings.setRememberWorkEffectsEnabled,
+          contentPadding: null,
+        ),
         if (isNotWindows)
           _SettingsDropdownTile<SleepModeAutoTrigger>(
             title: i18n.tr('sleep_mode_auto_trigger'),
@@ -90,6 +118,16 @@ List<_SettingsSectionCard> _buildSettingsPlaybackSection({
           retryOnFailure: true,
         ),
         if (isNotWindows) ...[
+          _SettingsSwitchTile(
+            title: i18n.tr('resume_on_headphone_reconnect'),
+            subtitle: i18n.tr('resume_on_headphone_reconnect_desc'),
+            icon: Icons.bluetooth_audio_rounded,
+            iconColor: cs.primary,
+            select: (s) => s?.resumeOnHeadphoneReconnect ?? false,
+            onSave: settingsController.setResumeOnHeadphoneReconnect,
+            retryOnFailure: true,
+            contentPadding: null,
+          ),
           _SettingsDropdownTile<AudioFocusStrategy>(
             title: i18n.tr('audio_focus_strategy'),
             icon: Icons.multitrack_audio_rounded,

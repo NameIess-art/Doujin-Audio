@@ -87,6 +87,7 @@ android {
 
     defaultConfig {
         applicationId = "com.doujin.audio"
+        resValue("string", "shortcut_target_package", "com.doujin.audio")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
@@ -131,6 +132,7 @@ android {
         getByName("profile") {
             if (parallelProfileInstall) {
                 applicationIdSuffix = ".perf"
+                resValue("string", "shortcut_target_package", "com.doujin.audio.perf")
             }
             if (releaseSigningConfigured) {
                 signingConfig = signingConfigs.getByName("release")

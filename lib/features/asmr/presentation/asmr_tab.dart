@@ -5,6 +5,8 @@ import '../../../app/presentation/item_actions.dart';
 import '../../work_collection/presentation/collection_play_actions.dart';
 import '../../work_collection/presentation/collection_actions.dart';
 import 'asmr_providers.dart';
+import '../../../core/ui/undoable_removal_service.dart';
+import '../../work_collection/presentation/collection_providers.dart';
 import '../../library/presentation/library_card_artwork.dart'
     show LibraryCardRenderScope;
 import '../../library/presentation/library_providers.dart';
@@ -80,6 +82,11 @@ part 'asmr_tab_panel.dart';
 part 'asmr_tab_work_tree.dart';
 part 'asmr_tab_cover.dart';
 part 'asmr_search_page.dart';
+
+bool _canSortAsmrCategory(AsmrCategoryType category) =>
+    category != AsmrCategoryType.recommendation &&
+    category != AsmrCategoryType.history &&
+    category != AsmrCategoryType.favorites;
 
 class AsmrTab extends ConsumerStatefulWidget {
   const AsmrTab({
@@ -174,6 +181,110 @@ Future<void> _downloadAsmrWorks(
   // Leaving selection mode unmounts the action bar before the next work.
   final navigator = Navigator.of(context);
   final source = ModalRoute.of(context);
+  if (works.length > 1) {
+    final container = ProviderScope.containerOf(context, listen: false);
+    final i18n = container.read(appLanguageProviderInstanceProvider);
+    final quick = await showAppDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AppDialog(
+        title: i18n.tr('asmr_download_title'),
+        icon: Icons.download_rounded,
+        content: Theme(
+          data: AppEntryInkWell.entryTheme(dialogContext),
+          child: ListTileTheme.merge(
+            minTileHeight: AppControlMetrics.modalTileMinHeight(
+              Theme.of(dialogContext).platform,
+            ),
+            minVerticalPadding: AppControlMetrics.modalTileMinVerticalPadding,
+            shape: const RoundedRectangleBorder(
+              borderRadius: AppRadius.borderCard,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final mode in [true, false])
+                  ListTile(
+                    contentPadding: AppControlMetrics.modalTilePadding,
+                    leading: Icon(
+                      mode
+                          ? Icons.playlist_add_rounded
+                          : Icons.checklist_rounded,
+                    ),
+                    title: Text(
+                      i18n.tr(
+                        mode ? 'asmr_batch_defaults' : 'asmr_batch_choose',
+                      ),
+                    ),
+                    onTap: () => Navigator.of(dialogContext).pop(mode),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        actions: AppDialogActions(
+          children: [
+            AppSecondaryButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              label: i18n.tr('cancel'),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (quick == null || !navigator.mounted || source?.isCurrent == false) {
+      return;
+    }
+    if (quick) {
+      final settings = container.read(settingsRepositoryProvider);
+      final manager = container.read(asmrDownloadManagerProvider);
+      final library = container.read(asmrLibraryControllerProvider);
+      final removals = container.read(undoableRemovalServiceProvider);
+      if (manager == null || library == null) return;
+      try {
+        await container.read(audioRuntimeCoordinatorProvider).start();
+        var destination = settings.asmrDownloadDestinationRoot;
+        if (destination == null ||
+            destination.isEmpty ||
+            !await manager.destinationExists(destination)) {
+          destination = await manager.pickDestinationFolder(
+            dialogTitle: i18n.tr('asmr_download_choose_path'),
+          );
+          if (destination == null || destination.trim().isEmpty) return;
+          await settings.setAsmrDownloadDestinationRoot(destination);
+        }
+        final added = await manager.enqueueDefaults(
+          works,
+          settings: settings.slice.state,
+          destination: destination,
+          loadTree: library.ensureTrackTree,
+          pendingRemoval: (id) =>
+              removals.state.isHidden(UndoableRemovalKey('asmr_download', id)),
+        );
+        if (navigator.mounted) {
+          showAppSnackBar(
+            navigator.context,
+            i18n.tr('asmr_batch_result', {
+              'added': added,
+              'total': works.length,
+            }),
+            tone: added == works.length
+                ? AppFeedbackTone.success
+                : AppFeedbackTone.warning,
+          );
+        }
+      } catch (error, stack) {
+        AppLogService.warning(
+          'asmr_batch_start_failed',
+          error: error,
+          stackTrace: stack,
+        );
+        if (navigator.mounted) {
+          showAppSnackBar(navigator.context, i18n.tr('operation_failed_retry'));
+        }
+      }
+      return;
+    }
+  }
   for (var i = 0; i < works.length; i++) {
     final work = works[i];
     if (!navigator.mounted || source?.isCurrent == false) return;
@@ -915,7 +1026,15 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   }
 
   void _selectCategory(AsmrCategoryType category) {
-    if (_selectedCategory == category) return;
+    if (_selectedCategory == category) {
+      final controller = ref.read(asmrLibraryControllerProvider);
+      if (controller == null || !_canSortAsmrCategory(category)) return;
+      final scroll = _scrollControllers[category]!;
+      if (scroll.hasClients) scroll.jumpTo(0);
+      unawaited(controller.toggleSortDirection(category));
+      setState(() {});
+      return;
+    }
     AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection);
     stopScroll();
     if (_isSelectionMode) _clearSelection();
@@ -941,11 +1060,16 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
   }
 
   Widget _buildCategorySwitcher(AppLanguageProvider i18n) {
+    final controller = ref.read(asmrLibraryControllerProvider);
     return HeaderSegmentedCategoryBar<AsmrCategoryType>(
       items: _headerCategories,
       selected: _selectedCategory,
       onSelected: _selectCategory,
-      labelBuilder: (category) => i18n.tr(_asmrCategoryLabelKey(category)),
+      labelBuilder: (category) => _asmrCategoryLabel(
+        i18n,
+        category,
+        ascending: controller?.isAscending(category),
+      ),
       accentColor: Theme.of(context).colorScheme.primary,
     );
   }

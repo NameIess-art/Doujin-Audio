@@ -19,6 +19,7 @@ import '../../../core/media/search_query_utils.dart';
 import '../domain/library_node.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../app/theme/app_design_tokens.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/async_cover_image.dart';
@@ -52,7 +53,7 @@ bool libraryTileExtentsAreFixed(BuildContext context) {
       ListTileTheme.of(context).minVerticalPadding ??
       theme.listTileTheme.minVerticalPadding ??
       (theme.useMaterial3 ? 8.0 : 4.0);
-  return padding <= LibraryLikeCardMetrics.coverDistance;
+  return padding <= AppSpacing.xs;
 }
 
 double libraryTileExtent(LibraryNode node) => switch (node) {
@@ -443,11 +444,9 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                   key: ValueKey<String>(
                     'search_folder_expand_toggle_${PathMatcher.normalize(folder.path)}',
                   ),
-                  visualDensity: VisualDensity.compact,
-                  padding: EdgeInsets.zero,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 32,
-                    height: 32,
+                  style: appCompactIconButtonStyle(
+                    size: 32,
+                    platform: Theme.of(context).platform,
                   ),
                   tooltip: i18n.tr(_expanded ? 'collapse' : 'expand'),
                   onPressed: () {
@@ -467,7 +466,6 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                     child: Icon(
                       Icons.expand_more_rounded,
                       color: cs.onSurfaceVariant,
-                      size: 20,
                     ),
                   ),
                 ),
@@ -522,8 +520,13 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
           },
           shape: RoundedRectangleBorder(borderRadius: folderRadius),
           collapsedShape: RoundedRectangleBorder(borderRadius: folderRadius),
-          tilePadding: const EdgeInsets.fromLTRB(6, 0, 4, 0),
-          childrenPadding: const EdgeInsets.fromLTRB(4, 0, 0, 0),
+          tilePadding: const EdgeInsets.fromLTRB(
+            AppSpacing.tight,
+            0,
+            AppSpacing.xxs,
+            0,
+          ),
+          childrenPadding: const EdgeInsets.only(left: AppSpacing.xxs),
           title: ConstrainedBox(
             constraints: const BoxConstraints(
               minHeight: _childFolderTileHeight,
@@ -591,7 +594,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
                   )
                 else if (hasChildren)
                   Padding(
-                    padding: const EdgeInsets.only(right: 6),
+                    padding: const EdgeInsets.only(right: AppSpacing.tight),
                     child: IgnorePointer(
                       child: AnimatedRotation(
                         turns: _expanded ? 0.5 : 0,

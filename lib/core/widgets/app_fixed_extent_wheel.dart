@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/app_styles.dart';
 import 'app_feedback.dart';
 
 /// Fades the top and bottom edges of a scroll wheel so outer rows soften out
@@ -303,10 +304,10 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
               IgnorePointer(
                 child: Container(
                   height: widget.itemExtent,
-                  margin: const EdgeInsets.symmetric(horizontal: 8),
+                  margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
                   decoration: BoxDecoration(
                     color: widget.selectionColor,
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: AppRadius.borderSection,
                     border: isWindows && _focused
                         ? Border.all(color: cs.primary, width: 2)
                         : null,

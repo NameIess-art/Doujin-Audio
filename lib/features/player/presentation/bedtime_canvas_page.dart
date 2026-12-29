@@ -10,13 +10,17 @@ import '../../../core/media/time_text_formatters.dart';
 import '../../../core/platform/power_platform_gateway.dart';
 import '../../../core/platform/video_display_platform_gateway.dart';
 import '../../../core/ui/app_design_tokens.dart';
+import '../../../core/ui/app_styles.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/target_countdown_builder.dart';
 import '../application/playback_session.dart';
+import '../application/playback_session_snapshot.dart';
 import '../domain/playback_mode.dart';
 import 'playback_providers.dart';
+import 'playlist/playlist_subtitle_panel.dart';
 
 /// Low-blue-light warm amber foreground designed for dark bedroom viewing.
 const Color _bedtimeWarmForeground = Color(0xFFFFE6C4);
@@ -76,6 +80,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
   final ValueNotifier<IconData?> _feedbackIcon = ValueNotifier<IconData?>(null);
   bool _isIdleDimmed = false;
   bool _showBackBlockedHint = false;
+  bool _showSubtitlePreview = false;
   int? _activePointerId;
   Offset? _touchPosition;
   Offset? _touchStartPosition;
@@ -445,6 +450,78 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
     _cancelHoldExit();
   }
 
+  void _extendSleepTimer() {
+    _cancelHoldExit();
+    _onUserInteraction();
+    final timer = ref.read(timerFacadeProvider);
+    if (timer.state.active) {
+      timer.extendCountdown(const Duration(minutes: 15));
+    } else {
+      timer.configureTimer(TimerMode.manual, const Duration(minutes: 15));
+      timer.startCountdown();
+    }
+    unawaited(AppInteractionFeedback.trigger(AppInteractionFeedbackType.tap));
+    _showFeedback(icon: Icons.more_time_rounded);
+  }
+
+  void _toggleSubtitlePreview() {
+    _cancelHoldExit();
+    _onUserInteraction();
+    setState(() => _showSubtitlePreview = !_showSubtitlePreview);
+    unawaited(
+      AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
+    );
+  }
+
+  Widget _buildBedtimeQuickAction({
+    required Key key,
+    required IconData icon,
+    required String label,
+    required bool active,
+    required VoidCallback onTap,
+    required bool highContrast,
+  }) {
+    final fgAlpha = active
+        ? (highContrast ? 0.90 : 0.72)
+        : (highContrast ? 0.68 : 0.44);
+    final bgAlpha = active
+        ? (highContrast ? 0.22 : 0.14)
+        : (highContrast ? 0.12 : 0.06);
+    final fgColor = _bedtimeWarmForeground.withValues(alpha: fgAlpha);
+    final bgColor = _bedtimeWarmForeground.withValues(alpha: bgAlpha);
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onDoubleTap: () {},
+      child: AppPillButton.outlined(
+        key: key,
+        onPressed: onTap,
+        style: appCompactOutlinedButtonStyle(
+          context,
+          iconSize: AppControlMetrics.chipIconSize,
+          foregroundColor: fgColor,
+          backgroundColor: bgColor,
+          side: BorderSide(
+            color: _bedtimeWarmForeground.withValues(alpha: fgAlpha * 0.45),
+          ),
+          textStyle: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+            letterSpacing: 0.3,
+            fontFeatures: [FontFeature.tabularFigures()],
+          ),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, size: AppControlMetrics.chipIconSize, color: fgColor),
+            const SizedBox(width: AppSpacing.tight),
+            Text(label),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildContent(double clockFontSize, bool compactHeight) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final highContrast = _highContrast ?? false;
@@ -479,7 +556,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                   letterSpacing: 0.4,
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: AppSpacing.tight),
             ],
             Text(
               i18n.tr('bedtime_controls_hint'),
@@ -512,6 +589,52 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
             ),
             SizedBox(height: compactHeight ? 8 : 12),
             _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
+            if (!compactHeight) ...[
+              const SizedBox(height: AppSpacing.sm),
+              AnimatedOpacity(
+                opacity: _isIdleDimmed ? 0.25 : 1.0,
+                duration: _disableAnimations == true
+                    ? Duration.zero
+                    : const Duration(milliseconds: 700),
+                curve: Curves.easeOut,
+                child: Wrap(
+                  spacing: AppSpacing.xs,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.center,
+                  children: [
+                    _buildBedtimeQuickAction(
+                      key: const ValueKey<String>(
+                        'bedtime_extend_timer_button',
+                      ),
+                      icon: Icons.more_time_rounded,
+                      label: i18n.tr('bedtime_extend_15m'),
+                      active: false,
+                      onTap: _extendSleepTimer,
+                      highContrast: highContrast,
+                    ),
+                    _buildBedtimeQuickAction(
+                      key: const ValueKey<String>(
+                        'bedtime_subtitle_toggle_button',
+                      ),
+                      icon: _showSubtitlePreview
+                          ? Icons.subtitles_rounded
+                          : Icons.subtitles_outlined,
+                      label: i18n.tr('bedtime_subtitle_preview'),
+                      active: _showSubtitlePreview,
+                      onTap: _toggleSubtitlePreview,
+                      highContrast: highContrast,
+                    ),
+                  ],
+                ),
+              ),
+              if (_showSubtitlePreview) ...[
+                const SizedBox(height: 16),
+                _BedtimeLiveSubtitle(
+                  dimmed: _isIdleDimmed,
+                  highContrast: highContrast,
+                ),
+              ],
+            ],
           ],
         ),
       ),
@@ -617,14 +740,12 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                                       child: Container(
                                         padding: const EdgeInsets.symmetric(
                                           horizontal: 20,
-                                          vertical: 14,
+                                          vertical: AppSpacing.sm,
                                         ),
                                         decoration: BoxDecoration(
                                           color: _bedtimeWarmForeground
                                               .withValues(alpha: 0.08),
-                                          borderRadius: BorderRadius.circular(
-                                            20,
-                                          ),
+                                          borderRadius: AppRadius.borderDialog,
                                         ),
                                         child: Icon(
                                           icon,
@@ -822,7 +943,7 @@ class _BedtimeClockState extends State<_BedtimeClock>
     final minuteIndex = now.hour * 60 + now.minute;
     final burnInOffset = _burnInOffsets[minuteIndex % _burnInOffsets.length];
     return Padding(
-      padding: const EdgeInsets.all(10),
+      padding: const EdgeInsets.all(AppSpacing.xs),
       child: Transform.translate(
         key: const ValueKey<String>('bedtime_clock_shift'),
         offset: burnInOffset,
@@ -904,7 +1025,7 @@ class _BedtimeTimerStatus extends ConsumerWidget {
             size: 14,
             color: _bedtimeWarmForeground.withValues(alpha: 0.85),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: AppSpacing.tight),
           Flexible(
             child: Text(
               timerText,
@@ -931,6 +1052,65 @@ class _BedtimeTimerStatus extends ConsumerWidget {
     }
     return buildRow(
       remaining == null ? label : '$label  ${formatDurationCompact(remaining)}',
+    );
+  }
+}
+
+class _BedtimeLiveSubtitle extends ConsumerWidget {
+  const _BedtimeLiveSubtitle({
+    required this.dimmed,
+    required this.highContrast,
+  });
+
+  final bool dimmed;
+  final bool highContrast;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snapshot = ref.watch(
+      playbackStateProvider.select((state) {
+        final playback = ref.read(playbackFacadeProvider);
+        final activeId =
+            state.value?.focusedSessionId ??
+            playback.aggregateState.focusedSessionId;
+        PlaybackSessionSnapshot? target;
+        if (activeId != null) {
+          target = playback.sessionSnapshotById(activeId);
+        }
+        target ??= playback.activeSessions.isNotEmpty
+            ? playback.sessionSnapshotById(playback.activeSessions.first.id)
+            : null;
+        return target;
+      }),
+    );
+    if (snapshot == null) return const SizedBox.shrink();
+    final alpha = dimmed
+        ? (highContrast ? 0.42 : 0.24)
+        : (highContrast ? 0.78 : 0.56);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 320, minHeight: 36),
+      child: PlaybackSubtitleCueBuilder(
+        session: snapshot,
+        builder: (context, subtitleText) {
+          final text = subtitleText?.trim();
+          if (text == null || text.isEmpty) {
+            return const SizedBox(height: 36);
+          }
+          return Text(
+            text,
+            key: const ValueKey<String>('bedtime_live_subtitle_text'),
+            textAlign: TextAlign.center,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: _bedtimeWarmForeground.withValues(alpha: alpha),
+              fontSize: 13,
+              height: 1.45,
+              letterSpacing: 0.2,
+            ),
+          );
+        },
+      ),
     );
   }
 }

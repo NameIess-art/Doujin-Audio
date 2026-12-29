@@ -602,8 +602,16 @@ void main() {
       AsmrDownloadTaskStatus.completed,
     );
     await completionPersisted.future;
+    await completingManager.shutdown();
     expect(completionWrites, isNotEmpty);
-    expect(completionWrites.last, isNull);
+    final completedPersisted = decodePersistedDownloadTasks(
+      completionWrites.last!,
+    ).tasks;
+    expect(completedPersisted, hasLength(1));
+    expect(
+      completedPersisted.single.task.status,
+      AsmrDownloadTaskStatus.completed,
+    );
 
     final shutdownWrites = <String?>[];
     final shuttingDownManager = AsmrDownloadManager(
@@ -899,9 +907,10 @@ void main() {
       final byId = {
         for (final item in persisted) item.task.work.workKey: item.task,
       };
-      expect(byId.keys, {_key(1), _key(2), _key(4)});
+      expect(byId.keys, {_key(1), _key(2), _key(3), _key(4)});
       expect(byId[_key(1)]!.status, AsmrDownloadTaskStatus.paused);
       expect(byId[_key(2)]!.status, AsmrDownloadTaskStatus.paused);
+      expect(byId[_key(3)]!.status, AsmrDownloadTaskStatus.completed);
       expect(byId[_key(4)]!.status, AsmrDownloadTaskStatus.failed);
       expect(byId[_key(4)]!.error, 'http 500');
     },

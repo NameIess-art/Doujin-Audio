@@ -306,7 +306,7 @@ class AppSearchFiltersPanel extends StatelessWidget {
               tooltip: translate('clear'),
               icon: const Icon(Icons.close_rounded),
               style: appCompactIconButtonStyle(
-                size: 32,
+                size: AppControlMetrics.compactIconButtonSize,
                 iconSize: AppControlMetrics.buttonIconSize,
                 platform: theme.platform,
               ),
@@ -474,7 +474,6 @@ class AppSearchFiltersPanel extends StatelessWidget {
                     Expanded(child: releaseCard),
                   ],
                 ),
-                gap,
               ],
             ),
           );
@@ -491,7 +490,6 @@ class AppSearchFiltersPanel extends StatelessWidget {
               durationCard,
               gap,
               releaseCard,
-              gap,
             ],
           ),
         );

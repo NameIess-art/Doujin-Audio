@@ -19,6 +19,8 @@ class MediaControls {
   void Update(const flutter::EncodableMap& payload);
   bool IsPlaying() const { return any_playing_; }
   void Clear();
+  void UpdateTimeline(int64_t position, int64_t duration, bool playing, int revision);
+
   void SetThumbnailLabels(const std::array<std::wstring, 4>& labels);
   bool CanToggle() const { return active_; }
   bool CanSkipPrevious() const { return active_ && has_previous_; }
@@ -28,6 +30,15 @@ class MediaControls {
   flutter::EncodableMap HotkeyStatus();
  private:
   void ApplySession(const flutter::EncodableMap& selected, bool playing);
+  void ResetTimeline();
+  void UpdateProgress();
+  int64_t duration_ms_ = 0;
+  int64_t position_ms_ = 0;
+  int timeline_revision_ = 0;
+  bool timeline_playing_ = false;
+  int progress_percent_ = -1;
+  std::optional<TBPFLAG> progress_state_;
+  std::optional<winrt::event_token> position_token_;
   void EnsureHotkeysRegistered();
   void UpdateThumbnailButtons();
   HICON CachedButtonIcon(int button, bool playing, bool dark);

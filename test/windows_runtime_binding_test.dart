@@ -1,6 +1,9 @@
 import 'dart:async';
 
 import 'package:doujin_audio/app/application/app_runtime_lifecycle.dart';
+import 'package:doujin_audio/app/localization/app_language_provider.dart';
+import 'package:doujin_audio/features/settings/application/settings_repository.dart';
+import 'package:doujin_audio/features/settings/application/settings_state.dart';
 import 'package:doujin_audio/app/application/windows_runtime_binding.dart';
 import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
 import 'package:doujin_audio/core/platform/windows_desktop_service.dart';
@@ -77,6 +80,60 @@ void main() {
     );
     await binding.initializeRuntime(() async {});
   }
+
+  test(
+    'Windows startup reads the OS setting and syncs idle shell state',
+    () async {
+      final sent = <String, dynamic>{};
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        sent[call.method] = call.arguments;
+        return call.method == 'getLaunchAtStartup' ? true : null;
+      });
+      final language = AppLanguageProvider();
+      final settings = SettingsRepository(
+        onWindowsLaunchAtStartupChanged: binding.setLaunchAtStartup,
+      );
+      addTearDown(language.dispose);
+      addTearDown(binding.stopDesktopSync);
+      await binding.attach();
+      binding.bindRuntime(
+        runtime: runtime,
+        playback: playback,
+        notifications: notifications,
+        timer: timer,
+        settings: settings,
+        language: language,
+      );
+      var subtitleEnabled = false;
+      final subtitleChanges = StreamController<void>.broadcast();
+      addTearDown(subtitleChanges.close);
+      binding.bindSubtitleControl(
+        isEnabled: () => subtitleEnabled,
+        toggle: (_) {
+          subtitleEnabled = !subtitleEnabled;
+          subtitleChanges.add(null);
+        },
+        changes: subtitleChanges.stream,
+      );
+      await binding.initializeRuntime(() async {});
+      expect(settings.windowsLaunchAtStartup, isTrue);
+      expect(sent, isNot(contains('setLaunchAtStartup')));
+      expect(sent['setCloseToTray'], {'enabled': true});
+      expect(sent['setTrayState']['tooltip'], 'Doujin Audio');
+      expect(sent['setTrayState']['subtitleEnabled'], isFalse);
+      expect(sent['setTimeline']['durationMs'], 0);
+      await settings.setWindowsLaunchAtStartup(false);
+      await settings.setWindowsCloseBehavior(WindowsCloseBehavior.exitApp);
+      await Future<void>.delayed(Duration.zero);
+      expect(sent['setLaunchAtStartup'], {'enabled': false});
+      expect(sent['setCloseToTray'], {'enabled': false});
+      await _sendAction(channel, 'toggleMiniPlayer');
+      expect(sent['setFloatingPlayer']['enabled'], true);
+      await _sendAction(channel, 'toggleSubtitle');
+      expect(subtitleEnabled, isTrue);
+      expect(sent['setTrayState']['subtitleEnabled'], isTrue);
+    },
+  );
 
   test('bootstrap failure can exit without saving default state', () async {
     await binding.attach();

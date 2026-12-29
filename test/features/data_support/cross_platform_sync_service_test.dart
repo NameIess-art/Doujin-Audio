@@ -79,6 +79,27 @@ void main() {
     return service;
   }
 
+  test('manual LAN sync isolates failures and coalesces repeated requests', () async {
+    final service = syncService(await makeDatabase('manual-lan'));
+    final pending = Completer<CrossPlatformSyncSummary>();
+    final run = service.syncNow(lanSources: {
+      'offline': () async => throw StateError('offline'),
+      'ready': () => pending.future,
+    });
+    expect(service.isSyncing, isTrue);
+    expect(service.syncNow(), same(run));
+    pending.complete(const CrossPlatformSyncSummary(
+      trackStatesMerged: 2, listeningDaysUpdated: 1, timeSegmentsMerged: 3,
+      interestsChanged: false, peersMerged: 1,
+    ));
+    final result = (await run).single;
+    expect(result, same(service.lastLan));
+    expect(result.failedSources, {'offline'});
+    expect(result.mergedCount, 6);
+    expect(service.lastWebDav, isNull);
+    expect(service.isSyncing, isFalse);
+  });
+
   test('malformed sync rows and ledger values fail the entire payload', () {
     final invalid = throwsA(
       isA<FormatException>().having((e) => e.message, 'message', 'invalid_sync_payload'),
@@ -276,7 +297,13 @@ void main() {
       await service.setWebDavSyncEnabled(true);
       Future<CrossPlatformSyncSummary?> sync() => service.syncWithWebDav(
         resolveSources: () => [
-          (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+          (
+            id: 'dav',
+            baseUri: baseUri,
+            username: 'reader',
+            password: null,
+            allowInsecureTls: false,
+          ),
         ],
       );
       expect((await sync())?.collectionsMerged, 1);
@@ -321,7 +348,13 @@ void main() {
       await service.setWebDavSyncEnabled(true);
       final syncing = service.syncWithWebDav(
         resolveSources: () => [
-          (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+          (
+            id: 'dav',
+            baseUri: baseUri,
+            username: 'reader',
+            password: null,
+            allowInsecureTls: false,
+          ),
         ],
       );
 
@@ -1098,13 +1131,30 @@ void main() {
     addTearDown(service.dispose);
     await service.setWebDavSyncEnabled(true);
 
-    await service.syncWithWebDav(
+    final results = await service.syncNow(
+      webDav: true,
       resolveSources: () => [
-        (id: 'first', baseUri: baseUri, username: 'alice', password: 'one'),
-        (id: 'second', baseUri: baseUri, username: 'bob', password: 'two'),
+        (
+          id: 'first',
+          baseUri: baseUri,
+          username: 'alice',
+          password: 'one',
+          allowInsecureTls: false,
+        ),
+        (
+          id: 'second',
+          baseUri: baseUri,
+          username: 'bob',
+          password: 'two',
+          allowInsecureTls: false,
+        ),
       ],
     );
 
+    expect(results.single, same(service.lastWebDav));
+    expect(results.single.failedSources, isEmpty);
+    expect(service.webDavSettings.lastSyncedAtMs, isNotNull);
+    expect(service.lastLan, isNull);
     final aliceFile = alice.uploads.entries.single;
     final bobFile = bob.uploads.entries.single;
     expect(bobFile.key, aliceFile.key);
@@ -1129,7 +1179,13 @@ void main() {
       }
 
       List<WebDavSyncSource> sources() => [
-        (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+        (
+          id: 'dav',
+          baseUri: baseUri,
+          username: 'reader',
+          password: null,
+          allowInsecureTls: false,
+        ),
       ];
       final service = makeService();
       await service.setWebDavSyncEnabled(true);
@@ -1174,13 +1230,22 @@ void main() {
       await service.setWebDavSyncEnabled(true);
       Future<CrossPlatformSyncSummary?> sync() => service.syncWithWebDav(
         resolveSources: () => [
-          (id: 'dav', baseUri: baseUri, username: 'reader', password: null),
+          (
+            id: 'dav',
+            baseUri: baseUri,
+            username: 'reader',
+            password: null,
+            allowInsecureTls: false,
+          ),
         ],
       );
 
       final partial = await sync();
       expect(partial?.peersMerged, 1);
       expect(partial?.failures, 2);
+      expect(service.lastWebDav?.failedSources, {'dav'});
+      expect(service.lastWebDav?.summaries.single, same(partial));
+      expect(service.lastLan, isNull);
       expect(service.webDavSettings.lastSyncedAtMs, isNull);
       expect(_daysMap(await localDatabase.loadListeningDays())['2026-11-25'], 1500);
       expect(client.uploads, hasLength(1));
@@ -1221,7 +1286,13 @@ void main() {
         ]);
         final client = _RecordingWebDavUploads(url, peerBytes: await peer.exportSyncBytes());
         accounts[(url, username)] = client;
-        final source = (id: 'same-id', baseUri: url, username: username, password: null);
+        final source = (
+          id: 'same-id',
+          baseUri: url,
+          username: username,
+          password: null,
+          allowInsecureTls: false,
+        );
 
         final merged = await local.syncWithWebDav(resolveSources: () => [source]);
         expect(merged?.peersMerged, 1);
@@ -1397,12 +1468,14 @@ void main() {
         baseUri: Uri.parse('$serverUrl/sync/'),
         username: 'u',
         password: 'p',
+        allowInsecureTls: false,
       );
       final second = (
         id: 'second',
         baseUri: Uri.parse('$serverUrl/other/'),
         username: 'u',
         password: 'p',
+        allowInsecureTls: false,
       );
       final initialMediaSync = await restarted.syncWithWebDav(
         resolveSources: () => [first, second],

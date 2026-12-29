@@ -88,6 +88,16 @@ void main() {
               findsOneWidget,
             );
           }
+          if (rename && !directory) {
+            await tester.enterText(rjField, 'vj00123456');
+            await tester.pumpAndSettle();
+            await tester.tap(
+              find.descendant(of: rjField, matching: find.text('VJ')),
+            );
+            await tester.pumpAndSettle();
+            await tester.tap(find.text('BJ'));
+            await tester.pumpAndSettle();
+          }
           if (rename) await tester.enterText(nameField, 'New.part.02');
           await tester.tap(find.byKey(const ValueKey('dlsite_review_confirm')));
           for (var i = 0; i < 50 && result == null; i++) {
@@ -99,7 +109,7 @@ void main() {
           expect(result?.isApplied, isTrue);
           expect(result?.detail?.rjCode, switch ((directory, rename)) {
             (true, false) => 'RJ000123',
-            (false, true) => 'RJ00123456',
+            (false, true) => 'BJ00123456',
             _ => '',
           });
           final expectedName = rename

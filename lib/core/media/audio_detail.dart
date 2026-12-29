@@ -283,16 +283,34 @@ class AudioDetail {
   }
 
   static final RegExp _rjCodePattern = RegExp(
-    r'RJ\d{6,}',
+    r'(?<![A-Za-z0-9])(?:RJ|VJ|BJ)\d{6,}(?![A-Za-z0-9])',
     caseSensitive: false,
   );
   static final RegExp _rjCodeDigitsPattern = RegExp(
-    r'^(?:RJ)?(\d+)$',
+    r'^(RJ|VJ|BJ)?(\d+)$',
     caseSensitive: false,
   );
 
+  static const workCodePrefixes = ['RJ', 'VJ', 'BJ'];
+
+  static String workCodePrefix(String value) =>
+      _rjCodeDigitsPattern.firstMatch(value.trim())?.group(1)?.toUpperCase() ??
+      'RJ';
+
   static String? rjCodeDigits(String value) =>
-      _rjCodeDigitsPattern.firstMatch(value.trim())?.group(1);
+      _rjCodeDigitsPattern.firstMatch(value.trim())?.group(2);
+
+  static String? parseWorkCode(String value) {
+    final digits = rjCodeDigits(value);
+    if (digits == null || digits.length < 6) return null;
+    return '${workCodePrefix(value)}$digits';
+  }
+
+  static String dlsiteSite(String code) => switch (workCodePrefix(code)) {
+    'VJ' => 'pro',
+    'BJ' => 'books',
+    _ => 'maniax',
+  };
 
   static String? findRjCodeInText(String text) {
     final match = _rjCodePattern.firstMatch(text);

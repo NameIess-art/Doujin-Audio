@@ -18,7 +18,8 @@ import '../../../core/media/playback_media_reference.dart';
 import 'asmr_download_media_transfer.dart';
 import 'asmr_request_cancellation.dart';
 
-class AsmrPlaybackCacheService implements PlaybackTrackCache {
+class AsmrPlaybackCacheService
+    implements PlaybackTrackCache, PlaybackCacheReader {
   AsmrPlaybackCacheService({
     HttpClient Function()? httpClientFactory,
     Future<Directory> Function()? temporaryDirectory,
@@ -50,6 +51,7 @@ class AsmrPlaybackCacheService implements PlaybackTrackCache {
   /// Fast O(1) lookup against the lazily scanned disk index for an already
   /// cached local playback file (across mirror-independent canonical keys and
   /// legacy v2 URL-hash keys).
+  @override
   Future<String?> findCachedTrackPath(
     MusicTrack track, {
     String? playedPath,

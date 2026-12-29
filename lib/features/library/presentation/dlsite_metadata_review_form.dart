@@ -10,6 +10,7 @@ import '../../../app/theme/app_styles.dart';
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/time_text_formatters.dart';
+import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/rj_code_text.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 
@@ -40,6 +41,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
     this.allowRename = true,
     required this.metadata,
     required this.folderNameController,
+    required this.prefixController,
     required this.rjDigitsController,
     required this.titleController,
     required this.circleController,
@@ -62,6 +64,7 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
   final bool allowRename;
   final DlsiteMetadata? metadata;
   final TextEditingController folderNameController;
+  final TextEditingController prefixController;
   final TextEditingController rjDigitsController;
   final TextEditingController titleController;
   final TextEditingController circleController;
@@ -94,13 +97,13 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
               key: const ValueKey<String>('metadata_edit_audio_detail_rj_code'),
               controller: rjDigitsController,
               label: i18n.tr('audio_detail_rj_code'),
-              rjDigitsOnly: true,
+              prefixController: prefixController,
             ),
           )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              _ReviewRjCodeLine(digits: AudioDetail.rjCodeDigits(rj) ?? ''),
+              _ReviewRjCodeLine(code: rj),
               _FieldStatus(
                 previous: existing.rjCode,
                 current: rj,
@@ -298,9 +301,9 @@ class DlsiteMetadataReviewForm extends StatelessWidget {
 }
 
 class _ReviewRjCodeLine extends StatelessWidget {
-  const _ReviewRjCodeLine({required this.digits});
+  const _ReviewRjCodeLine({required this.code});
 
-  final String digits;
+  final String code;
 
   @override
   Widget build(BuildContext context) {
@@ -308,14 +311,21 @@ class _ReviewRjCodeLine extends StatelessWidget {
     final tokens = AppDesignTokens.of(context);
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.sm,
+        vertical: AppSpacing.xs,
+      ),
       decoration: BoxDecoration(
         color: cs.surfaceContainerHighest.withValues(alpha: 0.55),
         borderRadius: BorderRadius.circular(tokens.radiusControl),
         border: Border.all(color: appOverlayBorderColor(cs, tokens)),
       ),
       child: Text.rich(
-        rjCodeSpan(digits, markColor: cs.primary),
+        rjCodeSpan(
+          AudioDetail.rjCodeDigits(code) ?? '',
+          prefix: AudioDetail.workCodePrefix(code),
+          markColor: cs.primary,
+        ),
         maxLines: 1,
         overflow: TextOverflow.ellipsis,
         style: Theme.of(context).textTheme.bodyMedium,
@@ -331,7 +341,7 @@ class _ReviewTextField extends StatelessWidget {
     required this.label,
     this.hint,
     this.errorText,
-    this.rjDigitsOnly = false,
+    this.prefixController,
     this.previous,
     this.missingOnly = false,
     this.preserveEmpty = false,
@@ -341,34 +351,31 @@ class _ReviewTextField extends StatelessWidget {
   final String label;
   final String? hint;
   final String? errorText;
-  final bool rjDigitsOnly;
+  final TextEditingController? prefixController;
+  bool get rjDigitsOnly => prefixController != null;
   final String? previous;
   final bool missingOnly;
   final bool preserveEmpty;
 
-  static final _rjInputFormatter = TextInputFormatter.withFunction((
-    oldValue,
-    newValue,
-  ) {
-    if (newValue.text.isEmpty) return newValue;
-    if (AudioDetail.rjCodeDigits(newValue.text) == null) return oldValue;
-    return FilteringTextInputFormatter.digitsOnly.formatEditUpdate(
-      oldValue,
-      newValue,
-    );
-  });
+  TextInputFormatter get _rjInputFormatter =>
+      TextInputFormatter.withFunction((oldValue, newValue) {
+        if (newValue.text.isEmpty) return newValue;
+        final digits = AudioDetail.rjCodeDigits(newValue.text);
+        if (digits == null) return oldValue;
+        if (newValue.text.trim() != digits) {
+          prefixController!.text = AudioDetail.workCodePrefix(newValue.text);
+        }
+        return FilteringTextInputFormatter.digitsOnly.formatEditUpdate(
+          oldValue,
+          newValue,
+        );
+      });
 
   @override
   Widget build(BuildContext context) {
     final keep = missingOnly && (previous?.trim().isNotEmpty ?? false);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final decoration = InputDecorationTheme.of(context);
-    final border = decoration.border;
-    // Material 3 includes the outline gap in text insets but not in prefix icons.
-    final textInset =
-        (decoration.contentPadding?.resolve(TextDirection.ltr).left ?? 12) +
-        (border is OutlineInputBorder ? border.gapPadding : 0);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -401,12 +408,54 @@ class _ReviewTextField extends StatelessWidget {
                   ? const BoxConstraints()
                   : null,
               prefixIcon: rjDigitsOnly
-                  ? ExcludeSemantics(
-                      child: Padding(
-                        padding: EdgeInsetsDirectional.only(start: textInset),
-                        child: Text.rich(
-                          rjCodeSpan('', markColor: cs.primary),
-                          style: theme.textTheme.labelLarge,
+                  ? ListenableBuilder(
+                      listenable: prefixController!,
+                      builder: (context, _) => Padding(
+                        padding: const EdgeInsetsDirectional.only(
+                          start: 4,
+                          end: 4,
+                        ),
+                        child: UnifiedPopupMenuButton<String>(
+                          tooltip: prefixController!.text,
+                          onSelected: (prefix) =>
+                              prefixController!.text = prefix,
+                          entries: [
+                            for (final prefix in AudioDetail.workCodePrefixes)
+                              UnifiedMenuEntry.action(
+                                value: prefix,
+                                label: prefix,
+                                selected: prefix == prefixController!.text,
+                              ),
+                          ],
+                          triggerBuilder: (context, open) => TextButton(
+                            style: appCompactTextButtonStyle(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              foregroundColor: cs.primary,
+                              platform: theme.platform,
+                            ),
+                            onPressed: open,
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text.rich(
+                                  rjCodeSpan(
+                                    '',
+                                    prefix: prefixController!.text,
+                                    markColor: cs.primary,
+                                  ),
+                                  style: theme.textTheme.labelLarge,
+                                ),
+                                Icon(
+                                  Icons.arrow_drop_down_rounded,
+                                  size: AppControlMetrics.standardIconSize,
+                                  color: cs.primary,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     )

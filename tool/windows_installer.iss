@@ -205,3 +205,17 @@ begin
   end;
   Result := True;
 end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  RunValue: string;
+  ExpectedCommand: string;
+begin
+  if CurUninstallStep = usUninstall then begin
+    if RegQueryStringValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DoujinAudio', RunValue) then begin
+      ExpectedCommand := '"' + ExpandConstant('{app}\doujin_audio.exe') + '"';
+      if CompareText(Trim(RunValue), ExpectedCommand) = 0 then
+        RegDeleteValue(HKEY_CURRENT_USER, 'Software\Microsoft\Windows\CurrentVersion\Run', 'DoujinAudio');
+    end;
+  end;
+end;

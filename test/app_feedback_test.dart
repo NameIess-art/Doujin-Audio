@@ -9,6 +9,7 @@ import 'package:flutter/rendering.dart'
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/confirm_action_dialog.dart';
@@ -742,7 +743,10 @@ void main() {
     }
 
     expect(await show('One line'), capsuleHeight);
-    expect(await show('Removed', undo: true), 42);
+    expect(
+      await show('Removed', undo: true),
+      AppControlMetrics.compactButtonHeight + AppSpacing.xxs * 2,
+    );
     final twoLines = await show('First line\nSecond line');
     expect(twoLines, greaterThan(capsuleHeight));
     expect(
@@ -791,9 +795,9 @@ void main() {
       final button = find.ancestor(of: undo, matching: find.byType(TextButton));
       final buttonRect = tester.getRect(button);
       final surfaceRect = tester.getRect(find.byType(AppFeedbackSurface));
-      expect(surfaceRect.right - buttonRect.right, closeTo(3, 0.01));
-      expect(buttonRect.top - surfaceRect.top, closeTo(3, 0.01));
-      expect(surfaceRect.bottom - buttonRect.bottom, closeTo(3, 0.01));
+      expect(surfaceRect.right - buttonRect.right, closeTo(AppSpacing.xxs, 0.01));
+      expect(buttonRect.top - surfaceRect.top, closeTo(AppSpacing.xxs, 0.01));
+      expect(surfaceRect.bottom - buttonRect.bottom, closeTo(AppSpacing.xxs, 0.01));
       final restingRect = tester.getRect(undo);
       Color? undoColor() =>
           tester.renderObject<RenderParagraph>(undo).text.style?.color;

@@ -1,5 +1,7 @@
+import 'support/app_runtime_test_fixture.dart' show pumpAndSettleWithAsync;
 import 'support/test_helpers.dart';
 import 'dart:async';
+import 'dart:io';
 
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
@@ -13,15 +15,18 @@ import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/core/widgets/swipe_reveal_card.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as path;
 import 'package:shared_preferences/shared_preferences.dart';
 
 Finder get _saveButton => find.byKey(const ValueKey('subtitle_save_button'));
 
 class _RecordingSubtitleService extends PlaybackSubtitleService {
-  _RecordingSubtitleService(List<SubtitleCue> initial)
+  _RecordingSubtitleService(List<SubtitleCue> initial, {Duration? offset})
     : super(
+        initialOffsets: offset == null ? null : {'/music/test.mp3': offset},
         trackResolver: (_) => null,
         subtitleLoader: (_, _) async =>
             SubtitleTrack(sourcePath: 'original.srt', cues: initial),
@@ -118,6 +123,27 @@ Future<void> _tapInputSave(WidgetTester tester) async {
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  testWidgets('narrow editor keeps the title and offset action accessible', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    await tester.binding.setSurfaceSize(const Size(320, 568));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = _RecordingSubtitleService(
+      const [
+        SubtitleCue(start: Duration.zero, end: Duration(seconds: 2), text: 'A'),
+      ],
+      offset: const Duration(milliseconds: 500),
+    );
+    await _showEditor(tester, service);
+    final title = tester.renderObject<RenderParagraph>(find.text('编辑字幕'));
+    expect(title.didExceedMaxLines, isFalse);
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    expect(find.text('将当前偏移永久写入时间轴'), findsOneWidget);
+    expect(tester.takeException(), isNull);
+  });
 
   testWidgets('reduced motion jumps to appended and invalid cues', (
     tester,
@@ -1133,4 +1159,117 @@ void main() {
       expect(find.text('Only cue'), findsOneWidget);
     },
   );
+
+  testWidgets(
+    'file mode edits local subtitle directly and syncs cached playback track',
+    (tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      final tempDir = await tester.runAsync(
+        () => Directory.systemTemp.createTemp('subtitle_file_editor_test_'),
+      );
+      addTearDown(() async {
+        if (tempDir != null && await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      });
+      final audioFile = File(path.join(tempDir!.path, '01.mp3'));
+      final subtitleFile = File(path.join(tempDir.path, '01.srt'));
+      await tester.runAsync(() async {
+        await audioFile.writeAsBytes(const <int>[0]);
+        await subtitleFile.writeAsString(
+          '1\n00:00:01,000 --> 00:00:03,000\nOriginal line\n',
+        );
+      });
+      final service = PlaybackSubtitleService(trackResolver: (_) => null);
+      addTearDown(service.dispose);
+      final cachedBefore = await tester.runAsync(
+        () => service.load(audioFile.path),
+      );
+      expect(cachedBefore?.cues.single.text, 'Original line');
+
+      final language = AppLanguageProvider();
+      await tester.runAsync(() => language.setLanguage(AppLanguage.zh));
+      var savedCount = 0;
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appLanguageProviderInstanceProvider.overrideWithValue(language),
+            playbackSubtitleServiceProvider.overrideWithValue(service),
+          ],
+          child: MaterialApp(
+            home: SubtitleEditorPage.forFile(
+              subtitlePath: subtitleFile.path,
+              subtitleFileName: '01.srt',
+              title: '01',
+              onSaved: () => savedCount++,
+            ),
+          ),
+        ),
+      );
+      await pumpAndSettleWithAsync(tester);
+      expect(find.text('01'), findsOneWidget);
+      expect(find.text('Original line'), findsOneWidget);
+
+      await _editFirstText(tester, 'Updated line');
+      await tester.tap(_saveButton);
+      await pumpAndSettleWithAsync(tester);
+
+      expect(savedCount, 1);
+      final savedOnDisk = await tester.runAsync(subtitleFile.readAsString);
+      expect(savedOnDisk, contains('Updated line'));
+      expect(service.trackSync(audioFile.path)?.cues.single.text, 'Updated line');
+    },
+  );
+
+  testWidgets('read-only file mode displays cues without edit controls', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final tempDir = await tester.runAsync(
+      () => Directory.systemTemp.createTemp('subtitle_file_readonly_test_'),
+    );
+    addTearDown(() async {
+      if (tempDir != null && await tempDir.exists()) {
+        await tempDir.delete(recursive: true);
+      }
+    });
+    final subtitleFile = File(path.join(tempDir!.path, 'remote.srt'));
+    await tester.runAsync(
+      () => subtitleFile.writeAsString(
+        '1\n00:00:01,000 --> 00:00:03,000\nRead only cue\n',
+      ),
+    );
+    final service = PlaybackSubtitleService(trackResolver: (_) => null);
+    addTearDown(service.dispose);
+    final language = AppLanguageProvider();
+    await tester.runAsync(() => language.setLanguage(AppLanguage.zh));
+
+    await tester.pumpWidget(
+      ProviderScope(
+        overrides: [
+          appLanguageProviderInstanceProvider.overrideWithValue(language),
+          playbackSubtitleServiceProvider.overrideWithValue(service),
+        ],
+        child: MaterialApp(
+          home: SubtitleEditorPage.forFile(
+            subtitlePath: subtitleFile.path,
+            subtitleFileName: 'remote.srt',
+            title: 'remote',
+            readOnly: true,
+          ),
+        ),
+      ),
+    );
+    await pumpAndSettleWithAsync(tester);
+
+    expect(find.text('Read only cue'), findsOneWidget);
+    expect(_saveButton, findsNothing);
+    expect(find.byKey(const ValueKey('subtitle_add_button')), findsNothing);
+    expect(find.byKey(const ValueKey('subtitle_undo_button')), findsNothing);
+    expect(find.byKey(const ValueKey('subtitle_redo_button')), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppEditPanelForm), findsNothing);
+  });
 }

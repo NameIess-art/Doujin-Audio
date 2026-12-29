@@ -606,16 +606,13 @@ class _LibraryEditExclusionButton extends ConsumerWidget {
             : (excluded ? 'restore' : 'exclude'),
       ),
       onPressed: onPressed,
-      style: appIconButtonStyle(
-        IconButton.styleFrom(
-          foregroundColor: excluded
-              ? null
-              : Theme.of(context).colorScheme.error,
-          minimumSize: const Size.square(44),
-          maximumSize: const Size.square(44),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        ),
+      style: appCompactIconButtonStyle(
+        size: AppControlMetrics.rowIconButtonTouchSize,
+        iconSize: 22,
+        foregroundColor: excluded
+            ? null
+            : Theme.of(context).colorScheme.error,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       ),
       icon: Icon(
         excluded ? Icons.restore_rounded : Icons.block_rounded,
@@ -657,14 +654,17 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
             SizedBox(
               height: rowHeight,
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.tight,
+                  vertical: AppSpacing.xxs,
+                ),
                 child: Row(
                   children: [
                     const ShimmerContainer(
                       width: AppDesignTokens.fileEntryIconSize,
                       height: AppDesignTokens.fileEntryIconSize,
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: AppSpacing.xs),
                     Expanded(
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
@@ -675,7 +675,7 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
                                 _titleFractions[i % _titleFractions.length],
                             child: const ShimmerContainer(
                               height: 14,
-                              borderRadius: 7,
+                              borderRadius: AppRadius.small,
                             ),
                           ),
                           const SizedBox(height: 8),

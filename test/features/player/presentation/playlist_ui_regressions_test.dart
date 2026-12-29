@@ -9,10 +9,15 @@ import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/core/platform/video_display_platform_gateway.dart';
+import 'package:doujin_audio/core/ui/app_design_tokens.dart';
+import 'package:doujin_audio/core/ui/app_styles.dart' show AppPageHeaderMetrics;
 import 'package:doujin_audio/core/ui/undoable_removal_service.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
+import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
+import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
 import 'package:doujin_audio/features/player/application/native_playback_repository.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
@@ -64,7 +69,7 @@ void main() {
   });
 
   testWidgets(
-    'bilingual timeline shows translation first and original exactly once',
+    'bilingual timeline shows the original once above the translation',
     (tester) async {
       const source = '一行目\n二行目';
       const translation = '第一行\n第二行';
@@ -87,7 +92,67 @@ void main() {
       final primary = find.byKey(const ValueKey('subtitle_timeline_text_0'));
       expect(tester.widget<Text>(primary).data, translation);
       expect(find.text(source), findsOneWidget);
-      expect(tester.getTopLeft(primary).dy, lessThan(tester.getTopLeft(find.text(source)).dy));
+      expect(
+        tester.getBottomLeft(find.text(source)).dy,
+        lessThan(tester.getTopLeft(primary).dy),
+      );
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'subtitle tools float over the full viewport and search reveals hidden matches',
+    (tester) async {
+      final fixture = _fixture();
+      for (final height in [120.0, 240.0]) {
+        await tester.pumpWidget(
+          fixture.build(
+            Center(
+              child: SizedBox(
+                width: 320,
+                height: height,
+                child: TimelineSubtitleView(
+                  displayMode: SubtitleDisplayMode.translationOnly,
+                  cues: const [
+                    SubtitleCue(
+                      start: Duration.zero,
+                      end: Duration(seconds: 4),
+                      text: '译文',
+                      originalText: 'Original line',
+                    ),
+                  ],
+                  onRepeat: (_) {},
+                  onSeek: (_) async {},
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        final viewport = tester.getRect(
+          find.byKey(const ValueKey('subtitle_timeline_viewport')),
+        );
+        expect(viewport, tester.getRect(find.byType(TimelineSubtitleView)));
+        const size = AppPageHeaderMetrics.buttonSize;
+        expect(
+          tester.getSize(find.byType(HeaderActionPill)),
+          const Size(size * 2, size),
+        );
+        for (final icon in [Icons.search_rounded, Icons.repeat_one_rounded]) {
+          final button = find.widgetWithIcon(IconButton, icon);
+          final rect = tester.getRect(button);
+          expect(rect.size, const Size.square(size));
+          expect(viewport.contains(rect.center), isTrue);
+          expect(rect.center.dx, greaterThan(viewport.center.dx));
+          expect(rect.center.dy, lessThan(viewport.center.dy));
+        }
+      }
+      await tester.tap(find.byIcon(Icons.search_rounded));
+      await tester.pump();
+      await tester.enterText(find.byType(TextField), 'original');
+      await tester.pump();
+      expect(find.text('Original line', findRichText: true), findsOneWidget);
+      expect(tester.takeException(), isNull);
     },
     variant: kBothPlatforms,
   );
@@ -1145,7 +1210,7 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         );
         await tester.pumpAndSettle();
 
-        await tester.tap(find.byKey(const ValueKey('subtitle_timeline_cue_1')));
+        await tester.tap(find.text('Second cue'));
         await tester.pumpAndSettle();
 
         final seekButton = find.byKey(const ValueKey('subtitle_timeline_seek_button'));
@@ -1202,6 +1267,132 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
         await tester.tap(seekButton);
         await tester.pumpAndSettle();
         expect(seeks, [const Duration(seconds: 65)]);
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'TimelineSubtitleView search panel uses rounded console glass surface, search capsule, and circular close button',
+      (tester) async {
+        final fixture = _fixture();
+        final seeks = <Duration>[];
+        const cues = [
+          SubtitleCue(
+            start: Duration(seconds: 1),
+            end: Duration(seconds: 3),
+            text: '欢迎来到这里',
+            originalText: 'ようこそこちらへ',
+          ),
+          SubtitleCue(
+            start: Duration(seconds: 10),
+            end: Duration(seconds: 14),
+            text: '我是蕾娜',
+            originalText: 'わたしはレナ',
+          ),
+        ];
+
+        await tester.pumpWidget(
+          fixture.build(
+            SizedBox(
+              width: 420,
+              height: 460,
+              child: TimelineSubtitleView(
+                cues: cues,
+                isLandscape: true,
+                onSeek: (position) async => seeks.add(position),
+                onRepeat: (_) {},
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final searchTrigger = find.byTooltip(
+          fixture.languageProvider.tr('subtitle_search'),
+        );
+        expect(searchTrigger, findsOneWidget);
+        await tester.tap(searchTrigger);
+        await tester.pumpAndSettle();
+
+        final panel = find.byKey(const ValueKey('subtitle_search_panel'));
+        final original = find.descendant(
+          of: panel,
+          matching: find.text('ようこそこちらへ'),
+        );
+        final translation = find.descendant(
+          of: panel,
+          matching: find.text('欢迎来到这里'),
+        );
+        expect(
+          tester.getBottomLeft(original).dy,
+          lessThanOrEqualTo(tester.getTopLeft(translation).dy),
+        );
+        final surface = find.byKey(
+          const ValueKey('subtitle_search_panel_surface'),
+        );
+        expect(panel, findsOneWidget);
+        expect(
+          find.descendant(of: panel, matching: find.byType(AppGlassSurface)),
+          findsOneWidget,
+        );
+        final decoration =
+            tester.widget<DecoratedBox>(surface).decoration as BoxDecoration;
+        final radius = decoration.borderRadius! as BorderRadius;
+        final overlayRadius = Radius.circular(
+          AppDesignTokens.of(tester.element(surface)).radiusOverlay,
+        );
+        expect(radius.topLeft, overlayRadius);
+        expect(radius.topRight, overlayRadius);
+        expect(radius.bottomLeft.x, greaterThan(0));
+        expect(decoration.border, isNotNull);
+
+        expect(
+          find.descendant(of: panel, matching: find.byType(AppSearchCapsule)),
+          findsOneWidget,
+        );
+        final closeFloating = find.descendant(
+          of: panel,
+          matching: find.byType(HeaderFloatingButton),
+        );
+        expect(closeFloating, findsOneWidget);
+        final capsuleRect = tester.getRect(find.byType(AppSearchCapsule));
+        final closeRect = tester.getRect(closeFloating);
+        expect(closeRect.left, greaterThan(capsuleRect.right));
+        expect(closeRect.center.dy, closeTo(capsuleRect.center.dy, 1.0));
+        expect(
+          tester.widget<HeaderFloatingButton>(closeFloating).size,
+          38.0,
+        );
+
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('subtitle_search_match_count')),
+              )
+              .data,
+          '2',
+        );
+
+        await tester.enterText(
+          find.byKey(const ValueKey('app_search_field')),
+          '蕾娜',
+        );
+        await tester.pumpAndSettle();
+        expect(
+          tester
+              .widget<Text>(
+                find.byKey(const ValueKey('subtitle_search_match_count')),
+              )
+              .data,
+          '1',
+        );
+
+        await tester.tap(
+          find.byKey(const ValueKey('subtitle_search_close_button')),
+        );
+        await tester.pumpAndSettle();
+        expect(panel, findsNothing);
+        expect(tester.takeException(), isNull);
       },
       variant: kBothPlatforms,
     );
@@ -2034,6 +2225,8 @@ class _AcceptingPlaybackRepository extends NativePlaybackRepository {
     required bool requestAudioFocus,
     required bool pauseOnTransientAudioFocusLoss,
     required bool resumeAfterTransientAudioFocusGain,
+    bool softTransitionFade = false,
+    bool resumeOnHeadphoneReconnect = false,
   }) async => const NativeSuccess();
 
   @override

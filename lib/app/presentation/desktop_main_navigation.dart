@@ -84,7 +84,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
   static const double _landscapeCollapsedRailWidth = 64.0;
   static const double _portraitCollapsedWidth = 92.0;
   static const double _portraitExpandedWidth = 292.0;
-  static const double _landscapeHorizontalPadding = 16.0;
+  static const double _landscapeHorizontalPadding = AppSpacing.md;
 
   TargetPlatform _platform = defaultTargetPlatform;
   double get _landscapeExpandedWidth =>
@@ -373,7 +373,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     final double containerWidth = isMenuCollapsed
         ? collapsedWidth
         : expandedWidth;
-    final horizontalPadding = isLandscapeLayout ? 16.0 : 20.0;
+    final horizontalPadding = isLandscapeLayout ? AppSpacing.md : AppSpacing.lg;
     final horizontalBorder = isLandscapeLayout ? 0.0 : 2.0;
     final railMinWidth = collapsedWidth - horizontalPadding - horizontalBorder;
     final railMinExtendedWidth =
@@ -624,13 +624,11 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     child: IconButton(
                       key: _menuToggleKey,
                       tooltip: toggleLabel,
-                      style: appIconButtonStyle(
-                        IconButton.styleFrom(
-                          shape: const CircleBorder(),
-                          fixedSize: isLandscapeLayout
-                              ? const Size.square(48)
-                              : null,
-                        ),
+                      style: appCompactIconButtonStyle(
+                        size: isLandscapeLayout
+                            ? 48
+                            : AppControlMetrics.rowIconButtonSize,
+                        iconSize: 24,
                       ),
                       icon: Icon(
                         isMenuCollapsed
@@ -651,7 +649,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                           )
                         : Padding(
                             padding: EdgeInsets.only(
-                              left: isMenuCollapsed ? 0 : 6,
+                              left: isMenuCollapsed ? 0 : AppSpacing.tight,
                             ),
                             child: isMenuCollapsed
                                 ? toggle
@@ -849,7 +847,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                             ),
                                       child: Padding(
                                         padding: const EdgeInsets.only(
-                                          right: 12,
+                                          right: AppSpacing.sm,
                                         ),
                                         child: Text(
                                           label,
@@ -1011,7 +1009,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
               return Container(
                 key: const ValueKey<bool>(true),
                 width: animatedWidth,
-                padding: const EdgeInsets.all(8),
+                padding: const EdgeInsets.all(AppSpacing.xs),
                 decoration: effectiveDecoration,
                 child: child,
               );
@@ -1038,7 +1036,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                     child: Container(
                       key: const ValueKey<bool>(false),
                       width: animatedWidth,
-                      padding: const EdgeInsets.all(10),
+                      padding: const EdgeInsets.all(AppSpacing.xs),
                       decoration: sidebarDecoration,
                       child: child,
                     ),
@@ -1069,11 +1067,16 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     required VoidCallback onPressed,
   }) {
     if (landscapeWidthListenable == null) return icon;
-    final style = IconButton.styleFrom(
-      fixedSize: Size(48, slotHeight),
-      shape: isWindows ? const StadiumBorder() : const CircleBorder(),
-      foregroundColor: foregroundColor,
-    );
+    final slotSize = WidgetStatePropertyAll(Size(48, slotHeight));
+    final style =
+        appCompactIconButtonStyle(
+          shape: isWindows ? const StadiumBorder() : const CircleBorder(),
+          foregroundColor: foregroundColor,
+        ).copyWith(
+          fixedSize: slotSize,
+          minimumSize: slotSize,
+          maximumSize: slotSize,
+        );
     return Theme(
       data: Theme.of(context).copyWith(colorScheme: colorScheme),
       child: _DestinationPointerRow(
@@ -1165,7 +1168,10 @@ class _DestinationPointerRow extends StatelessWidget {
             behavior: HitTestBehavior.translucent,
             onTap: () {},
             child: Padding(
-              padding: EdgeInsets.symmetric(horizontal: inset, vertical: 8),
+              padding: EdgeInsets.symmetric(
+                horizontal: inset,
+                vertical: AppSpacing.xs,
+              ),
               child: ClipPath(
                 clipper: landscapeWidth > railMinWidth
                     ? const ShapeBorderClipper(shape: capsule)

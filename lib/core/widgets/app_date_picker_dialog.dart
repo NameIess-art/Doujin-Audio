@@ -318,10 +318,15 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
             children: [
               if (widget._isRange) ...[
                 _buildRangeSummary(context, theme, cs, tokens, l10n),
-                const SizedBox(height: AppSpacing.sm),
+                SizedBox(
+                  height: theme.platform == TargetPlatform.android
+                      ? AppSpacing.xxs
+                      : AppSpacing.sm,
+                ),
               ],
               _buildMonthHeader(context, theme, cs, tokens, l10n),
-              const SizedBox(height: AppSpacing.xs),
+              if (theme.platform != TargetPlatform.android)
+                const SizedBox(height: AppSpacing.xs),
               AnimatedSize(
                 clipBehavior: Clip.none,
                 duration: switchDuration,
@@ -493,7 +498,10 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
               borderRadius: BorderRadius.circular(tokens.radiusSmall),
               onTap: () => setState(() => _pickingYear = !_pickingYear),
               child: Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: AppSpacing.xs,
+                  vertical: AppSpacing.tight,
+                ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
@@ -507,7 +515,7 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
                         ),
                       ),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: AppSpacing.xxs),
                     Icon(
                       _pickingYear
                           ? Icons.arrow_drop_up_rounded
@@ -532,7 +540,8 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
             onPressed: _canGoPreviousMonth ? () => _stepMonth(-1) : null,
             icon: const Icon(Icons.chevron_left_rounded),
           ),
-          const SizedBox(width: 2),
+          if (theme.platform != TargetPlatform.android)
+            const SizedBox(width: AppSpacing.micro),
           IconButton(
             style: appCompactIconButtonStyle(
               size: 36,
@@ -680,7 +689,7 @@ class _AppDatePickerDialogState extends State<AppDatePickerDialog> {
     }
 
     return Padding(
-      padding: const EdgeInsets.symmetric(vertical: 2),
+      padding: const EdgeInsets.symmetric(vertical: AppSpacing.micro),
       child: Stack(
         fit: StackFit.expand,
         children: [

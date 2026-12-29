@@ -6,7 +6,10 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as path;
 
 import '../immutable_collections.dart';
+import 'path_display.dart';
 import 'path_matcher.dart';
+
+enum SubtitleDisplayMode { bilingual, originalOnly, translationOnly }
 
 class SubtitleCue {
   const SubtitleCue({
@@ -37,6 +40,24 @@ class SubtitleCue {
     return (primary: translated, original: source);
   }
 
+  ({String primary, String? original}) displayLinesForMode(
+    SubtitleDisplayMode mode,
+  ) {
+    final lines = displayLines;
+    return switch (mode) {
+      SubtitleDisplayMode.bilingual => lines,
+      SubtitleDisplayMode.originalOnly =>
+        (primary: lines.original ?? lines.primary, original: null),
+      SubtitleDisplayMode.translationOnly =>
+        (primary: lines.primary, original: null),
+    };
+  }
+
+  String displayTextForMode(SubtitleDisplayMode mode) {
+    final (:primary, :original) = displayLinesForMode(mode);
+    return original == null ? primary : '$original\n$primary';
+  }
+
   bool contains(Duration position) {
     return position >= start && position < end;
   }
@@ -65,6 +86,29 @@ class SubtitleTrack {
   late final _SubtitleTimeIndex _timeIndex;
 
   List<SubtitleCue> get timelineCues => _timeIndex.cues;
+
+  /// Display modes supported by the loaded cues in this track.
+  late final Set<SubtitleDisplayMode> availableDisplayModes =
+      _resolveDisplayModes();
+
+  Set<SubtitleDisplayMode> _resolveDisplayModes() {
+    if (cues.isEmpty) return const <SubtitleDisplayMode>{};
+    if (cues.any((cue) => cue.displayLines.original != null)) {
+      return const <SubtitleDisplayMode>{
+        SubtitleDisplayMode.bilingual,
+        SubtitleDisplayMode.originalOnly,
+        SubtitleDisplayMode.translationOnly,
+      };
+    }
+    final name = PathMatcher.isRemoteUri(sourcePath)
+        ? Uri.parse(sourcePath).pathSegments.lastOrNull ?? ''
+        : PathDisplay.fileName(sourcePath);
+    if (isTranslatedSubtitleFile(name) ||
+        name.toLowerCase().startsWith('translation-')) {
+      return const <SubtitleDisplayMode>{SubtitleDisplayMode.translationOnly};
+    }
+    return const <SubtitleDisplayMode>{SubtitleDisplayMode.originalOnly};
+  }
 
   SubtitleTrack withOffset(Duration newOffset) {
     if (newOffset == offset) return this;

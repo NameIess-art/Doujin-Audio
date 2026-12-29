@@ -231,6 +231,11 @@ AudioEffectsRecord _effectsToRecord(AudioEffectsState state) =>
       eqBandLevels: state.eqBandLevels,
       panning: state.panning,
       frontBack: state.frontBack,
+      pitch: state.pitch,
+      stereoWidth: state.stereoWidth,
+      peakLimiterEnabled: state.peakLimiterEnabled,
+      autoOrbitEnabled: state.autoOrbitEnabled,
+      autoOrbitSpeed: state.autoOrbitSpeed,
     );
 
 AudioEffectsState _effectsFromRecord(AudioEffectsRecord record) =>
@@ -243,6 +248,11 @@ AudioEffectsState _effectsFromRecord(AudioEffectsRecord record) =>
       eqBandLevels: record.eqBandLevels,
       panning: record.panning,
       frontBack: record.frontBack,
+      pitch: record.pitch,
+      stereoWidth: record.stereoWidth,
+      peakLimiterEnabled: record.peakLimiterEnabled,
+      autoOrbitEnabled: record.autoOrbitEnabled,
+      autoOrbitSpeed: record.autoOrbitSpeed,
     );
 
 PlaybackQueueRecord? _queueToRecord(PlaybackQueueDefinition? queue) =>

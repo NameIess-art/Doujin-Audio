@@ -41,7 +41,7 @@ class WorkDetailEntryTile extends StatefulWidget {
 
 class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
   static const _shape = RoundedRectangleBorder(
-    borderRadius: BorderRadius.all(Radius.circular(8)),
+    borderRadius: AppRadius.borderSmall,
   );
   bool _isMenuOpen = false;
   ValueNotifier<bool>? _menuDismissal;
@@ -164,12 +164,13 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
             ? Icons.videocam_rounded
             : AppDesignTokens.audioFileIcon,
       WorkEntryType.text => AppDesignTokens.textFileIcon,
+      WorkEntryType.subtitle => AppDesignTokens.subtitleFileIcon,
       WorkEntryType.image => AppDesignTokens.imageFileIcon,
     };
     final color = switch (item.type) {
       WorkEntryType.folder => tokens.folderColor,
       WorkEntryType.audio => widget.accentColor,
-      WorkEntryType.text => tokens.textFileColor,
+      WorkEntryType.text || WorkEntryType.subtitle => tokens.textFileColor,
       WorkEntryType.image => tokens.imageFileColor,
     };
 
@@ -256,7 +257,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
             style: nameStyle,
           ),
           if (!isFolder) ...[
-            const SizedBox(height: 2),
+            const SizedBox(height: AppSpacing.micro),
             Text(
               info,
               maxLines: 1,

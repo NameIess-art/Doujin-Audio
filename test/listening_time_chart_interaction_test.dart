@@ -5,6 +5,7 @@ import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
+import 'package:doujin_audio/core/ui/app_styles.dart';
 import 'package:flutter/foundation.dart';
 import 'package:doujin_audio/core/widgets/app_date_picker_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_dialog.dart';
@@ -754,7 +755,7 @@ void main() {
             decoration.color,
             listeningHeatmapFillColor(colors, levels[i]),
           );
-          expect(decoration.borderRadius, BorderRadius.circular(3));
+          expect(decoration.borderRadius, AppRadius.borderMicro);
         }
         await tester.tap(find.byKey(ValueKey(days[3].date)));
         await tester.pumpAndSettle();

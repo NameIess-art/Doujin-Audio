@@ -259,6 +259,7 @@ class AsmrDownloadTransferService {
           },
         );
         _store.notifyProgressChanged(workId);
+        var lastOutputBytes = 0;
         var lastReportedFraction = -1.0;
         var lastReportAtMs = 0;
         try {
@@ -266,11 +267,15 @@ class AsmrDownloadTransferService {
             reference: item.mediaReference!,
             output: staging,
             cancellationToken: _cancellationTokenFor?.call(workId),
-            onBytes: (bytes) => _store.reconcileLiveFileProgress(
-              workId,
-              item.relativePath,
-              bytes,
-            ),
+            onBytes: (bytes) {
+              _store.recordReceivedBytes(workId, bytes - lastOutputBytes);
+              lastOutputBytes = bytes;
+              _store.reconcileLiveFileProgress(
+                workId,
+                item.relativePath,
+                bytes,
+              );
+            },
             onProgress: (fraction) {
               final clamped = fraction.clamp(0.0, 1.0);
               final nowMs = DateTime.now().millisecondsSinceEpoch;
@@ -1000,6 +1005,7 @@ class AsmrDownloadTransferService {
         await sink.addStream(
           response
               .timeout(downloadIdleTimeout)
+              .asyncMap(_store.pace)
               .map((chunk) {
                 throwIfCancelled(workId);
                 received += chunk.length;

@@ -391,7 +391,6 @@ class _CompactNodeCheckbox extends StatelessWidget {
         materialTapTargetSize: isAndroid
             ? MaterialTapTargetSize.padded
             : MaterialTapTargetSize.shrinkWrap,
-        visualDensity: VisualDensity.compact,
       ),
     );
   }

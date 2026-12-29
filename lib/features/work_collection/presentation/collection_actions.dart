@@ -208,7 +208,9 @@ class _GroupPickerState extends ConsumerState<_GroupPicker> {
       icon: Icons.folder_special_rounded,
       emptyLabel: groups.isEmpty ? i18n.tr('collection_empty') : null,
       createButton: TextButton.icon(
-        style: appTextButtonStyle(),
+        style: appCompactTextButtonStyle(
+          platform: Theme.of(context).platform,
+        ),
         icon: const Icon(Icons.create_new_folder_rounded),
         label: Text(i18n.tr('collection_new')),
         onPressed: saving

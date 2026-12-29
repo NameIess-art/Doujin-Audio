@@ -1,15 +1,21 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:doujin_audio/core/cache/app_cache_service.dart';
+import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/windows_media_tools.dart';
 import 'package:doujin_audio/features/player/application/audio_waveform.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
+import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
+import 'package:doujin_audio/features/player/domain/playback_track_cache.dart';
+import 'package:doujin_audio/features/player/presentation/playback_providers.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/audio_waveform_track.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_progress_widgets.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
@@ -18,6 +24,81 @@ import 'support/app_runtime_test_fixture.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+
+  test(
+    'remote waveform only reads completed downloads and cache entries',
+    () async {
+      final root = await Directory.systemTemp.createTemp('waveform-source');
+      addTearDown(() => root.delete(recursive: true));
+      final file = File(p.join(root.path, 'track.wav'));
+      final track = MusicTrack(
+        path: 'https://example.org/song.wav',
+        displayName: 'song.wav',
+        groupKey: 'work',
+        groupTitle: 'Title',
+        groupSubtitle: '',
+        isSingle: false,
+        remoteMetadataKind: MusicTrack.remoteMetadataKindAsmrOne,
+        remoteMetadata: const {
+          'workKey': 'work',
+          'trackRelativePath': 'song.wav',
+        },
+      );
+      final changes = StreamController<int>.broadcast();
+      addTearDown(changes.close);
+      final cache = _ReadOnlyCache();
+      String? download;
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => track,
+        audioCache: cache,
+        downloadedAudio: (work, relative) async {
+          expect((work, relative), ('work', 'song.wav'));
+          return download;
+        },
+        downloadChanges: (_) => changes.stream,
+      );
+      addTearDown(service.dispose);
+      final container = ProviderContainer(
+        overrides: [playbackSubtitleServiceProvider.overrideWithValue(service)],
+      );
+      addTearDown(container.dispose);
+      final provider = remoteWaveformSourceProvider((
+        track: track,
+        path: track.path,
+        durationMs: 1250,
+      ));
+      final subscription = container.listen(provider, (_, _) {});
+      addTearDown(subscription.close);
+      expect(await container.read(provider.future), isNull);
+      await file.writeAsBytes([1, 2, 3]);
+      cache.path = file.path;
+      container.invalidate(provider);
+      final cached = await container.read(provider.future);
+      expect(cached?.path, file.path);
+      expect(cached?.size, 3);
+      expect(
+        cached?.modifiedMs,
+        (await file.stat()).modified.millisecondsSinceEpoch,
+      );
+      download = (await file.copy(p.join(root.path, 'download.wav'))).path;
+      changes.add(1);
+      await container.pump();
+      expect((await container.read(provider.future))?.path, download);
+      for (final path in [
+        'https://example.org/video.mp4',
+        'https://example.org/stream.m3u8#eara-chapter=100,1000',
+      ]) {
+        final excluded = remoteWaveformSourceProvider((
+          track: track,
+          path: path,
+          durationMs: 1250,
+        ));
+        expect(await container.read(excluded.future), isNull);
+      }
+      await file.delete();
+      expect(await localWaveformSource(file.path, 1250), isNull);
+    },
+  );
 
   test('preserves silence and normalizes relative peaks', () {
     const prefix = 'lavfi.astats.Overall.Peak_level=';
@@ -182,4 +263,23 @@ void main() {
     },
     skip: !Platform.isWindows || !File(ffmpeg).existsSync(),
   );
+}
+
+class _ReadOnlyCache implements PlaybackTrackCache, PlaybackCacheReader {
+  String? path;
+  @override
+  Future<String?> findCachedTrackPath(
+    MusicTrack track, {
+    String? playedPath,
+  }) async => path;
+  @override
+  Future<String?> cacheTrack(
+    MusicTrack track, {
+    String? playedPath,
+    String? ownerId,
+  }) => throw StateError('Unexpected download');
+  @override
+  void releaseOwner(String ownerId) {}
+  @override
+  Future<void> dispose() async {}
 }

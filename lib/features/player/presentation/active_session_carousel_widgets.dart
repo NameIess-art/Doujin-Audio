@@ -584,7 +584,7 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                         ),
                         if (windows && !tight) const SizedBox(width: 8),
                         IconButton(
-                          style: appIconButtonStyle(IconButton.styleFrom()),
+                          style: appIconButtonStyle(),
                           constraints: windows
                               ? const BoxConstraints.tightFor(
                                   width: 40,
@@ -807,15 +807,10 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
     final cs = Theme.of(context).colorScheme;
     final button = IconButton(
       onPressed: enabled ? onPressed : null,
-      style: appIconButtonStyle(
-        IconButton.styleFrom(
-          fixedSize: const Size.square(dimension),
-          minimumSize: const Size.square(dimension),
-          maximumSize: const Size.square(dimension),
-          padding: EdgeInsets.zero,
-          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          foregroundColor: showPauseIcon ? activeColor : cs.onSurface,
-        ),
+      style: appCompactIconButtonStyle(
+        size: dimension,
+        iconSize: 30,
+        foregroundColor: showPauseIcon ? activeColor : cs.onSurface,
       ),
       icon: AppPlaybackIconTransition(
         child: isLoading
@@ -898,9 +893,7 @@ class _ActiveSessionTitleSubtitle extends ConsumerWidget {
           : isWindows
           ? FontWeight.w500
           : FontWeight.w600,
-      fontSize: landscapeBar
-          ? 12.0
-          : (isWindows ? 12.0 : 11.0),
+      fontSize: landscapeBar ? 12.0 : (isWindows ? 12.0 : 11.0),
       height: windowsBar ? 1.1 : (isWindows ? 1.18 : 1.15),
     );
     return PlaybackSubtitleCueBuilder(

@@ -3,6 +3,9 @@ import 'dart:ui';
 import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/immutable_collections.dart';
+import '../../core/media/subtitle_parser.dart';
+import '../../features/player/presentation/playback_providers.dart'
+    show subtitleOverlayControllerProvider;
 import '../../core/persistence/persisted_state_reloader.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../core/widgets/subtitle_window_visual.dart';
@@ -28,6 +31,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
   final double borderDepth;
   @override
   final double fontSize;
+  final SubtitleDisplayMode displayMode;
   final bool appearanceSaveFailed;
 
   SubtitleSettingsState({
@@ -39,6 +43,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
     this.backgroundColor,
     double borderDepth = 0.5,
     double fontSize = 16,
+    this.displayMode = SubtitleDisplayMode.bilingual,
     this.appearanceSaveFailed = false,
   }) : backgroundOpacity = backgroundOpacity.isFinite
            ? backgroundOpacity.clamp(0.0, 1.0)
@@ -61,6 +66,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
     Color? backgroundColor,
     double? borderDepth,
     double? fontSize,
+    SubtitleDisplayMode? displayMode,
     bool? appearanceSaveFailed,
     bool clearFontColor = false,
     bool clearBackgroundColor = false,
@@ -76,6 +82,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
           : (backgroundColor ?? this.backgroundColor),
       borderDepth: borderDepth ?? this.borderDepth,
       fontSize: fontSize ?? this.fontSize,
+      displayMode: displayMode ?? this.displayMode,
       appearanceSaveFailed: appearanceSaveFailed ?? this.appearanceSaveFailed,
     );
   }
@@ -92,6 +99,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
             other.backgroundColor == backgroundColor &&
             other.borderDepth == borderDepth &&
             other.fontSize == fontSize &&
+            other.displayMode == displayMode &&
             other.appearanceSaveFailed == appearanceSaveFailed);
   }
 
@@ -109,6 +117,7 @@ class SubtitleSettingsState implements SubtitleWindowVisualStyle {
     backgroundColor,
     borderDepth,
     fontSize,
+    displayMode,
     appearanceSaveFailed,
   );
 }
@@ -171,6 +180,13 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
     _disposed = false;
     ref.onDispose(dispose);
     final initial = _standaloneState ?? SubtitleSettingsState();
+    final overlay = ref.watch(subtitleOverlayControllerProvider);
+    overlay.setDisplayMode(initial.displayMode);
+    listenSelf((previous, next) {
+      if (previous?.displayMode != next.displayMode) {
+        overlay.setDisplayMode(next.displayMode);
+      }
+    });
     _standaloneState = initial;
     return initial;
   }
@@ -191,6 +207,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
     required String? fontColorStr,
     required String? bgColorStr,
     required String? borderDepthStr,
+    required String? modeName,
     required String? fontSizeStr,
   }) {
     final Map<String, bool> showMap = {};
@@ -220,6 +237,8 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       if (c != null) backgroundColor = Color(c);
     }
     return SubtitleSettingsState(
+      displayMode: SubtitleDisplayMode.values.asNameMap()[modeName] ??
+          SubtitleDisplayMode.bilingual,
       showSubtitlesMap: showMap,
       globalSubtitlesMap: globalMap,
       fontFamily: fontFamily ?? '',
@@ -241,6 +260,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       fontColorStr: AppPreferences.getStringSync('subtitle_font_color'),
       bgColorStr: AppPreferences.getStringSync('subtitle_background_color'),
       borderDepthStr: AppPreferences.getStringSync('subtitle_border_depth'),
+      modeName: AppPreferences.getStringSync('subtitle_display_mode'),
       fontSizeStr: AppPreferences.getStringSync('subtitle_font_size'),
     );
   }
@@ -257,6 +277,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       fontColorStr,
       bgColorStr,
       borderDepthStr,
+      modeName,
       fontSizeStr,
     ) = await (
       AppPreferences.getStringList('subtitle_show_map'),
@@ -266,6 +287,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       AppPreferences.getString('subtitle_font_color'),
       AppPreferences.getString('subtitle_background_color'),
       AppPreferences.getString('subtitle_border_depth'),
+      AppPreferences.getString('subtitle_display_mode'),
       AppPreferences.getString('subtitle_font_size'),
     ).wait;
     return _decodePersistedState(
@@ -276,6 +298,7 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
       fontColorStr: fontColorStr,
       bgColorStr: bgColorStr,
       borderDepthStr: borderDepthStr,
+      modeName: modeName,
       fontSizeStr: fontSizeStr,
     );
   }
@@ -474,6 +497,12 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
         .map((e) => '${e.key}|${e.value}')
         .toList();
     _persistStringList('subtitle_global_map', globalList);
+  }
+
+  void setDisplayMode(SubtitleDisplayMode mode) {
+    _invalidatePendingLoad();
+    state = state.copyWith(displayMode: mode);
+    _persistAppearance('subtitle_display_mode', mode.name);
   }
 
   void setFontFamily(String fontFamily) {

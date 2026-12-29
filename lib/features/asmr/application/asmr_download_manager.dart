@@ -18,6 +18,8 @@ import '../../../core/media/dlsite_metadata.dart';
 import '../../library/application/dlsite_metadata_service.dart'
     show DlsiteRequestCancellation;
 import 'asmr_download_models.dart';
+import 'asmr_download_selection.dart';
+import '../../settings/application/settings_state.dart';
 import 'asmr_download_task_store.dart';
 import 'asmr_download_subtitles.dart';
 
@@ -48,6 +50,7 @@ class AsmrDownloadManager {
     Future<Directory> Function()? stagingDirectoryProvider,
     Duration automaticFileRetryDelay = const Duration(seconds: 2),
     int maxConcurrentDownloads = kDefaultAsmrDownloadThreadCount,
+    int Function()? speedLimitMB,
     bool persistTasks = true,
     @visibleForTesting
     Future<void> Function(String? payload)? persistenceWriter,
@@ -76,6 +79,7 @@ class AsmrDownloadManager {
           getApplicationSupportDirectory,
     );
     _store = AsmrDownloadTaskStore(
+      speedLimitMB: speedLimitMB,
       persistTasks: persistTasks,
       persistenceReady: !persistTasks,
       persistenceWriter: persistenceWriter,
@@ -209,6 +213,7 @@ class AsmrDownloadManager {
       restoredFromFile = await _restorePersistedTasksFromPreferences();
     }
     if (_disposed) return;
+    _trimCompletedHistory();
     _initialized = true;
     _store.markPersistenceReady(restoredFromFile: restoredFromFile);
     _store.notifyTaskChanged(forcePersistedUriReferenceRevision: true);
@@ -233,6 +238,44 @@ class AsmrDownloadManager {
     });
     _taskRemovals[workId] = pending;
     return pending;
+  }
+
+  Future<void> clearCompleted(Iterable<String> visibleIds) async {
+    if (_disposed || _shutdownFuture != null) return;
+    final completed = <String, AsmrDownloadTaskSnapshot>{};
+    for (final id in visibleIds) {
+      final task = _store[id];
+      if (task?.status == AsmrDownloadTaskStatus.completed &&
+          _canScheduleTask(id)) {
+        completed[id] = task!;
+      }
+    }
+    if (completed.isEmpty) return;
+    // Retire history in a single write, without touching downloaded files or staging.
+    final ids = completed.keys.toSet();
+    _removalsAwaitingPersistence.addAll(completed);
+    for (final id in ids) {
+      _store.remove(id);
+    }
+    _store.notifyTaskChanged(changedWorkIds: ids);
+    try {
+      await flushPersistence();
+      for (final id in ids) {
+        if (_store[id] != null) continue;
+        _outputs.createdOutputPaths.remove(id);
+        _outputs.createdJsonDocuments.remove(id);
+      }
+    } catch (_) {
+      for (final entry in completed.entries) {
+        if (_store[entry.key] == null) _store[entry.key] = entry.value;
+      }
+      _store.notifyTaskChanged(changedWorkIds: ids);
+      rethrow;
+    } finally {
+      for (final id in ids) {
+        _removalsAwaitingPersistence.remove(id);
+      }
+    }
   }
 
   Future<void> cancelTask(
@@ -429,6 +472,58 @@ class AsmrDownloadManager {
     await flushPersistence();
   }
 
+  Future<int> enqueueDefaults(
+    List<AsmrWork> works, {
+    required SettingsState settings,
+    required String destination,
+    required Future<List<AsmrTrackFile>> Function(AsmrWork) loadTree,
+    required bool Function(String) pendingRemoval,
+  }) async {
+    await initialize();
+    var added = 0;
+    for (final work in works) {
+      if (_disposed || _shutdownFuture != null) break;
+      final id = work.workKey;
+      bool unavailable() {
+        final existing = getTask(id);
+        return pendingRemoval(id) ||
+            _startingTasks.contains(id) ||
+            _taskRemovals.containsKey(id) ||
+            (existing != null &&
+                existing.status != AsmrDownloadTaskStatus.failed);
+      }
+
+      if (unavailable()) continue;
+      try {
+        final selection = await AsmrDownloadSelectionModel.prepareForWork(
+          work,
+          await loadTree(work),
+        );
+        selection.applyDefaults(settings.asmrDownloadGroups);
+        final roots = selection.selectedDownloadRoots();
+        if (roots.isEmpty || unavailable()) continue;
+        await startDownload(
+          work: work,
+          selectedRoots: roots,
+          destinationRoot: destination,
+          conflictPolicy: settings.asmrDownloadConflictPolicy,
+          saveMetadata: settings.asmrDownloadSaveMetadata,
+          saveCover: settings.asmrDownloadSaveCover,
+          automaticFileRetryCount: settings.asmrDownloadRetryCount,
+          folderNameFields: settings.asmrDownloadFolderNameFields,
+        );
+        if (getTask(id) != null) added++;
+      } catch (error, stack) {
+        AppLogService.warning(
+          'asmr_batch_enqueue_failed',
+          error: error,
+          stackTrace: stack,
+        );
+      }
+    }
+    return added;
+  }
+
   Future<void> startDownload({
     required AsmrWork work,
     required List<AsmrTrackFile> selectedRoots,
@@ -575,7 +670,7 @@ class AsmrDownloadManager {
         ..._startingTasks,
       },
     );
-    // Completed records are hidden from the task list. Release their deletion
+    // Release previous completed records and their deletion
     // ownership without deleting files; the new task still honors skip/overwrite.
     for (final completedId in completedOwners) {
       _removeTask(completedId);
@@ -771,7 +866,7 @@ class AsmrDownloadManager {
         message: succeeded ? 'completed' : 'completed_with_failures',
       );
       if (succeeded) {
-        _retainOnlyLatestCompletedTask(workId);
+        _trimCompletedHistory();
       }
       _store.notifyTaskChanged();
       final completedTask = succeeded ? _store[workId] : null;
@@ -1049,9 +1144,8 @@ class AsmrDownloadManager {
     }
   }
 
-  void _retainOnlyLatestCompletedTask(String workId) {
-    final obsoleteWorkIds = _store.retainOnlyLatestCompletedTask(
-      workId,
+  void _trimCompletedHistory() {
+    final obsoleteWorkIds = _store.trimCompletedHistory(
       retainedWorkIds: {
         ..._activeTasks,
         ..._taskRemovals.keys,

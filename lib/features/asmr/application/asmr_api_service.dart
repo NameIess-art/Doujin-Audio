@@ -15,6 +15,7 @@ import 'asmr_request_cancellation.dart';
 export 'asmr_request_cancellation.dart';
 
 typedef AsmrWorkEdition = ({String code, String label, int asmrOneId});
+typedef AsmrPlaylist = ({String id, String name});
 typedef AsmrWorkInfo = ({AsmrWork work, List<AsmrWorkEdition> editions});
 
 class AsmrApiService {
@@ -311,26 +312,16 @@ class AsmrApiService {
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
     Duration? attemptTimeout,
-  }) async {
-    final query = <String, String>{
-      'order': order,
-      'sort': sort,
-      'page': '$page',
-      'pageSize': '$pageSize',
-      'subtitle': '0',
-    };
-    final response = await _send(
-      method: 'GET',
-      path: '/api/works',
-      queryParameters: query,
-      token: token,
-      decodeResponse: _workPageDecoder(language),
-      cancellationToken: cancellationToken,
-      attemptTimeout: attemptTimeout,
-    );
-    if (response is AsmrWorkPage) return response;
-    throw const HttpException('Unexpected API response.');
-  }
+  }) => requestWorks(
+    order: order,
+    sort: sort,
+    page: page,
+    pageSize: pageSize,
+    token: token,
+    language: language,
+    cancellationToken: cancellationToken,
+    attemptTimeout: attemptTimeout,
+  );
 
   Future<AsmrWorkPage> searchWorks({
     required String keyword,
@@ -342,26 +333,141 @@ class AsmrApiService {
     AsmrContentLanguage language = AsmrContentLanguage.zh,
     AsmrRequestCancellationToken? cancellationToken,
     Duration? attemptTimeout,
+  }) => requestWorks(
+    keyword: keyword,
+    order: order,
+    sort: sort,
+    page: page,
+    pageSize: pageSize,
+    token: token,
+    language: language,
+    cancellationToken: cancellationToken,
+    attemptTimeout: attemptTimeout,
+  );
+
+  Future<AsmrWorkPage> requestWorks({
+    String? keyword,
+    bool hasSubtitle = false,
+    required String order,
+    String sort = 'desc',
+    int page = 1,
+    int pageSize = 40,
+    String? token,
+    AsmrContentLanguage language = AsmrContentLanguage.zh,
+    AsmrRequestCancellationToken? cancellationToken,
+    Duration? attemptTimeout,
   }) async {
+    if (sort != 'asc' && sort != 'desc') {
+      throw ArgumentError.value(sort, 'sort');
+    }
+    final parameters = <String, Object>{
+      'order': order,
+      'sort': sort,
+      'page': page,
+      'pageSize': pageSize,
+      'subtitle': hasSubtitle ? 1 : 0,
+    };
     final response = await _send(
-      method: 'POST',
-      path: '/api/search/',
+      method: keyword == null ? 'GET' : 'POST',
+      path: keyword == null ? '/api/works' : '/api/search/',
+      queryParameters: keyword == null
+          ? parameters.map((k, v) => MapEntry(k, '$v'))
+          : null,
+      body: keyword == null
+          ? null
+          : {
+              ...parameters,
+              'keyword': keyword,
+              'includeTranslationWorks': true,
+            },
       token: token,
       decodeResponse: _workPageDecoder(language),
-      attemptTimeout: attemptTimeout,
       cancellationToken: cancellationToken,
-      body: <String, Object?>{
-        'keyword': keyword,
-        'order': order,
-        'sort': sort,
-        'page': page,
-        'pageSize': pageSize,
-        'subtitle': 0,
-        'includeTranslationWorks': true,
-      },
+      attemptTimeout: attemptTimeout,
     );
     if (response is AsmrWorkPage) return response;
     throw const HttpException('Unexpected API response.');
+  }
+
+  Future<List<AsmrPlaylist>> fetchPlaylists({required String token}) =>
+      _readPlaylistPages(token, null, (row) {
+        final id = row['id']?.toString().trim();
+        final name = (row['name'] ?? row['title'])?.toString().trim();
+        if (id == null || id.isEmpty || name == null || name.isEmpty) {
+          throw const FormatException('Invalid playlist');
+        }
+        return (id: id, name: name);
+      }, (playlist) => playlist.id);
+
+  Future<List<AsmrWork>> fetchPlaylistWorks({
+    required String token,
+    required String id,
+    required AsmrContentLanguage language,
+  }) {
+    if (id.trim().isEmpty) throw ArgumentError('Missing playlist ID');
+    return _readPlaylistPages(token, id, (row) {
+      final work = AsmrWork.fromJson(row, language: language);
+      if (work.id <= 0) throw const FormatException('Invalid playlist work');
+      return work;
+    }, (work) => work.workKey);
+  }
+
+  Future<List<T>> _readPlaylistPages<T>(
+    String token,
+    String? id,
+    T Function(Map<String, dynamic>) decode,
+    String Function(T) key,
+  ) async {
+    if (token.trim().isEmpty) throw StateError('Sign-in required');
+    final items = <String, T>{};
+    const size = 100;
+    var received = 0;
+    for (var page = 1; ; page++) {
+      final result = await _send(
+        method: 'GET',
+        token: token.trim(),
+        path: id == null
+            ? '/api/playlist/get-playlists'
+            : '/api/playlist/get-playlist-works',
+        queryParameters: {
+          if (id == null) 'filterBy': 'all' else 'id': id,
+          'page': '$page',
+          'pageSize': '$size',
+        },
+      );
+      final rows = result is Map
+          ? result[id == null ? 'playlists' : 'works']
+          : result;
+      if (rows is! List) {
+        throw const FormatException('Invalid playlist response');
+      }
+      final pagination = result is Map ? result['pagination'] : null;
+      final total = pagination is Map
+          ? int.tryParse('${pagination['totalCount']}')
+          : null;
+      final before = items.length;
+      for (final row in rows) {
+        if (row is! Map<String, dynamic>) {
+          throw const FormatException('Invalid playlist row');
+        }
+        final item = decode(row);
+        items[key(item)] = item;
+      }
+      received += rows.length;
+      if (rows.isNotEmpty && items.length == before) {
+        throw const FormatException('Incomplete playlist page');
+      }
+      final complete = total == null
+          ? rows.length < size || result is List
+          : items.length >= total || (rows.length < size && received >= total);
+      if (complete) {
+        break;
+      }
+      if (rows.isEmpty) {
+        throw const FormatException('Incomplete playlist page');
+      }
+    }
+    return items.values.toList(growable: false);
   }
 
   Future<List<AsmrTrackFile>> fetchTrackTree(

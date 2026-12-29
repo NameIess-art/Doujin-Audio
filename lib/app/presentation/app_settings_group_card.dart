@@ -13,7 +13,7 @@ class AppSettingsGroupCard extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
-      spacing: 3,
+      spacing: AppSpacing.xxs,
       children: [for (final child in children) AppSettingsCard(child: child)],
     );
   }

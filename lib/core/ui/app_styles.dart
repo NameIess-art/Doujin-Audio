@@ -184,7 +184,9 @@ SwitchThemeData appSwitchTheme(ColorScheme scheme) => SwitchThemeData(
 class AppSpacing {
   AppSpacing._();
 
+  static const double micro = AppDesignTokens.defaultSpaceMicro;
   static const double xxs = AppDesignTokens.defaultSpaceXxs;
+  static const double tight = AppDesignTokens.defaultSpaceTight;
   static const double xs = AppDesignTokens.defaultSpaceXs;
   static const double sm = AppDesignTokens.defaultSpaceSm;
   static const double md = AppDesignTokens.defaultSpaceMd;
@@ -237,7 +239,11 @@ abstract final class AppControlMetrics {
       platform == TargetPlatform.windows
           ? MaterialTapTargetSize.shrinkWrap
           : MaterialTapTargetSize.padded;
-  static const EdgeInsets cardInsetPadding = EdgeInsets.all(6);
+  static const EdgeInsets cardInsetPadding = EdgeInsets.all(AppSpacing.tight);
+  static const EdgeInsets cardContentPadding = EdgeInsets.all(AppSpacing.sm);
+  static const double sectionGap = AppSpacing.sm;
+  static const double dialogContentInset = AppSpacing.md;
+  static const double dialogSectionGap = AppSpacing.sm;
 
   static const double expandedButtonHeight = 44;
   static const double buttonHeight = 40;

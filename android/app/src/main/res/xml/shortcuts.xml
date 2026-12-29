@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="resume_playback"
+        android:enabled="true"
+        android:icon="@drawable/ic_notification_play"
+        android:shortcutShortLabel="@string/shortcut_resume_short"
+        android:shortcutLongLabel="@string/shortcut_resume_long">
+        <intent
+            android:action="com.doujin.audio.SHORTCUT_RESUME"
+            android:targetPackage="@string/shortcut_target_package"
+            android:targetClass="com.doujin.audio.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="sleep_timer"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_playback"
+        android:shortcutShortLabel="@string/shortcut_timer_short"
+        android:shortcutLongLabel="@string/shortcut_timer_long">
+        <intent
+            android:action="com.doujin.audio.SHORTCUT_TIMER"
+            android:targetPackage="@string/shortcut_target_package"
+            android:targetClass="com.doujin.audio.MainActivity" />
+    </shortcut>
+    <shortcut
+        android:shortcutId="bedtime_mode"
+        android:enabled="true"
+        android:icon="@drawable/ic_stat_playback"
+        android:shortcutShortLabel="@string/shortcut_bedtime_short"
+        android:shortcutLongLabel="@string/shortcut_bedtime_long">
+        <intent
+            android:action="com.doujin.audio.SHORTCUT_BEDTIME"
+            android:targetPackage="@string/shortcut_target_package"
+            android:targetClass="com.doujin.audio.MainActivity" />
+    </shortcut>
+</shortcuts>

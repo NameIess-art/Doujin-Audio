@@ -411,7 +411,7 @@ void main() {
     expect(
       tester.getTopLeft(dlsiteLanguageCard).dy -
           tester.getBottomLeft(firstLanguageCard).dy,
-      closeTo(3, 0.001),
+      closeTo(AppSpacing.xxs, 0.001),
     );
     final pageDisplayPill = _byKey('settings_section_pill_common_1');
     expect(pageDisplayPill, findsOneWidget);
@@ -701,7 +701,7 @@ void main() {
       expect(restoreCard, findsOneWidget);
       expect(
         tester.getTopLeft(restoreCard).dy - tester.getBottomLeft(exportCard).dy,
-        closeTo(3, 0.001),
+        closeTo(AppSpacing.xxs, 0.001),
       );
     },
   );
@@ -841,6 +841,77 @@ void main() {
       await tester.pumpWidget(const SizedBox.shrink());
     },
     timeout: const Timeout(Duration(seconds: 30)),
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'ASMR download preset uses a draggable Android sheet and a Windows dialog',
+    (tester) async {
+      final android = defaultTargetPlatform == TargetPlatform.android;
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = android
+          ? const Size(360, 640)
+          : const Size(960, 600);
+      addTearDown(tester.view.resetDevicePixelRatio);
+      addTearDown(tester.view.resetPhysicalSize);
+      final i18n = (await _pumpSettings(tester)).languageProvider;
+      final category = find.text(i18n.tr('section_asmr_download'));
+      await tester.ensureVisible(category);
+      await _tapAndSettle(tester, category);
+      final tile = find.widgetWithText(
+        ListTile,
+        i18n.tr('asmr_download_preset'),
+      );
+      await tester.ensureVisible(tile);
+      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, tile);
+      expect(find.byType(AppDialog), android ? findsNothing : findsOneWidget);
+      expect(
+        find.byType(AppBottomSheetHeader),
+        android ? findsOneWidget : findsNothing,
+      );
+      void expectTwoRows() {
+        final chips = find.byType(FilterChip);
+        expect(chips, findsNWidgets(8));
+        final rects = List.generate(8, (i) => tester.getRect(chips.at(i)));
+        for (var i = 0; i < 4; i++) {
+          expect(rects[i].top, rects.first.top);
+          expect(rects[i + 4].top, rects[4].top);
+          expect(rects[i + 4].left, rects[i].left);
+          expect(rects[i].width, closeTo(rects.first.width, 0.01));
+          expect(rects[i].bottom, lessThanOrEqualTo(rects[i + 4].top));
+          if (i > 0) expect(rects[i].left, greaterThan(rects[i - 1].right));
+        }
+      }
+
+      expectTwoRows();
+      final compact = find.text(i18n.tr('asmr_preset_compact'));
+      await _tapAndSettle(tester, compact);
+      if (android) {
+        tester.view.physicalSize = const Size(320, 640);
+        tester.platformDispatcher.textScaleFactorTestValue = 1.6;
+        addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+        await tester.pumpAndSettle();
+        expectTwoRows();
+        tester.platformDispatcher.clearTextScaleFactorTestValue();
+        tester.view.physicalSize = const Size(360, 640);
+        await tester.pumpAndSettle();
+        await tester.fling(
+          find.byType(AppBottomSheetHeader),
+          const Offset(0, 420),
+          1200,
+        );
+        await tester.pumpAndSettle();
+      } else {
+        await _tapAndSettle(tester, find.text(i18n.tr('cancel')));
+      }
+      expect(find.byType(AppBottomSheetActions), findsNothing);
+      expect(find.descendant(of: tile, matching: compact), findsNothing);
+      await _tapAndSettle(tester, tile);
+      await _tapAndSettle(tester, compact);
+      await _tapAndSettle(tester, find.text(i18n.tr('confirm')));
+      expect(find.descendant(of: tile, matching: compact), findsOneWidget);
+    },
     variant: kBothPlatforms,
   );
 
@@ -1010,6 +1081,7 @@ void main() {
       await _tapAndSettle(tester, find.text(i18n.tr('section_asmr_download')));
       final entry = find.text(i18n.tr('asmr_download_folder_name_setting'));
       await tester.ensureVisible(entry);
+      await tester.pumpAndSettle();
       await _tapAndSettle(tester, entry);
       final rjCode = find.widgetWithText(
         CheckboxListTile,
@@ -2336,7 +2408,12 @@ void main() {
       await tester.pumpAndSettle();
       final i18n = fixture.languageProvider;
       await _tapAndSettle(tester, find.text(i18n.tr('section_asmr_download')));
-      await _tapAndSettle(tester, find.text(i18n.tr('asmr_download_folder_name_setting')));
+      final folderNameSetting = find.text(
+        i18n.tr('asmr_download_folder_name_setting'),
+      );
+      await tester.ensureVisible(folderNameSetting);
+      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, folderNameSetting);
       final sheet = find.byType(BottomSheet);
       expect(tester.widget<BottomSheet>(sheet).enableDrag, isTrue);
       expect(tester.widget<BottomSheet>(sheet).showDragHandle, isTrue);

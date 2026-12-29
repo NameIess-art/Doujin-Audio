@@ -64,7 +64,12 @@ internal fun StoredNativePlaybackSession.restoredAudioEffects(): NativeAudioEffe
         channelSwapEnabled = channelSwapEnabled,
         volumeNormalizationEnabled = volumeNormalizationEnabled,
         panning = panning,
-        frontBack = frontBack
+        frontBack = frontBack,
+        pitch = pitch,
+        stereoWidth = stereoWidth,
+        peakLimiterEnabled = peakLimiterEnabled,
+        autoOrbitEnabled = autoOrbitEnabled,
+        autoOrbitSpeed = autoOrbitSpeed
     )
 }
 

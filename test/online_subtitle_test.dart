@@ -76,6 +76,7 @@ class _Engine extends SubtitleAiEngine {
   @override
   Future<SubtitleDraft?> prepareTranscription(
     String trackPath, {
+    String? language,
     SubtitleProgressCallback? onProgress,
     bool Function()? isCancelled,
     Future<void>? cancellation,

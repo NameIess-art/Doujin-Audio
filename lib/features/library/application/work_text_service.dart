@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
+import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as paths;
 import 'package:path_provider/path_provider.dart';
@@ -10,7 +11,9 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/media/playback_media_reference.dart';
 import '../../../core/media/subtitle_parser.dart';
 import '../../../core/media/work_text_document.dart';
+import '../../../core/platform/app_platform.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
+import '../../../core/translation/text_translation_service.dart';
 
 export '../../../core/media/work_text_document.dart' hide prepareWorkText;
 
@@ -645,6 +648,87 @@ class WorkTextService {
       active.abort = null;
       client.close(force: true);
     }
+  }
+
+  Future<String?> exportBilingualDocument({
+    required PreparedWorkText document,
+    required String sourceFileName,
+    required String targetLanguage,
+    required TextTranslationService translator,
+    required String dialogTitle,
+  }) async {
+    final blocks = <String>[
+      if (document.textBlocks.isNotEmpty)
+        ...document.textBlocks
+      else
+        for (final node in document.markdownNodes) node.textContent,
+    ];
+    final segmentLimit = translator.segmentLimitForScene(
+      TextTranslationScene.script,
+    );
+    final segmentsByBlock = <List<String>>[
+      for (final block in blocks)
+        if (block.trim().isNotEmpty)
+          textTranslationSegments(block, maxCharacters: segmentLimit),
+    ];
+    if (segmentsByBlock.isEmpty) return null;
+
+    final allSegments = <String>{
+      for (final segments in segmentsByBlock) ...segments,
+    };
+    final translations = await translator.lookupCachedInScene(
+      allSegments,
+      targetLanguage,
+      scene: TextTranslationScene.script,
+    );
+
+    final buffer = StringBuffer();
+    for (final segments in segmentsByBlock) {
+      for (final segment in segments) {
+        final orig = segment.trimRight();
+        if (orig.isEmpty) continue;
+        buffer.writeln(orig);
+        final translated = translations[segment]?.trim();
+        if (translated != null &&
+            translated.isNotEmpty &&
+            translated != orig.trim()) {
+          buffer.writeln(translated);
+        }
+        buffer.writeln();
+      }
+    }
+    final content = buffer.toString().trimRight();
+    if (content.isEmpty) return null;
+
+    final outputName =
+        '${paths.basenameWithoutExtension(sourceFileName)}.bilingual.txt';
+    if (AppPlatform.isAndroid) {
+      final tempRoot = await _temporaryDirectory();
+      final tempDir = await tempRoot.createTemp('bilingual-export-');
+      try {
+        final tempFile = File(paths.join(tempDir.path, outputName));
+        await tempFile.writeAsString(content, flush: true);
+        return await _platformGateway.exportFile(
+          sourcePath: tempFile.path,
+          fileName: outputName,
+          mimeType: 'text/plain',
+        );
+      } finally {
+        if (await tempDir.exists()) {
+          await tempDir.delete(recursive: true);
+        }
+      }
+    }
+    final saved = await FilePicker.saveFile(
+      dialogTitle: dialogTitle,
+      fileName: outputName,
+      type: FileType.custom,
+      allowedExtensions: const ['txt'],
+      lockParentWindow: true,
+    );
+    if (saved == null || saved.isEmpty) return null;
+    await File(saved).writeAsString(content, flush: true);
+    return saved;
   }
 
   Stream<List<int>> _boundedRemoteDocument(

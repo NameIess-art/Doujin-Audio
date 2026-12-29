@@ -740,7 +740,7 @@ void main() {
   );
 
   test(
-    'H15 applyDlsiteMetadata preserves probed local duration when remote duration is null without overwriting local salesCount',
+    'H15 applyDlsiteMetadata preserves probed local duration when remote duration is null and updates salesCount',
     () async {
       const workPath = 'C:\\MetaPreserve\\RJ123456';
       final target = AudioDetailTarget.libraryRootFolder(workPath);
@@ -766,11 +766,11 @@ void main() {
       );
 
       expect(result.detail.duration, const Duration(minutes: 42));
-      expect(result.detail.salesCount, 321);
+      expect(result.detail.salesCount, 9876);
 
       final reloaded = await library.loadAudioDetail(target);
       expect(reloaded.detail.duration, const Duration(minutes: 42));
-      expect(reloaded.detail.salesCount, 321);
+      expect(reloaded.detail.salesCount, 9876);
     },
   );
 

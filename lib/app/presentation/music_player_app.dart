@@ -21,6 +21,7 @@ import '../application/app_runtime_graph.dart';
 import '../application/app_runtime_lifecycle.dart';
 import '../application/windows_runtime_binding.dart';
 import '../state/app_runtime_providers.dart';
+import '../state/subtitle_settings_provider.dart';
 import '../presentation/app_presentation_providers.dart';
 import '../presentation/app_bootstrap_host.dart';
 import '../presentation/app_error_view.dart';
@@ -39,8 +40,10 @@ import '../application/work_smart_status_coordinator.dart';
 import '../theme/theme_provider.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../features/settings/application/settings_state.dart';
+import '../../features/player/presentation/bedtime_canvas_page.dart';
 import '../../features/player/presentation/playlist/session_detail_route.dart';
 import '../../features/player/presentation/playback_providers.dart';
+import '../../features/player/presentation/timer_tab.dart';
 import 'android_playback_widget.dart';
 import '../../features/data_support/application/data_backup_service.dart';
 
@@ -122,6 +125,7 @@ Widget createAudioPlayerApp({
     ],
     child: MusicPlayerApp(
       showWindowsTitleBar: windowsRuntime != null,
+      windowsRuntime: windowsRuntime,
       shouldShowOnboarding: shouldShowOnboarding,
       startupRestoreOutcome: startupRestoreOutcome,
       onBootstrapSettled: onBootstrapSettled,
@@ -136,6 +140,7 @@ Widget createAudioPlayerApp({
 class MusicPlayerApp extends ConsumerStatefulWidget {
   const MusicPlayerApp({
     this.showWindowsTitleBar = false,
+    this.windowsRuntime,
     this.shouldShowOnboarding,
     this.startupRestoreOutcome,
     this.onBootstrapSettled,
@@ -146,6 +151,7 @@ class MusicPlayerApp extends ConsumerStatefulWidget {
 
   final bool? shouldShowOnboarding;
   final bool showWindowsTitleBar;
+  final WindowsRuntimeBinding? windowsRuntime;
   final StartupRestoreOutcome? startupRestoreOutcome;
   final VoidCallback? onBootstrapSettled;
   final Future<void> Function()? presentationInitializer;
@@ -289,6 +295,29 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       _runtimeBootstrapController.addListener(_openPendingPlaybackDetail);
       unawaited(_takePlaybackDetail());
     }
+    final windowsRuntime = widget.windowsRuntime;
+    if (windowsRuntime != null) {
+      final subtitleNotifier = ref.read(subtitleSettingsProvider.notifier);
+      windowsRuntime.bindSubtitleControl(
+        isEnabled: () => subtitleNotifier.state.globalSubtitlesMap.values.any(
+          (enabled) => enabled,
+        ),
+        toggle: (primarySessionId) {
+          final enabledIds = subtitleNotifier.state.globalSubtitlesMap.entries
+              .where((entry) => entry.value)
+              .map((entry) => entry.key)
+              .toList(growable: false);
+          if (enabledIds.isNotEmpty) {
+            for (final id in enabledIds) {
+              subtitleNotifier.setGlobalEnabled(id, false);
+            }
+          } else if (primarySessionId != null && primarySessionId.isNotEmpty) {
+            subtitleNotifier.setGlobalEnabled(primarySessionId, true);
+          }
+        },
+        changes: subtitleNotifier.stream,
+      );
+    }
     _shouldShowOnboarding =
         widget.shouldShowOnboarding ??
         AppPreferences.shouldShowOnboardingSync();
@@ -314,6 +343,23 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
       final navigator = _navigatorKey.currentState;
       if (id == null || navigator == null) return;
       _pendingPlaybackDetail = null;
+      if (id == 'shortcut:resume') {
+        unawaited(ref.read(notificationFacadeProvider).playPrimarySession());
+        return;
+      }
+      if (id == 'shortcut:timer') {
+        unawaited(
+          showTimerSettingsPanel(
+            navigator.context,
+            initialCompactDetail: false,
+          ),
+        );
+        return;
+      }
+      if (id == 'shortcut:bedtime') {
+        unawaited(BedtimeCanvasPage.open(navigator.context));
+        return;
+      }
       if (ref.read(playbackFacadeProvider).sessionById(id) == null) return;
       final current = _topDetail;
       if (current != null && current.isCurrent) {
@@ -422,6 +468,7 @@ class _MusicPlayerAppState extends ConsumerState<MusicPlayerApp>
     );
     _runtimeBootstrapController.removeListener(_openPendingPlaybackDetail);
     _detachPlaybackDetail?.call();
+    widget.windowsRuntime?.unbindSubtitleControl();
     _runtimeBootstrapController.dispose();
     _workDetailNavigation.dispose();
     unawaited(_autoListenedSubscription?.cancel());

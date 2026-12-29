@@ -306,36 +306,26 @@ class _LibraryEditTreeState extends ConsumerState<LibraryEditTree>
                               constraints: BoxConstraints(
                                 minHeight: availableEmptyHeight,
                               ),
-                              child: Center(
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    AppEmptyState(
-                                      icon: _searchQuery.isEmpty
-                                          ? Icons.folder_open_rounded
-                                          : Icons.search_off_rounded,
-                                      title: _searchQuery.isEmpty
-                                          ? i18n.tr('library_edit_empty')
-                                          : i18n.tr('no_search_results'),
-                                      message: _searchQuery.isEmpty
-                                          ? null
-                                          : i18n.tr('search_no_match'),
-                                    ),
-                                    if (_searchQuery.isNotEmpty) ...[
-                                      const SizedBox(height: 16),
-                                      AppSecondaryButton(
+                              child: AppEmptyState(
+                                icon: _searchQuery.isEmpty
+                                    ? Icons.folder_open_rounded
+                                    : Icons.search_off_rounded,
+                                title: _searchQuery.isEmpty
+                                    ? i18n.tr('library_edit_empty')
+                                    : i18n.tr('no_search_results'),
+                                message: _searchQuery.isEmpty
+                                    ? null
+                                    : i18n.tr('search_no_match'),
+                                footer: _searchQuery.isEmpty
+                                    ? null
+                                    : AppSecondaryButton(
                                         key: const ValueKey<String>(
                                           'library_edit_clear_search',
                                         ),
                                         expanded: false,
-                                        onPressed: () {
-                                          _searchController.clear();
-                                        },
+                                        onPressed: _searchController.clear,
                                         label: i18n.tr('clear_search'),
                                       ),
-                                    ],
-                                  ],
-                                ),
                               ),
                             ),
                     ),

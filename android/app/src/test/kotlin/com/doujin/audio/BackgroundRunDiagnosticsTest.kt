@@ -47,4 +47,18 @@ class BackgroundRunDiagnosticsTest {
         assertTrue(vivoBackgroundSettingsTargets("VIVO").isNotEmpty())
         assertTrue(vivoBackgroundSettingsTargets("google").isEmpty())
     }
+
+    @Test
+    fun `vendor settings resolve targets for major OEMs`() {
+        assertTrue(vendorBackgroundSettingsTargets("Xiaomi").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("Redmi").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("HUAWEI").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("HONOR").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("OPPO").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("OnePlus").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("realme").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("samsung").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("iQOO").isNotEmpty())
+        assertTrue(vendorBackgroundSettingsTargets("Google").isEmpty())
+    }
 }

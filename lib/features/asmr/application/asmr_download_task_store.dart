@@ -23,6 +23,7 @@ typedef AsmrDownloadPersistenceSnapshot =
 final class AsmrDownloadTaskStore {
   AsmrDownloadTaskStore({
     required bool persistTasks,
+    this.speedLimitMB,
     required AsmrDownloadPersistenceSnapshot persistenceSnapshot,
     bool persistenceReady = true,
     Future<void> Function(String? payload)? persistenceWriter,
@@ -134,6 +135,11 @@ final class AsmrDownloadTaskStore {
 
   void operator []=(String workId, AsmrDownloadTaskSnapshot task) {
     if (_shutdown) return;
+    // Preserve completion order in the persisted insertion-ordered map.
+    if (task.status == AsmrDownloadTaskStatus.completed &&
+        _tasks[workId]?.status != AsmrDownloadTaskStatus.completed) {
+      _tasks.remove(workId);
+    }
     _tasks[workId] = task;
   }
 
@@ -143,6 +149,8 @@ final class AsmrDownloadTaskStore {
     _liveFileDownloadedBytes.remove(workId);
     _dirtyFileProgress.remove(workId);
     _pendingFileOutcomes.remove(workId);
+    _samples.remove(workId);
+    _received.remove(workId);
     // Guard against same-workId recreation before persistence flushes seeing
     // stale durability metadata from the removed task (or an in-flight write).
     _persistence.removeTaskMetadata(workId);
@@ -282,6 +290,74 @@ final class AsmrDownloadTaskStore {
     }
   }
 
+  final int Function()? speedLimitMB;
+  final _clock = Stopwatch()..start();
+  int _availableAt = 0;
+  final _samples = <String, List<(int, int)>>{};
+  final _received = <String, int>{};
+  Timer? _sampling;
+
+  // Reserve time synchronously so parallel responses share one bandwidth limit.
+  FutureOr<List<int>> pace(List<int> chunk) {
+    final limit = speedLimitMB?.call() ?? 0;
+    if (limit <= 0) {
+      _availableAt = 0;
+      return chunk;
+    }
+    final now = _clock.elapsedMicroseconds;
+    if (_availableAt < now) _availableAt = now;
+    _availableAt += (chunk.length * 1000000 / (limit * 1024 * 1024)).ceil();
+    return Future.delayed(
+      Duration(microseconds: _availableAt - now),
+      () => chunk,
+    );
+  }
+
+  void _sampleRates(Timer timer) {
+    final now = _clock.elapsedMilliseconds;
+    final changed = <String>{};
+    final stale = <String>[];
+    for (final entry in _samples.entries) {
+      final id = entry.key;
+      final task = this[id];
+      if (task == null || task.status != AsmrDownloadTaskStatus.downloading) {
+        stale.add(id);
+        continue;
+      }
+      final samples = entry.value..add((now, _received[id]!));
+      while (samples.length > 2 && now - samples[1].$1 >= 2500) {
+        samples.removeAt(0);
+      }
+      final elapsed = now - samples.first.$1;
+      if (elapsed < 250) continue;
+      final rate = (samples.last.$2 - samples.first.$2) * 1000 ~/ elapsed;
+      if (rate == task.bytesPerSecond) continue;
+      this[id] = task.copyWith(bytesPerSecond: rate);
+      changed.add(id);
+    }
+    for (final id in stale) {
+      _samples.remove(id);
+      _received.remove(id);
+    }
+    if (changed.isNotEmpty) _publishChangedTasks(changed);
+    if (_samples.isEmpty) {
+      timer.cancel();
+      _sampling = null;
+    }
+  }
+
+  void recordReceivedBytes(String workId, int chunkLength) {
+    if (_shutdown || chunkLength <= 0) return;
+    if (this[workId]?.status == AsmrDownloadTaskStatus.downloading) {
+      _samples.putIfAbsent(workId, () => [(_clock.elapsedMilliseconds, 0)]);
+      _received[workId] = (_received[workId] ?? 0) + chunkLength;
+      _sampling ??= Timer.periodic(
+        const Duration(milliseconds: 500),
+        _sampleRates,
+      );
+    }
+  }
+
   void recordDownloadChunk(
     String workId,
     String relativePath,
@@ -291,6 +367,7 @@ final class AsmrDownloadTaskStore {
     if (_shutdown) return;
     final task = this[workId];
     if (task == null || chunkLength <= 0) return;
+    recordReceivedBytes(workId, chunkLength);
     setLiveDownloadedBytes(
       workId,
       (_liveDownloadedBytes[workId] ?? task.downloadedBytes) + chunkLength,
@@ -377,18 +454,16 @@ final class AsmrDownloadTaskStore {
     _pendingFileOutcomes.remove(workId);
   }
 
-  List<String> retainOnlyLatestCompletedTask(
-    String workId, {
-    Set<String> retainedWorkIds = const {},
-  }) {
+  List<String> trimCompletedHistory({Set<String> retainedWorkIds = const {}}) {
     final obsoleteTaskIds = _tasks.entries
         .where(
-          (entry) =>
-              entry.key != workId &&
-              !retainedWorkIds.contains(entry.key) &&
-              entry.value.status == AsmrDownloadTaskStatus.completed,
+          (entry) => entry.value.status == AsmrDownloadTaskStatus.completed,
         )
         .map((entry) => entry.key)
+        .toList()
+        .reversed
+        .skip(50)
+        .where((id) => !retainedWorkIds.contains(id))
         .toList(growable: false);
     for (final obsoleteWorkId in obsoleteTaskIds) {
       remove(obsoleteWorkId);
@@ -438,6 +513,10 @@ final class AsmrDownloadTaskStore {
     }
     final finalWrite = _persistence.flushNow();
     _shutdown = true;
+    _sampling?.cancel();
+    _sampling = null;
+    _samples.clear();
+    _received.clear();
     _liveDownloadedBytes.clear();
     _liveFileDownloadedBytes.clear();
     _dirtyFileProgress.clear();
@@ -464,9 +543,7 @@ final class AsmrDownloadTaskStore {
       final previous = _persistedContentUriByWorkId[workId];
       final task = this[workId];
       final next =
-          task != null &&
-              task.status != AsmrDownloadTaskStatus.completed &&
-              PathMatcher.isContentUri(task.destinationRoot)
+          task != null && PathMatcher.isContentUri(task.destinationRoot)
           ? task.destinationRoot
           : null;
       if (previous == next) continue;
@@ -511,6 +588,10 @@ final class AsmrDownloadTaskStore {
     for (final workId in workIds) {
       final previous = _publishedTasks[workId];
       final next = this[workId];
+      if (next?.status != AsmrDownloadTaskStatus.downloading) {
+        _samples.remove(workId);
+        _received.remove(workId);
+      }
       _subtractAggregate(previous);
       _addAggregate(next);
       if (next == null) {
@@ -519,6 +600,10 @@ final class AsmrDownloadTaskStore {
         _publishedTasks[workId] = next;
       }
       _taskChangesController.add((workId: workId, task: next));
+    }
+    if (_samples.isEmpty) {
+      _sampling?.cancel();
+      _sampling = null;
     }
     final buttonState = buttonViewState;
     if (buttonState != _publishedButtonViewState) {
@@ -549,12 +634,16 @@ final class AsmrDownloadTaskStore {
       task != null && task.isActive;
 
   void _refreshTaskIdsSnapshot() {
-    final taskIds = _tasks.entries
-        .where(
-          (entry) => entry.value.status != AsmrDownloadTaskStatus.completed,
-        )
-        .map((entry) => entry.key)
-        .toList(growable: false);
+    final taskIds = <String>[];
+    final completed = <String>[];
+    for (final entry in _tasks.entries) {
+      if (entry.value.status == AsmrDownloadTaskStatus.completed) {
+        completed.add(entry.key);
+      } else {
+        taskIds.add(entry.key);
+      }
+    }
+    taskIds.addAll(completed.reversed);
     if (listEquals(taskIds, _taskIdsSnapshot)) return;
     _taskIdsSnapshot = List<String>.unmodifiable(taskIds);
   }

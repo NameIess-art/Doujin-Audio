@@ -227,15 +227,35 @@ void main() {
         final fetchModels = find.byKey(
           const ValueKey('translation_fetch_models_button'),
         );
+        final model = find.byKey(const ValueKey('translation_model_field'));
+        void expectInlineFetch() {
+          final field = tester.getRect(model);
+          final button = tester.getRect(fetchModels);
+          expect(button.left, greaterThan(field.right));
+          expect(button.center.dy, closeTo(field.center.dy, 1));
+          expect(field.width, greaterThan(button.width));
+        }
+
+        if (defaultTargetPlatform == TargetPlatform.android) {
+          tester.view.physicalSize = const Size(320, 720);
+          tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+          addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+          await tester.pumpAndSettle();
+          expectInlineFetch();
+          tester.platformDispatcher.clearTextScaleFactorTestValue();
+          tester.view.physicalSize = const Size(412, 915);
+        }
         await Scrollable.ensureVisible(
           tester.element(fetchModels),
           alignment: 0.5,
         );
         await tester.pumpAndSettle();
+        expectInlineFetch();
         final pendingModels = Completer<List<String>>();
         fakeTranslations.pendingModels = pendingModels.future;
         await tester.tap(fetchModels);
         await tester.pump();
+        expectInlineFetch();
         await tester.ensureVisible(endpoint);
         await tester.enterText(endpoint, 'http://127.0.0.1:8080/v1');
         pendingModels.complete(const ['old-server-model']);
@@ -303,7 +323,6 @@ void main() {
         );
         expect(find.textContaining('辛苦了，今天也好好休息吧。'), findsOneWidget);
 
-        final model = find.byKey(const ValueKey('translation_model_field'));
         await tester.ensureVisible(model);
         await tester.enterText(model, 'another-model');
         await tester.pump();

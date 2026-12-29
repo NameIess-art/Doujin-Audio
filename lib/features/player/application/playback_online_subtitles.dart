@@ -65,18 +65,11 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
     if (track == null || cache == null) {
       throw StateError('Online audio unavailable');
     }
-    final work = track.remoteMetadata?['workKey'];
-    final relative = track.remoteMetadata?['trackRelativePath'];
-    if (track.isRemoteAsmr &&
-        work is String &&
-        relative is String &&
-        _downloadedAudio != null) {
-      final local = await _downloadedAudio(work, relative);
-      if (_disposed || cancelled?.call() == true) {
-        throw const SubtitleTaskCancelled();
-      }
-      if (local != null) return prepare(local);
+    final downloaded = await _findDownloadedAudio(track);
+    if (_disposed || cancelled?.call() == true) {
+      throw const SubtitleTaskCancelled();
     }
+    if (downloaded != null) return prepare(downloaded);
     final owner = 'subtitle-${DateTime.now().microsecondsSinceEpoch}';
     var stopped = false;
     try {

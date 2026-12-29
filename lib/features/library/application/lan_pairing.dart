@@ -64,4 +64,58 @@ final class LanPairing {
     final key = keyOf(secret);
     return key == null ? null : token(key, sender, localId);
   }
+
+  static const String pairingUriScheme = 'doujinaudio';
+  static const String pairingUriHost = 'lan-pair';
+
+  /// Builds a shareable pairing URI (`doujinaudio://lan-pair?...`) for quick
+  /// cross-device LAN setup without manually typing IP/port/code.
+  static String buildPairingUri({
+    required String host,
+    required int port,
+    required String serverId,
+    required String name,
+    String? accessCode,
+  }) => Uri(
+    scheme: pairingUriScheme,
+    host: pairingUriHost,
+    queryParameters: <String, String>{
+      'host': host.trim(),
+      'port': '$port',
+      if (serverId.trim().isNotEmpty) 'id': serverId.trim(),
+      if (name.trim().isNotEmpty) 'name': name.trim(),
+      if (accessCode != null && accessCode.trim().isNotEmpty)
+        'code': accessCode.trim(),
+    },
+  ).toString();
+
+  static ({
+    String baseUrl,
+    String? serverId,
+    String? name,
+    String? accessCode,
+  })?
+  parsePairingUri(String raw) {
+    final trimmed = raw.trim();
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null ||
+        uri.scheme.toLowerCase() != pairingUriScheme ||
+        uri.host.toLowerCase() != pairingUriHost) {
+      return null;
+    }
+    final host = uri.queryParameters['host']?.trim() ?? '';
+    final port = int.tryParse(uri.queryParameters['port']?.trim() ?? '');
+    if (host.isEmpty || port == null || port < 1024 || port > 65535) {
+      return null;
+    }
+    final name = uri.queryParameters['name']?.trim();
+    final id = uri.queryParameters['id']?.trim();
+    final code = uri.queryParameters['code']?.trim();
+    return (
+      baseUrl: 'http://$host:$port',
+      serverId: id != null && id.isNotEmpty ? id : null,
+      name: name != null && name.isNotEmpty ? name : null,
+      accessCode: code != null && code.isNotEmpty ? code : null,
+    );
+  }
 }

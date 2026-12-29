@@ -26,6 +26,7 @@ void main() {
 
     expect(snapshot.backgroundRunAllowed, isTrue);
     expect(snapshot.notificationsAllowed, isTrue);
+    expect(snapshot.exactAlarmsAllowed, isTrue);
     expect(snapshot.manageFilesAllowed, isTrue);
     expect(snapshot.overlayAllowed, isFalse);
     expect(snapshot.updateInstallsAllowed, isFalse);

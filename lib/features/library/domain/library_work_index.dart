@@ -1,6 +1,8 @@
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/music_track.dart';
 
+const int libraryWorkPreparationVersion = 2;
+
 enum LibraryWorkEntryKind { folder, audio, video, text, image }
 
 final class LibraryWorkEntry {
@@ -43,7 +45,7 @@ final class LibraryWorkRecord {
     required this.sourceFingerprint,
     this.coverPath,
     this.thumbnailPath,
-    this.preparationVersion = 1,
+    this.preparationVersion = libraryWorkPreparationVersion,
     this.generation = 0,
     List<LibraryWorkEntry> entries = const [],
     this.detail,

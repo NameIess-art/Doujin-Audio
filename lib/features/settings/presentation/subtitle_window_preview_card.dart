@@ -163,8 +163,11 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                 ),
                 Padding(
                   padding: widget.compact
-                      ? const EdgeInsets.symmetric(horizontal: 12, vertical: 8)
-                      : const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                      ? const EdgeInsets.symmetric(
+                          horizontal: AppSpacing.sm,
+                          vertical: AppSpacing.xs,
+                        )
+                      : AppControlMetrics.cardContentPadding,
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,7 +215,7 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
                             ),
                           ],
                         ),
-                        const SizedBox(height: 6),
+                        const SizedBox(height: AppSpacing.tight),
                       ],
                       Flexible(
                         child: Center(

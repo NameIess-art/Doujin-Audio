@@ -877,12 +877,15 @@ _ActiveFeedback _insertFeedback(
                                 ? null
                                 : remainingSeconds,
                             padding: hasAnyAction
-                                ? const EdgeInsets.fromLTRB(12, 3, 3, 3)
-                                : const EdgeInsets.fromLTRB(
-                                    10,
-                                    AppFeedbackSurface._verticalPadding,
-                                    14,
-                                    AppFeedbackSurface._verticalPadding,
+                                ? const EdgeInsets.fromLTRB(
+                                    AppSpacing.sm,
+                                    AppSpacing.xxs,
+                                    AppSpacing.xxs,
+                                    AppSpacing.xxs,
+                                  )
+                                : const EdgeInsets.symmetric(
+                                    horizontal: AppSpacing.sm,
+                                    vertical: AppFeedbackSurface._verticalPadding,
                                   ),
                             trailing: hasAnyAction
                                 ? Row(
@@ -1491,11 +1494,9 @@ class AppFeedbackSurface extends StatelessWidget {
     this.appearance,
     this.title,
     this.trailing,
-    this.padding = const EdgeInsets.fromLTRB(
-      10,
-      _verticalPadding,
-      14,
-      _verticalPadding,
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: AppSpacing.sm,
+      vertical: _verticalPadding,
     ),
     this.borderRadius,
     this.iconColor,
@@ -1617,7 +1618,7 @@ class AppFeedbackSurface extends StatelessWidget {
               fontWeight: isWindows ? FontWeight.w600 : FontWeight.w800,
             ),
           ),
-          const SizedBox(height: 1),
+          const SizedBox(height: AppSpacing.micro),
         ],
         Text(
           displayMessage,
@@ -1655,7 +1656,7 @@ class AppFeedbackSurface extends StatelessWidget {
         child: Row(
           children: [
             leadingIcon,
-            const SizedBox(width: 10),
+            const SizedBox(width: AppSpacing.xs),
             Expanded(
               child: Padding(
                 padding: EdgeInsets.symmetric(

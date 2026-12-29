@@ -2,6 +2,7 @@ import 'package:doujin_audio/features/work_collection/presentation/collection_pr
 import 'support/test_collection_store.dart';
 import 'dart:async';
 
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/immutable_collections.dart';
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
@@ -1030,7 +1031,7 @@ void main() {
           contentRect.left +
               LibraryLikeCardMetrics.coverHeight *
                   LibraryLikeCardMetrics.coverAspectRatio +
-              10,
+              AppSpacing.xs,
         );
         expect(titleRect.top, contentRect.top);
         final before = contentRect;
@@ -1787,6 +1788,36 @@ void main() {
         await tester.pump(const Duration(milliseconds: 300));
         expect(controller.searchQueries, isNot(contains('Disposed pending')));
         expect(tester.takeException(), isNull);
+      },
+      variant: TargetPlatformVariant({platform}),
+    );
+
+    testWidgets(
+      'ASMR category pill toggles sort only on reselection on $platform',
+      (tester) async {
+        final controller = _PresentationController(createTestAsmrServices());
+        final fixture = _categoryFixture(controller);
+        await _pumpCategory(tester, fixture, controller);
+        await _waitForPublishedWork(tester);
+
+        final label = fixture.languageProvider.tr('asmr_category_collected');
+        final recommendation = find.text(
+          fixture.languageProvider.tr('asmr_category_recommendation'),
+        );
+        const collected = AsmrCategoryType.collected;
+        await _tapAndSettle(tester, find.text('$label ↓'));
+        expect(controller.isAscending(collected), isTrue);
+        expect(find.text('$label ↑'), findsOneWidget);
+
+        await _tapAndSettle(tester, recommendation);
+        await _tapAndSettle(tester, recommendation);
+        expect(controller.isAscending(AsmrCategoryType.recommendation), isFalse);
+        await _tapAndSettle(tester, find.text('$label ↑'));
+        expect(controller.isAscending(collected), isTrue);
+        await _tapAndSettle(tester, find.text('$label ↑'));
+        expect(controller.isAscending(collected), isFalse);
+        expect(find.text('$label ↓'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox.shrink());
       },
       variant: TargetPlatformVariant({platform}),
     );

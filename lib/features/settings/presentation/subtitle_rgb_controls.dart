@@ -51,6 +51,7 @@ class SubtitleRgbControls extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isAndroid = theme.platform == TargetPlatform.android;
     final tokens = AppDesignTokens.of(context);
     final color = currentColor ?? defaultColor;
     final r = (color.r * 255).round();
@@ -75,7 +76,7 @@ class SubtitleRgbControls extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 40),
+          constraints: BoxConstraints(minHeight: isAndroid ? 32 : 28),
           child: Row(
             children: [
               Expanded(child: Text(label, style: labelStyle)),
@@ -86,17 +87,20 @@ class SubtitleRgbControls extends StatelessWidget {
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
-              const SizedBox(width: 6),
+              const SizedBox(width: AppSpacing.tight),
               if (currentColor != null) ...[
                 IconButton(
                   style: appCompactIconButtonStyle(
+                    size: AppControlMetrics.compactIconButtonSize,
+                    iconSize: AppControlMetrics.buttonIconSize,
+                    platform: theme.platform,
                     foregroundColor: cs.onSurfaceVariant,
                   ),
                   icon: const Icon(Icons.restart_alt_rounded),
                   onPressed: onReset,
                   tooltip: resetTooltip,
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: AppSpacing.xxs),
               ],
               Container(
                 width: 24,
@@ -110,10 +114,10 @@ class SubtitleRgbControls extends StatelessWidget {
             ],
           ),
         ),
-        const SizedBox(height: 6),
+        if (!isAndroid) const SizedBox(height: AppSpacing.tight),
         Wrap(
-          spacing: 4,
-          runSpacing: 4,
+          spacing: isAndroid ? 0 : 4,
+          runSpacing: isAndroid ? 0 : 4,
           children: [
             for (final preset in _subtitleColorPresets)
               _SubtitleColorPresetDot(
@@ -138,7 +142,7 @@ class SubtitleRgbControls extends StatelessWidget {
               ),
           ],
         ),
-        const SizedBox(height: 6),
+        if (!isAndroid) const SizedBox(height: 4),
         channel('R', r, (v) => Color.fromARGB(a, v, g, b)),
         channel('G', g, (v) => Color.fromARGB(a, r, v, b)),
         channel('B', b, (v) => Color.fromARGB(a, r, g, v)),
@@ -181,7 +185,9 @@ class _SubtitleColorPresetDot extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: onTap,
             child: SizedBox.square(
-              dimension: 40,
+              dimension: Theme.of(context).platform == TargetPlatform.android
+                  ? 40
+                  : 30,
               child: Center(
                 child: AnimatedContainer(
                   duration: tokens.motionFast,
@@ -337,21 +343,28 @@ class _RgbSliderRowState extends State<_RgbSliderRow> {
           child: MergeSemantics(
             child: Semantics(
               label: channel,
-              child: Slider(
-                activeColor: Color.lerp(widget.cs.primary, channelAccent, 0.45),
-                semanticFormatterCallback: (value) => value.round().toString(),
-                value: widget.value.toDouble(),
-                max: 255,
-                divisions: 255,
-                onChangeStart: (_) {
-                  _submit();
-                  _focusNode.unfocus();
-                  widget.onChangeStart();
-                },
-                onChanged: widget.onChanged,
-                onChangeEnd: (_) {
-                  widget.onChangeEnd();
-                },
+              child: SizedBox(
+                height: isAndroid ? 38 : 28,
+                child: Slider(
+                  activeColor: Color.lerp(
+                    widget.cs.primary,
+                    channelAccent,
+                    0.45,
+                  ),
+                  semanticFormatterCallback: (value) => value.round().toString(),
+                  value: widget.value.toDouble(),
+                  max: 255,
+                  divisions: 255,
+                  onChangeStart: (_) {
+                    _submit();
+                    _focusNode.unfocus();
+                    widget.onChangeStart();
+                  },
+                  onChanged: widget.onChanged,
+                  onChangeEnd: (_) {
+                    widget.onChangeEnd();
+                  },
+                ),
               ),
             ),
           ),

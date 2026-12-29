@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/localization/app_language_provider.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
+import '../../../../app/theme/app_styles.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -125,6 +126,8 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
+    final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+    final rowSpacing = isAndroid ? AppSpacing.xxs : AppSpacing.sm;
     final i18n = ProviderScope.containerOf(
       context,
       listen: false,
@@ -196,7 +199,7 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
                                     crossAxisAlignment:
                                         CrossAxisAlignment.stretch,
                                     children: [
-                                      const SizedBox(height: 12),
+                                      SizedBox(height: rowSpacing),
                                       SegmentedButton<bool>(
                                         key: const ValueKey(
                                           'loop_mode_pause_after_round_row',
@@ -225,7 +228,7 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
                                           });
                                         },
                                       ),
-                                      const SizedBox(height: 12),
+                                      SizedBox(height: rowSpacing),
                                       SegmentedButton<bool>(
                                         key: const ValueKey(
                                           'loop_mode_scope_row',
@@ -263,7 +266,7 @@ class _LoopModeSheetState extends ConsumerState<LoopModeSheet> {
                                         },
                                         expandedInsets: EdgeInsets.zero,
                                       ),
-                                      const SizedBox(height: 12),
+                                      SizedBox(height: rowSpacing),
                                       SegmentedButton<_PlaybackOption>(
                                         key: const ValueKey(
                                           'loop_mode_playback_row',

@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../media/search_query_utils.dart';
+import '../ui/app_styles.dart';
 
 /// Carries the active search terms down to text widgets that highlight them.
 class SearchHighlightScope extends InheritedWidget {
@@ -195,7 +196,10 @@ class _RenderRoundedSearchHighlights extends RenderProxyBox {
         final rect = box.toRect().intersect(bounds);
         if (rect.isEmpty) continue;
         canvas.drawRRect(
-          RRect.fromRectAndRadius(rect.shift(offset), const Radius.circular(4)),
+          RRect.fromRectAndRadius(
+            rect.shift(offset),
+            const Radius.circular(AppRadius.micro),
+          ),
           paint,
         );
       }

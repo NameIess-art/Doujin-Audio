@@ -52,7 +52,12 @@ internal data class NativeAudioEffects(
     val channelSwapEnabled: Boolean = false,
     val volumeNormalizationEnabled: Boolean = false,
     val panning: Float = 0f,
-    val frontBack: Float = 0f
+    val frontBack: Float = 0f,
+    val pitch: Float = 1f,
+    val stereoWidth: Float = 1f,
+    val peakLimiterEnabled: Boolean = false,
+    val autoOrbitEnabled: Boolean = false,
+    val autoOrbitSpeed: Float = 1f
 )
 
 internal const val NOISE_REDUCTION_LOW_RUMBLE_CUTOFF_HZ = 90
@@ -324,6 +329,7 @@ internal class NativePlaybackSession(
     }
 
     fun releasePlayer() {
+        cancelAbLoopMessage()
         _player?.let { p ->
             capturePlayerState(p)
             releasedPlayerError = p.playerError?.message
@@ -334,6 +340,54 @@ internal class NativePlaybackSession(
         lastSyncedAudioSessionId = C.AUDIO_SESSION_ID_UNSET
         _player = null
         temporarySpeed = null
+    }
+
+    private var abLoopStartMs: Long? = null
+    private var abLoopEndMs: Long? = null
+    private var abLoopMessage: androidx.media3.exoplayer.PlayerMessage? = null
+    private var abLoopGeneration: Int = 0
+
+    fun setAbLoop(startMs: Long?, endMs: Long?): Boolean {
+        abLoopGeneration++
+        cancelAbLoopMessage()
+        if (startMs == null || endMs == null || endMs <= startMs || startMs < 0L) {
+            abLoopStartMs = null
+            abLoopEndMs = null
+            return true
+        }
+        abLoopStartMs = startMs
+        abLoopEndMs = endMs
+        scheduleAbLoopMessage()
+        return _player != null
+    }
+
+    private fun cancelAbLoopMessage() {
+        val existing = abLoopMessage ?: return
+        abLoopMessage = null
+        runCatching { existing.cancel() }
+    }
+
+    private fun scheduleAbLoopMessage() {
+        val player = _player ?: return
+        val start = abLoopStartMs ?: return
+        val end = abLoopEndMs ?: return
+        if (end <= start) return
+        val generation = abLoopGeneration
+        cancelAbLoopMessage()
+        abLoopMessage = player.createMessage { _, _ ->
+            if (abLoopGeneration != generation) return@createMessage
+            val livePlayer = _player ?: return@createMessage
+            val liveStart = abLoopStartMs ?: return@createMessage
+            val liveEnd = abLoopEndMs ?: return@createMessage
+            if (liveEnd > liveStart) {
+                livePlayer.seekTo(liveStart)
+                refreshProgressAnchor()
+            }
+        }
+            .setLooper(player.applicationLooper)
+            .setPosition(end)
+            .setDeleteAfterDelivery(false)
+            .send()
     }
 
     fun matchesReusableQueueItem(index: Int, uri: String, explicitPath: String?): Boolean {
@@ -534,16 +588,24 @@ internal class NativePlaybackSession(
         audioEffects.syncLoudnessEnhancer(player.audioSessionId, volume)
     }
 
+    private var softTransitionMultiplier: Float = 1f
+
+    fun applySoftTransitionMultiplier(multiplier: Float) {
+        softTransitionMultiplier = multiplier.coerceIn(0f, 1f)
+        playerOrNull()?.let(::applyEffectiveVolumeToPlayer)
+    }
+
     private fun applyEffectiveVolumeToPlayer(player: ExoPlayer) {
         player.volume = effectiveNativePlaybackVolume(
             playerVolume = PlaybackVolumeMapper.playerVolume(volume),
-            fadeMultiplier = fadeMultiplier,
+            fadeMultiplier = (fadeMultiplier * softTransitionMultiplier).coerceIn(0f, 1f),
             focusDuckMultiplier = focusDuckMultiplier
         )
     }
 
     private fun applySpeedToPlayer(player: ExoPlayer) {
-        player.playbackParameters = PlaybackParameters(effectiveSpeed())
+        val pitch = audioEffects.pitch.takeIf { it.isFinite() }?.coerceIn(0.5f, 2.0f) ?: 1f
+        player.playbackParameters = PlaybackParameters(effectiveSpeed(), pitch)
     }
 
     private fun effectiveSpeed(): Float = temporarySpeed ?: normalizeSpeed(speed)
@@ -669,6 +731,10 @@ internal class NativePlaybackSession(
 
     private fun applyAudioEffectsToPlayer(player: ExoPlayer) {
         audioEffects.applyToPlayer(player)
+        applySpeedToPlayer(player)
+        if (abLoopStartMs != null && abLoopEndMs != null && abLoopMessage == null) {
+            scheduleAbLoopMessage()
+        }
     }
 
     private fun audioProcessors(): Array<AudioProcessor> {
@@ -1067,11 +1133,19 @@ internal class NativePlaybackSession(
             isTemporary = isTemporary,
             completed = p?.let { it.playbackState == Player.STATE_ENDED } ?: (lastPlaybackState == "completed"),
             frontBack = audioEffects.frontBack,
-            discardedQueuePrefix = discardedQueuePrefix
+            discardedQueuePrefix = discardedQueuePrefix,
+            pitch = audioEffects.pitch,
+            stereoWidth = audioEffects.stereoWidth,
+            peakLimiterEnabled = audioEffects.peakLimiterEnabled,
+            autoOrbitEnabled = audioEffects.autoOrbitEnabled,
+            autoOrbitSpeed = audioEffects.autoOrbitSpeed
         )
     }
 
     fun onMediaItemTransition() {
+        cancelAbLoopMessage()
+        abLoopStartMs = null
+        abLoopEndMs = null
         val player = _player ?: return
         val index = player.currentMediaItemIndex
         if (index in 1 until queue.size &&

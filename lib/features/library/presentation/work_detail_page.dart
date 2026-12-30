@@ -2004,11 +2004,9 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
         final collectIcon = collected
             ? Icons.star_rounded
             : Icons.star_border_rounded;
-        return Align(
-          alignment: AlignmentDirectional.centerStart,
-          child: WorkDetailActionBar(
-            key: const ValueKey('work_detail_action_bar'),
-            items: [
+        return WorkDetailActionBar(
+          key: const ValueKey('work_detail_action_bar'),
+          items: [
             button(
               key: ValueKey(
                 remote == null
@@ -2094,8 +2092,7 @@ class _WorkDetailPageState extends ConsumerState<WorkDetailPage>
                     itemBuilder: buildWebsiteEntry,
                   ),
             ),
-            ],
-          ),
+          ],
         );
       },
     );

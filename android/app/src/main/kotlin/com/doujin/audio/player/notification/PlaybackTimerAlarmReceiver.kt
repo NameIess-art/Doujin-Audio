@@ -204,6 +204,9 @@ object PlaybackTimerAlarmScheduler {
         stopAfterCurrentTrack: Boolean,
         cancelTrackStop: Boolean = true
     ) {
+        if (autoResumeAtMs != null &&
+            NativePlaybackStateStore.hasCompletedAutoResume(context, generation, autoResumeAtMs)
+        ) return
         if (cancelTrackStop && (timerEndsAtWallClockMs != null || pausedSessionIds.isEmpty() || !stopAfterCurrentTrack)) {
             NativePlaybackService.controller()?.cancelTimerStopAfterCurrentTrack()
         }
@@ -273,6 +276,21 @@ object PlaybackTimerAlarmScheduler {
             cancelAlarm(context, actionTimerExpired, timerRequestCode)
             cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
             NativePlaybackStateStore.clearTimerRuntimeState(context)
+            return
+        }
+
+        if (runtimeState.autoResumeAtMs != null &&
+            NativePlaybackStateStore.hasCompletedAutoResume(
+                context,
+                runtimeState.generation,
+                runtimeState.autoResumeAtMs
+            )
+        ) {
+            cancelAlarm(context, actionTimerExpired, timerRequestCode)
+            cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
+            NativePlaybackStateStore.clearTimerRuntimeState(context)
+            NativePlaybackStateStore.clearPausedSessionIds(context)
+            NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
             return
         }
 
@@ -579,6 +597,11 @@ object PlaybackTimerAlarmScheduler {
                     complete(resultStale)
                     return@restoreSessionsForTimer
                 }
+                val deadline = checkNotNull(current.autoResumeAtMs)
+                if (NativePlaybackStateStore.hasCompletedAutoResume(appContext, current.generation, deadline)) {
+                    complete(resultStale)
+                    return@restoreSessionsForTimer
+                }
                 val resumeIds = currentTargets(pausedSessionIds, current)
                 val resumeResult = try {
                     resumeIds.takeIf { it.isNotEmpty() }?.let(service::resumeSessionsForTimer)
@@ -586,6 +609,10 @@ object PlaybackTimerAlarmScheduler {
                     logWarn(appContext, "auto_resume_failed", error)
                     complete(resultFailed)
                     return@restoreSessionsForTimer
+                }
+                // Publish before yielding main so a concurrent alarm or Flutter request cannot replay it.
+                if (resumeResult?.audioFocusDenied != true) {
+                    NativePlaybackStateStore.recordCompletedAutoResume(appContext, current.generation, deadline)
                 }
                 executeOnTimerExecutor {
                     val outcome = try {

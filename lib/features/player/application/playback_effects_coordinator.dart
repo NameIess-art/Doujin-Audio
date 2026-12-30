@@ -484,11 +484,25 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
     PlaybackSession session,
     NativeAudioEffects audioEffects,
   ) async {
+    final initialTrackPath = session.currentTrackPath;
+    final initialLoadGen = session.loadGeneration;
+    final initialCommandGen = session.playbackCommandGeneration;
+    final initialTransportId = session.transportCommandId;
+    bool isSessionStillCurrent() =>
+        identical(_service.sessions[session.id], session) &&
+        PathMatcher.equalsNormalized(
+          session.currentTrackPath,
+          initialTrackPath,
+        ) &&
+        session.loadGeneration == initialLoadGen &&
+        session.playbackCommandGeneration == initialCommandGen &&
+        session.transportCommandId == initialTransportId;
+
     final shouldKeepPlaying = session.effectivePlaying;
     final loadedPath = session.loadedPath;
     final needsPrepare =
         loadedPath == null ||
-        !PathMatcher.equalsNormalized(loadedPath, session.currentTrackPath);
+        !PathMatcher.equalsNormalized(loadedPath, initialTrackPath);
     if (needsPrepare && !shouldKeepPlaying) {
       return const NativeSuccess();
     }
@@ -499,12 +513,20 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
       }
       await commandPort.prepareSession(
         session,
-        nextPath: session.currentTrackPath,
+        nextPath: initialTrackPath,
         autoPlay: shouldKeepPlaying,
       );
-      if (!_service.sessions.containsKey(session.id)) {
+      if (!identical(_service.sessions[session.id], session)) {
         return const NativeFailure(
           'Session removed before audio effects sync.',
+        );
+      }
+      if (!PathMatcher.equalsNormalized(
+        session.currentTrackPath,
+        initialTrackPath,
+      )) {
+        return const NativeFailure(
+          'Session track changed before audio effects sync.',
         );
       }
       if (session.loadedPath == null) {
@@ -517,23 +539,33 @@ extension PlaybackEffectsCoordinator on PlaybackFacade {
       session.id,
       audioEffects,
     );
-    if (response.isOk ||
-        needsPrepare ||
-        !_service.sessions.containsKey(session.id)) {
+    if (response.isOk || needsPrepare || !isSessionStillCurrent()) {
       return response;
     }
 
-    session.loadedPath = null;
+    // Re-evaluate current playback intent instead of reusing stale pre-await
+    // autoplay state so a concurrent pause, track switch, or session replacement
+    // can never be restarted by effects-sync recovery.
+    final currentAutoPlay = session.effectivePlaying;
+    if (!currentAutoPlay) {
+      return response;
+    }
     final commandPort = _commandPort;
     if (commandPort == null) return response;
-    await commandPort.prepareSession(
+    session.loadedPath = null;
+    final prepared = await commandPort.prepareSession(
       session,
-      nextPath: session.currentTrackPath,
-      autoPlay: shouldKeepPlaying,
+      nextPath: initialTrackPath,
+      autoPlay: currentAutoPlay,
       showLoading: false,
     );
-    if (session.loadedPath == null ||
-        !_service.sessions.containsKey(session.id)) {
+    if (!prepared ||
+        session.loadedPath == null ||
+        !identical(_service.sessions[session.id], session) ||
+        !PathMatcher.equalsNormalized(
+          session.currentTrackPath,
+          initialTrackPath,
+        )) {
       return response;
     }
     response = await nativeRepository.setAudioEffects(session.id, audioEffects);

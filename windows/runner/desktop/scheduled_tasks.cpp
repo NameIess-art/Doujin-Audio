@@ -1,4 +1,5 @@
 #include "scheduled_tasks.h"
+#include "async_reply_notifier.h"
 #include <windows.h>
 #include <taskschd.h>
 #include <comdef.h>
@@ -297,7 +298,7 @@ struct ScheduledTasks::State {
   std::optional<std::pair<int64_t, int64_t>> last_synced_seconds;
   bool stopping = false;
   bool worker_running = false;
-  bool reply_posted = false;
+  AsyncReplyNotifier replies;
 
   static void CALLBACK RunWorker(PTP_CALLBACK_INSTANCE instance, void* context) {
     CallbackMayRunLong(instance);
@@ -338,7 +339,7 @@ struct ScheduledTasks::State {
           error = e.what();
         }
         {
-          std::lock_guard<std::mutex> lock(mutex);
+          std::unique_lock<std::mutex> lock(mutex);
           if (error.empty()) {
             last_synced_seconds = request->seconds_key;
           } else {
@@ -351,31 +352,7 @@ struct ScheduledTasks::State {
           request->error = std::move(error);
           request->error_code = std::move(error_code);
           request->completed = true;
-        }
-        bool posted = false;
-        bool aborted = false;
-        for (int attempt = 0; attempt < 200; ++attempt) {
-          {
-            std::lock_guard<std::mutex> lock(mutex);
-            if (stopping || !window || reply_posted) {
-              aborted = true;
-              break;
-            }
-            if (PostMessage(window, kReply, 0, 0)) {
-              reply_posted = true;
-              posted = true;
-              break;
-            }
-            if (GetLastError() == ERROR_INVALID_WINDOW_HANDLE) {
-              aborted = true;
-              break;
-            }
-          }
-          Sleep(10);
-        }
-        if (!posted && !aborted) {
-          OutputDebugStringW(
-              L"DoujinAudio: ScheduledTasks failed to post reply message after 200 attempts\n");
+          replies.NotifyFromWorker(lock, window, kReply);
         }
       }
     }
@@ -464,7 +441,7 @@ void ScheduledTasks::Reply() {
   std::vector<std::shared_ptr<State::Request>> replies;
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
-    state_->reply_posted = false;
+    state_->replies.BeginDrainLocked();
     auto& pending = state_->pending;
     for (auto it = pending.begin(); it != pending.end();) {
       if ((*it)->completed) {

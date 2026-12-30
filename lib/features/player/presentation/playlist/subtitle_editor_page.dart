@@ -69,6 +69,28 @@ class SubtitleEditorPage extends ConsumerStatefulWidget {
   ConsumerState<SubtitleEditorPage> createState() => _SubtitleEditorPageState();
 }
 
+class _InlineCueEdit {
+  _InlineCueEdit(this.index, this.initial, {this.focusSource = false}) {
+    final original = initial.originalText;
+    if (original != null &&
+        (initial.text == original || initial.text.startsWith('$original\n'))) {
+      source = original;
+      text = initial.text == original
+          ? ''
+          : initial.text.substring(original.length + 1);
+    } else {
+      text = initial.text;
+    }
+  }
+
+  final int index;
+  final SubtitleCue initial;
+  final bool focusSource;
+  String? source;
+  late String text;
+  bool recorded = false;
+}
+
 class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   static final RegExp _lineBreakPattern = RegExp(r'\r?\n');
   static final RegExp _fullTimePattern = RegExp(
@@ -80,6 +102,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   static const int _maxHistoryDepth = 30;
 
+  final _inlineFocus = FocusNode();
   final ScrollController _scrollController = WindowsSmoothScrollController();
   final List<_SubtitleHistoryEntry> _undoStack = <_SubtitleHistoryEntry>[];
   final List<_SubtitleHistoryEntry> _redoStack = <_SubtitleHistoryEntry>[];
@@ -88,6 +111,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   int _scrollSearchGeneration = 0;
   SubtitleTrack? _sourceTrack;
   List<SubtitleCue>? _cues;
+  _InlineCueEdit? _editing;
   bool _saving = false;
   bool _dirty = false;
   bool _pendingResetOffset = false;
@@ -121,7 +145,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   bool _isCueInvalidAt(List<SubtitleCue> cues, int index) {
     final cue = cues[index];
-    return cue.text.trim().isEmpty ||
+    return _needsText(cue) ||
         cue.start < Duration.zero ||
         cue.end <= cue.start ||
         (!_hasSameTiming && index > 0 && cue.start < cues[index - 1].end);
@@ -151,6 +175,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   @override
   void dispose() {
+    _inlineFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -180,6 +205,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   }
 
   void _setSourceTrack(SubtitleTrack? track) {
+    _editing = null;
     _sourceTrack = track;
     _cues = track?.cues ?? <SubtitleCue>[];
     _hasSameTiming = track != null;
@@ -218,6 +244,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       _redoStack.removeAt(0);
     }
     setState(() {
+      _editing = null;
       _cues = List<SubtitleCue>.of(previous.cues);
       _dirty = previous.dirty;
       _pendingResetOffset = previous.resetOffset;
@@ -240,6 +267,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       _undoStack.removeAt(0);
     }
     setState(() {
+      _editing = null;
       _cues = List<SubtitleCue>.of(next.cues);
       _dirty = next.dirty;
       _pendingResetOffset = next.resetOffset;
@@ -480,6 +508,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
 
   void _editCues(void Function(List<SubtitleCue>) edit) {
     setState(() {
+      _editing = null;
       _pushUndoSnapshot();
       edit(_mutableCues());
       _editGeneration++;
@@ -488,110 +517,117 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     });
   }
 
-  Future<void> _editText(int index, SubtitleCue cue) async {
-    if (_saving || _resolveCueIndex(index, cue) < 0) return;
-    final generation = _saveGeneration;
+  bool _needsText(SubtitleCue cue) =>
+      cue.text.trim().isEmpty || cue.originalText == '';
+
+  void _updateText(_InlineCueEdit edit) {
+    if (!identical(edit, _editing) || _saving) return;
     String normalizeLines(String value) => value
         .split(_lineBreakPattern)
         .map((line) => line.trim())
         .where((line) => line.isNotEmpty)
         .join('\n');
 
-    var text = cue.text;
-    final original = cue.originalText;
-    final bilingual =
-        original != null &&
-        original.trim().isNotEmpty &&
-        (cue.text == original || cue.text.startsWith('$original\n'));
-    var originalText = bilingual ? original : '';
-    var translatedText = bilingual && cue.text != original
-        ? cue.text.substring(original.length + 1)
-        : '';
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
-    Widget textField(
-      String initial,
-      ValueChanged<String> onChanged, {
-      ValueKey<String>? labelKey,
-      bool autofocus = false,
-    }) => TextFormField(
-      contextMenuBuilder: buildAppEditableTextMenu,
-      key: labelKey,
-      initialValue: initial,
-      onChanged: onChanged,
-      autofocus: autofocus,
-      minLines: 2,
-      maxLines: 8,
-      decoration: labelKey == null
-          ? InputDecoration(hintText: i18n.tr('subtitle_edit_text'))
-          : InputDecoration(labelText: i18n.tr(labelKey.value)),
-    );
-    final header = AppEditPanelHeader(
-      title: i18n.tr('subtitle_edit_text'),
-      icon: Icons.edit_note_rounded,
-    );
-    final next = await showAppInputPanel<({String text, String? originalText})>(
-      context: context,
-      header: header,
-      preferredHeight: bilingual ? 320 : 240,
-      builder: (context, height) => AppEditPanelForm(
-        height: height,
-        header: header,
-        fields: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            if (bilingual) ...[
-              textField(
-                originalText,
-                (value) => originalText = value,
-                labelKey: const ValueKey('subtitle_original_text'),
-                autofocus: true,
-              ),
-              const SizedBox(height: 16),
-              textField(
-                translatedText,
-                (value) => translatedText = value,
-                labelKey: const ValueKey('subtitle_translated_text'),
-              ),
-            ] else
-              textField(cue.text, (value) => text = value, autofocus: true),
-          ],
-        ),
-        cancelLabel: i18n.tr('cancel'),
-        submitLabel: i18n.tr('save'),
-        onCancel: () => Navigator.pop(context),
-        onSubmit: () {
-          final source = normalizeLines(originalText);
-          final translated = normalizeLines(translatedText);
-          var combined = text.trim();
-          if (bilingual) {
-            combined = translated.isEmpty ? source : '$source\n$translated';
-          }
-          if (combined.isEmpty || (bilingual && source.isEmpty)) return;
-          Navigator.pop(context, (
-            text: combined,
-            originalText: bilingual ? source : null,
-          ));
-        },
-      ),
-    );
-    if (!mounted ||
-        _saving ||
-        generation != _saveGeneration ||
-        next == null ||
-        (next.text == cue.text && next.originalText == cue.originalText)) {
-      return;
-    }
-    final currentIndex = _resolveCueIndex(index, cue);
-    if (currentIndex < 0) return;
-    _editCues((cues) {
-      cues[currentIndex] = SubtitleCue(
+    final source = edit.source == null ? null : normalizeLines(edit.source!);
+    final translation = source == null
+        ? edit.text.trim()
+        : normalizeLines(edit.text);
+    final text = source == null
+        ? translation
+        : translation.isEmpty
+        ? source
+        : '$source\n$translation';
+    final cue = _cues![edit.index];
+    if (cue.text == text && cue.originalText == source) return;
+    setState(() {
+      if (edit.recorded &&
+          text == edit.initial.text &&
+          source == edit.initial.originalText) {
+        _mutableCues()[edit.index] = edit.initial;
+        _dirty = _undoStack.removeLast().dirty;
+        edit.recorded = false;
+        _editGeneration++;
+        _recomputeCuesValid();
+        return;
+      }
+      final firstChange = !edit.recorded;
+      if (firstChange) {
+        _pushUndoSnapshot();
+        edit.recorded = true;
+      }
+      final next = SubtitleCue(
         start: cue.start,
         end: cue.end,
-        text: next.text,
-        originalText: next.originalText,
+        text: text,
+        originalText: source,
         assSourceLine: cue.assSourceLine,
       );
+      _mutableCues()[edit.index] = next;
+      _editGeneration++;
+      _dirty = true;
+      if (firstChange || _needsText(next) != _needsText(cue)) {
+        _recomputeCuesValid();
+      }
     });
+  }
+
+  Widget _inlineText(_InlineCueEdit edit) {
+    final i18n = ref.read(appLanguageProviderInstanceProvider);
+    final bilingual = edit.source != null;
+    Widget field({required bool original}) {
+      final label = original
+          ? 'subtitle_original_text'
+          : 'subtitle_translated_text';
+      return TextFormField(
+        key: bilingual ? ValueKey(label) : null,
+        initialValue: original ? edit.source : edit.text,
+        focusNode: original == (bilingual && edit.focusSource) ? _inlineFocus : null,
+        contextMenuBuilder: buildAppEditableTextMenu,
+        maxLines: null,
+        keyboardType: TextInputType.multiline,
+        style: Theme.of(context).textTheme.bodyMedium,
+        decoration: InputDecoration(
+          isDense: true,
+          filled: false,
+          contentPadding: EdgeInsets.zero,
+          border: InputBorder.none,
+          enabledBorder: InputBorder.none,
+          focusedBorder: InputBorder.none,
+          labelText: bilingual ? i18n.tr(label) : null,
+          hintText: bilingual ? null : i18n.tr('subtitle_new_text'),
+        ),
+        onChanged: (value) {
+          if (original) {
+            edit.source = value;
+          } else {
+            edit.text = value;
+          }
+          _updateText(edit);
+        },
+      );
+    }
+
+    return TextFieldTapRegion(
+      key: ValueKey('subtitle_text_${edit.index}'),
+      onTapUpOutside: (_) {
+        if (mounted && identical(_editing, edit)) {
+          setState(() => _editing = null);
+        }
+      },
+      child: Padding(
+        padding: AppControlMetrics.cardContentPadding,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            field(original: false),
+            if (bilingual) ...[
+              const SizedBox(height: AppSpacing.sm),
+              field(original: true),
+            ],
+          ],
+        ),
+      ),
+    );
   }
 
   (Duration, Duration) _suggestedRangeForIndex(int index) {
@@ -615,6 +651,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     if (_saving) return;
     final resolvedIndex = _resolveCueIndex(index, cue);
     if (resolvedIndex < 0) return;
+    if (_editing != null) setState(() => _editing = null);
     final generation = _saveGeneration;
     final (startTime, endTime) = cue.end > cue.start
         ? (cue.start, cue.end)
@@ -764,6 +801,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     final deleteUndoGen = _undoGeneration;
     late final int deleteEditGen;
     setState(() {
+      _editing = null;
       _pushUndoSnapshot();
       if (_cues!.length == 1) {
         // The outgoing list can still build its final row while fading.
@@ -944,6 +982,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
   Future<bool> _save() async {
     if (!_canSave) return false;
     setState(() {
+      _editing = null;
       _saving = true;
       _saveGeneration++;
     });
@@ -1139,7 +1178,21 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
     Widget buildCue(BuildContext context, List<SubtitleCue> cues, int index) {
       final cue = cues[index];
       final lines = cue.displayLines;
-      final needsText = cue.text.trim().isEmpty;
+      final needsText = _needsText(cue);
+      final edit = _editing?.index == index ? _editing : null;
+      void beginEditing({bool source = false}) {
+        if (!_isEditable || _saving) return;
+        final next = _InlineCueEdit(
+          index,
+          cue,
+          focusSource: source || lines.original == null,
+        );
+        setState(() => _editing = next);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted && identical(_editing, next)) _inlineFocus.requestFocus();
+        });
+      }
+
       final needsTime = cue.end <= cue.start;
       final hasOverlap =
           !_hasSameTiming && index > 0 && cue.start < cues[index - 1].end;
@@ -1150,22 +1203,28 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       void insertAbove() => _insertRelative(index, cue, after: false);
       void remove() => _deleteCue(index, cue);
       final radius = BorderRadius.circular(tokens.radiusCard);
+      final timeRadius = BorderRadius.circular(tokens.radiusSmall);
       final textTheme = Theme.of(context).textTheme;
       final errorStyle = TextStyle(color: cs.error);
       final hintColor = showErrorHighlight ? cs.error : cs.onSurfaceVariant;
       final deleteLabel = i18n.tr('subtitle_delete_cue');
       final belowLabel = i18n.tr('subtitle_add_below');
       final aboveLabel = i18n.tr('subtitle_add_above');
+      final surface = edit == null
+          ? cs.surfaceContainerLow
+          : Color.alphaBlend(appChipSelectedFill(cs), cs.surfaceContainerLow);
       final cardSurface = Material(
-        color: cs.surfaceContainerLow,
+        key: ValueKey('subtitle_card_$index'),
+        color: surface,
         shape: RoundedRectangleBorder(
           borderRadius: radius,
           side: showErrorHighlight
-              ? BorderSide(
-                  color: cs.error.withValues(alpha: 0.75),
-                  width: 1.5,
-                )
-              : BorderSide(color: appOverlayBorderColor(cs, tokens)),
+              ? BorderSide(color: cs.error.withValues(alpha: 0.75), width: 1.5)
+              : BorderSide(
+                  color: edit != null
+                      ? cs.primary
+                      : appOverlayBorderColor(cs, tokens),
+                ),
         ),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -1173,54 +1232,61 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
             Row(
               children: [
                 Expanded(
-                  child: AppEntryInkWell(
-                    key: ValueKey('subtitle_text_$index'),
-                    borderRadius: radius,
-                    onTap: (!_isEditable || _saving)
-                        ? null
-                        : () => _editText(index, cue),
-                    child: Padding(
-                      padding: AppControlMetrics.cardContentPadding,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            needsText
-                                ? i18n.tr('subtitle_new_text')
-                                : lines.primary,
-                            style: needsText
-                                ? TextStyle(color: hintColor)
-                                : null,
-                          ),
-                          if (lines.original case final original?) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              original,
-                              style: textTheme.bodyMedium?.copyWith(
-                                fontSize:
-                                    (textTheme.bodyMedium?.fontSize ?? 14) -
-                                    1.5,
-                                color: cs.onSurface.withValues(alpha: 0.78),
-                              ),
+                  child: edit != null
+                      ? _inlineText(edit)
+                      : AppEntryInkWell(
+                          key: ValueKey('subtitle_text_$index'),
+                          borderRadius: radius,
+                          onTap: !_isEditable || _saving ? null : beginEditing,
+                          child: Padding(
+                            padding: AppControlMetrics.cardContentPadding,
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  needsText
+                                      ? i18n.tr('subtitle_new_text')
+                                      : lines.primary,
+                                  style: needsText
+                                      ? TextStyle(color: hintColor)
+                                      : null,
+                                ),
+                                if (lines.original case final original?) ...[
+                                  const SizedBox(height: 4),
+                                  AppEntryInkWell(
+                                    borderRadius: radius,
+                                    onTap: !_isEditable || _saving
+                                        ? null
+                                        : () => beginEditing(source: true),
+                                    child: Text(
+                                      original,
+                                      style: textTheme.bodyMedium?.copyWith(
+                                        fontSize:
+                                            (textTheme.bodyMedium?.fontSize ??
+                                                14) -
+                                            1.5,
+                                        color: cs.onSurface.withValues(
+                                          alpha: 0.78,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
                             ),
-                          ],
-                        ],
-                      ),
-                    ),
-                  ),
+                          ),
+                        ),
                 ),
                 Padding(
                   padding: const EdgeInsets.all(AppSpacing.tight),
                   child: Material(
                     color: cs.surfaceContainerHighest,
-                    shape: const StadiumBorder(),
+                    shape: RoundedRectangleBorder(borderRadius: timeRadius),
                     clipBehavior: Clip.antiAlias,
                     child: AppEntryInkWell(
                       key: ValueKey('subtitle_time_$index'),
-                      borderRadius: BorderRadius.circular(
-                        tokens.radiusCapsule,
-                      ),
+                      borderRadius: timeRadius,
                       onTap: (!_isEditable || _saving)
                           ? null
                           : () => _editTime(index, cue),
@@ -1280,7 +1346,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
       );
       final Widget card = _isEditable
           ? SwipeRevealCard(
-              key: ObjectKey(cue),
+              key: ObjectKey(edit?.initial ?? cue),
               buildMenu: () => [
                 if (trackPath != null)
                   UnifiedMenuEntry<VoidCallback>.action(
@@ -1308,7 +1374,7 @@ class _SubtitleEditorPageState extends ConsumerState<SubtitleEditorPage> {
               ],
               enabled: !_saving,
               shape: RoundedRectangleBorder(borderRadius: radius),
-              closedColor: cs.surfaceContainerLow,
+              closedColor: surface,
               onRemove: remove,
               actionLabel: deleteLabel,
               removeTooltip: deleteLabel,

@@ -69,7 +69,8 @@ class _WindowsPlaybackSession {
   Future<void> applyAbLoop(NativePlayer platform, int queueIndex) async {
     final item = queue[queueIndex];
     if (abLoop?.key != _queueKey(item)) abLoop = null;
-    final loop = abLoop;
+    // Keep the requested range keyed to this track while mpv runs to EOF.
+    final loop = stopAfterCurrentTrack ? null : abLoop;
     final offset = referenceFor(item).startMs;
     String seconds(Duration point) => '${(offset + point.inMilliseconds) / 1000}';
     // Disarm the previous endpoint before changing an active range.
@@ -86,6 +87,7 @@ class _WindowsPlaybackSession {
   int index = 0;
   Duration position = Duration.zero;
   Duration? pendingStart;
+  String? requiredHeadphoneOutputId;
   double volume = 1, speed = 1, fade = 1;
   double? temporarySpeed;
   bool repeatOne = false,
@@ -105,6 +107,8 @@ class _WindowsPlaybackSession {
   int commandId = 0,
       retryAttempt = 0,
       generation = 0,
+      reuseRequestVersion = 0,
+      transportVersion = 0,
       retryGeneration = 0,
       idleReleaseGeneration = 0;
   Timer? stallTimer;

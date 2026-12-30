@@ -203,6 +203,20 @@ object NativePlaybackStateStore {
     internal fun loadTemporarySessions(): List<StoredNativePlaybackSession> = temporarySessions.values.toList()
     internal fun removeTemporarySession(sessionId: String) { temporarySessions.remove(sessionId) }
 
+    // Pending requests supersede older preparations without retiring the playable definition.
+    private val preparations = ConcurrentHashMap<String, Long>()
+
+    internal fun beginPreparation(sessionId: String): Long = synchronized(revisionLock) {
+        revisionSequence.incrementAndGet().also { preparations[sessionId] = it }
+    }
+
+    internal fun isCurrentPreparation(sessionId: String, generation: Long): Boolean =
+        preparations[sessionId] == generation
+
+    internal fun finishPreparation(sessionId: String, generation: Long) {
+        preparations.remove(sessionId, generation)
+    }
+
     internal fun sessionRevision(sessionId: String): Long =
         maxOf(clearedRevision.get(), definitionRevisions[sessionId] ?: 0L)
 
@@ -223,6 +237,7 @@ object NativePlaybackStateStore {
 
     internal fun invalidateSession(sessionId: String): Long = synchronized(revisionLock) {
         revisionSequence.incrementAndGet().also {
+            preparations.remove(sessionId)
             definitionRevisions[sessionId] = it
             synchronized(stagedLock) { stagedSessions.remove(sessionId) }
         }
@@ -230,6 +245,7 @@ object NativePlaybackStateStore {
 
     internal fun invalidateAllSessions(): Long = synchronized(revisionLock) {
         revisionSequence.incrementAndGet().also {
+            preparations.clear()
             definitionRevisions.clear()
             clearedRevision.set(it)
             synchronized(stagedLock) { stagedSessions.clear() }
@@ -375,6 +391,7 @@ object NativePlaybackStateStore {
     private const val keyPausedSessionIds = "paused_session_ids"
     private const val keyTimerCandidateSessionIds = "timer_candidate_session_ids"
     private const val keyTimerRuntimeState = "timer_runtime_state_v3"
+    private const val keyCompletedAutoResume = "completed_auto_resume_v1"
     private const val keyLastCompletedTimerGeneration = "last_completed_timer_generation_v1"
     private const val keyPlaybackBehavior = "playback_behavior_v1"
 
@@ -705,6 +722,15 @@ object NativePlaybackStateStore {
             .remove(keyTimerRuntimeState)
             .apply()
     }
+
+    internal fun recordCompletedAutoResume(context: Context, generation: Int, deadlineMs: Long) {
+        context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            .edit().putString(keyCompletedAutoResume, "$generation:$deadlineMs").apply()
+    }
+
+    internal fun hasCompletedAutoResume(context: Context, generation: Int, deadlineMs: Long): Boolean =
+        context.applicationContext.getSharedPreferences(preferencesName, Context.MODE_PRIVATE)
+            .getString(keyCompletedAutoResume, null) == "$generation:$deadlineMs"
 
     fun recordCompletedTimerGeneration(context: Context, generation: Int) = withTimerState {
         val owner = context.applicationContext

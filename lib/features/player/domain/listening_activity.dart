@@ -129,6 +129,10 @@ abstract interface class ListeningActivityDetailsRepository {
     required int limit,
   });
   Future<List<ListeningWorkDuration>> loadWorkDurationsForDate(DateTime date);
+  Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
+    DateTime? start,
+    DateTime? endExclusive,
+  });
   Future<double?> loadOtherDeviceShare();
   Future<void> removeHistoryEntries(Set<String>? keys);
 }

@@ -129,37 +129,96 @@ class AsmrDownloadTransferService {
     return stagingFile;
   }
 
+  // A first-time skip respects existing user files regardless of remote size.
+  // On resume, a previously saved output must still satisfy its byte contract.
+  Future<DownloadOutputInfo?> _inspectSkipTarget(
+    AsmrDownloadTaskSnapshot task,
+    PlannedDownloadFile item,
+    String target,
+  ) {
+    final saved =
+        task.completedFilePaths.contains(item.relativePath) &&
+        !task.skippedFilePaths.contains(item.relativePath);
+    return _outputs.inspectOutput(
+      target,
+      item.relativePath,
+      task: saved ? task : null,
+      plannedSize: saved ? item.size : 0,
+    );
+  }
+
   Future<_CommitOutcome> _commitStagedOutput({
+    required AsmrDownloadTaskSnapshot task,
+    required PlannedDownloadFile item,
     required File staging,
     required String workRootPath,
     required String relativePath,
     required String targetPath,
     required AsmrDownloadConflictPolicy conflictPolicy,
   }) async {
+    final id = task.work.workKey;
+    final fingerprint = await AsmrDownloadOutputStore.fingerprintFile(staging);
+    throwIfCancelled(id);
+    final skip = conflictPolicy == AsmrDownloadConflictPolicy.skip;
+    final prior = skip
+        ? await _inspectSkipTarget(task, item, targetPath)
+        : null;
+    if (prior?.valid == true) return _CommitOutcome.skipped;
+    final exists = skip
+        ? prior != null
+        : await _outputs.outputPathExists(targetPath);
+    final empty = prior?.length == 0;
+    var replaceTruncatedUnderSkip = false;
+    if (skip && exists && !empty) {
+      // Under skip policy, only replace a nonempty existing destination when
+      // its content is verified to be a truncated prefix of the newly
+      // downloaded staging file; preserve user-replaced files of any size.
+      replaceTruncatedUnderSkip = await _outputs.isTruncatedPrefixOfFile(
+        targetPath,
+        staging,
+        prior!.length,
+      );
+      if (!replaceTruncatedUnderSkip) {
+        return _CommitOutcome.skipped;
+      }
+    }
+    throwIfCancelled(id);
     if (PathMatcher.isContentUri(workRootPath)) {
       final copied = await _outputs.gateway.copyFileToFolder(
         sourcePath: staging.path,
         folder: workRootPath,
         relativePath: relativePath,
-        overwrite: conflictPolicy == AsmrDownloadConflictPolicy.overwrite,
+        overwrite: !skip || empty || replaceTruncatedUnderSkip,
       );
-      return copied ? _CommitOutcome.committed : _CommitOutcome.failed;
+      if (!copied) return _CommitOutcome.failed;
+    } else {
+      final targetFile = localDownloadFile(targetPath);
+      await targetFile.parent.create(recursive: true);
+      final committed = await commitLocalDownloadedFile(
+        staging: staging,
+        target: targetFile,
+        conflictPolicy: replaceTruncatedUnderSkip
+            ? AsmrDownloadConflictPolicy.overwrite
+            : conflictPolicy,
+      );
+      if (!committed) return _CommitOutcome.skipped;
     }
-    final targetFile = localDownloadFile(targetPath);
-    await targetFile.parent.create(recursive: true);
-    final committed = await commitLocalDownloadedFile(
-      staging: staging,
-      target: targetFile,
-      conflictPolicy: conflictPolicy,
+    _outputs.recordCommit(
+      id,
+      targetPath,
+      fingerprint,
+      created: !exists || empty || replaceTruncatedUnderSkip,
     );
-    return committed ? _CommitOutcome.committed : _CommitOutcome.skipped;
+    return _CommitOutcome.committed;
   }
 
   static Future<void> _rejectAudioErrorPage(File file) async {
     final handle = await file.open();
     try {
       final bytes = await handle.read(64);
-      if (bytes.isEmpty) return;
+      if (bytes.isEmpty) {
+        throw const FormatException('Downloaded audio file is empty.');
+      }
       final prefix = utf8
           .decode(bytes, allowMalformed: true)
           .trimLeft()
@@ -223,8 +282,8 @@ class AsmrDownloadTransferService {
       _store.notifyTaskChanged(changedWorkIds: {workId});
     }
     throwIfCancelled(workId);
-    final exists = await _outputs.outputPathExists(targetPath);
-    if (exists && conflictPolicy == AsmrDownloadConflictPolicy.skip) {
+    if (conflictPolicy == AsmrDownloadConflictPolicy.skip &&
+        (await _inspectSkipTarget(task, item, targetPath))?.valid == true) {
       return DownloadWriteResult.skipped(
         bytesDownloaded:
             current.fileTotalBytes[item.relativePath] ??
@@ -334,6 +393,8 @@ class AsmrDownloadTransferService {
       throwIfCancelled(workId);
       final length = await staging.length();
       final outcome = await _commitStagedOutput(
+        task: task,
+        item: item,
         staging: staging,
         workRootPath: task.workRootPath,
         relativePath: relativePath,
@@ -348,7 +409,6 @@ class AsmrDownloadTransferService {
         return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
       committedHls = true;
-      if (!exists) _outputs.createdOutputPaths[workId]?.add(targetPath);
       final finished = _store[workId]!;
       final previousSize =
           finished.fileTotalBytes[item.relativePath] ?? item.size;
@@ -433,30 +493,27 @@ class AsmrDownloadTransferService {
     final jsonLocation = preserveExistingJson
         ? _outputs.jsonDownloadLocation(workRootPath, normalizedRelativePath)
         : null;
-    String? localTargetPath;
-    File? localTargetFile;
-    if (!PathMatcher.isContentUri(workRootPath)) {
-      localTargetPath = _planner.resolveLocalPathWithin(
-        workRootPath,
-        normalizedRelativePath,
-      );
-      localTargetFile = localDownloadFile(localTargetPath);
-      if ((preserveExistingJson ||
-              conflictPolicy == AsmrDownloadConflictPolicy.skip) &&
-          await localTargetFile.exists()) {
-        return DownloadWriteResult.skipped(bytesDownloaded: item.size);
-      }
-    } else {
-      final docPath = _planner.joinFolderPath(
-        workRootPath,
-        normalizedRelativePath,
-      );
-      if (await _outputs.gateway.documentPathExists(docPath)) {
-        if (preserveExistingJson ||
-            conflictPolicy == AsmrDownloadConflictPolicy.skip) {
-          return DownloadWriteResult.skipped(bytesDownloaded: item.size);
-        }
-      }
+    final targetPath = _planner.joinFolderPath(
+      workRootPath,
+      normalizedRelativePath,
+    );
+    final localTargetPath = PathMatcher.isContentUri(workRootPath)
+        ? null
+        : targetPath;
+    final localTargetFile = localTargetPath == null
+        ? null
+        : localDownloadFile(localTargetPath);
+    final skip = conflictPolicy == AsmrDownloadConflictPolicy.skip;
+    if (localTargetPath == null && !skip && !preserveExistingJson) {
+      // Check SAF access before starting a potentially expensive transfer.
+      await _outputs.outputPathExists(targetPath);
+    }
+    if (preserveExistingJson
+        ? await _outputs.outputPathExists(targetPath)
+        : skip &&
+              (await _inspectSkipTarget(task, item, targetPath))?.valid ==
+                  true) {
+      return DownloadWriteResult.skipped(bytesDownloaded: item.size);
     }
     if (jsonLocation != null) {
       // The exact path has already been checked without reading its bytes.
@@ -550,16 +607,9 @@ class AsmrDownloadTransferService {
           bytesDownloaded: tempResult.bytesDownloaded,
         );
       }
-      final targetPath = PathMatcher.isContentUri(workRootPath)
-          ? _planner.joinFolderPath(workRootPath, normalizedRelativePath)
-          : localTargetPath!;
-      final targetExisted = PathMatcher.isContentUri(workRootPath)
-          ? await _outputs.gateway.documentPathExists(targetPath)
-          : await localTargetFile!.exists();
-      if (targetExisted && conflictPolicy == AsmrDownloadConflictPolicy.skip) {
-        return DownloadWriteResult.skipped(bytesDownloaded: item.size);
-      }
       final outcome = await _commitStagedOutput(
+        task: task,
+        item: item,
         staging: tempResult.file,
         workRootPath: workRootPath,
         relativePath: normalizedRelativePath,
@@ -576,7 +626,6 @@ class AsmrDownloadTransferService {
           bytesDownloaded: tempResult.bytesDownloaded,
         );
       }
-      if (!targetExisted) _outputs.createdOutputPaths[workId]?.add(targetPath);
       return DownloadWriteResult.success(
         bytesDownloaded: tempResult.bytesDownloaded,
       );
@@ -606,7 +655,8 @@ class AsmrDownloadTransferService {
           );
     if (knownTargetPath != null &&
         conflictPolicy == AsmrDownloadConflictPolicy.skip &&
-        await _outputs.outputPathExists(knownTargetPath)) {
+        (await _inspectSkipTarget(task, item, knownTargetPath))?.valid ==
+            true) {
       return const DownloadWriteResult.skipped(bytesDownloaded: 0);
     }
     if (!await _outputs.ensureFolderPath(
@@ -646,14 +696,9 @@ class AsmrDownloadTransferService {
         task.workRootPath,
         relativePath,
       );
-      final targetExisted = PathMatcher.isContentUri(task.workRootPath)
-          ? await _outputs.gateway.documentPathExists(targetPath)
-          : await localDownloadFile(targetPath).exists();
-      if (targetExisted && conflictPolicy == AsmrDownloadConflictPolicy.skip) {
-        return const DownloadWriteResult.skipped(bytesDownloaded: 0);
-      }
-
       final outcome = await _commitStagedOutput(
+        task: task,
+        item: item,
         staging: tempResult.file,
         workRootPath: task.workRootPath,
         relativePath: relativePath,
@@ -667,7 +712,6 @@ class AsmrDownloadTransferService {
         return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
 
-      if (!targetExisted) _outputs.createdOutputPaths[workId]?.add(targetPath);
       final currentTask = _store[workId];
       if (currentTask != null) {
         _store[workId] = currentTask.copyWith(coverOutputPath: targetPath);
@@ -1034,11 +1078,19 @@ class AsmrDownloadTransferService {
       if ((response.contentLength >= 0 &&
               received - responseStart != response.contentLength) ||
           (rangeTotal != null && received != rangeTotal) ||
-          (item.size > 0 && received != item.size)) {
+          (item.size > 0 && received != item.size) ||
+          (received == 0 &&
+              !item.isCover &&
+              item.mediaReference?.isHls != true &&
+              remoteMediaAudioExtensions.contains(
+                path.extension(item.relativePath).toLowerCase(),
+              ))) {
         return _TemporaryDownloadAttempt.failure(
           retryable: true,
           error: HttpException(
-            'Download response ended before the file was complete.',
+            received == 0
+                ? 'Download response returned an empty audio file.'
+                : 'Download response ended before the file was complete.',
             uri: uri,
           ),
           stackTrace: StackTrace.current,

@@ -885,6 +885,61 @@ void main() {
       expect(await bridgeFile.exists(), isFalse);
     },
   );
+
+  test(
+    'clear does not deadlock with an active staging writer awaiting commitStagedFile',
+    () async {
+      final store = createStore();
+      final staging = (await store.openStagingWrite())!;
+      staging.sink.add(const [1, 2, 3, 4]);
+      final clearing = store.clear();
+      await staging.sink.close();
+      try {
+        final commit = store.commitStagedFile(
+          logicalKey: 'remote:stale',
+          stagedFile: staging.file,
+          fileStem: 'stale_stem',
+        );
+        await clearing.timeout(const Duration(seconds: 5));
+        expect(await commit.timeout(const Duration(seconds: 5)), isNull);
+        expect(await staging.file.exists(), isFalse);
+        expect(await store.validatedPath('remote:stale'), isNull);
+      } finally {
+        staging.release();
+      }
+      expect(
+        await store.putBytes(logicalKey: 'remote:fresh', bytes: const [9, 8]),
+        isNotNull,
+      );
+    },
+  );
+
+  test(
+    'openStagingWrite called while clear is in flight waits for clear and commits cleanly',
+    () async {
+      final store = createStore();
+      await store.putBytes(logicalKey: 'remote:old', bytes: const [1, 2, 3]);
+      final clearing = store.clear();
+      final stagingFuture = store.openStagingWrite();
+      await clearing.timeout(const Duration(seconds: 5));
+      final staging = (await stagingFuture.timeout(
+        const Duration(seconds: 5),
+      ))!;
+      try {
+        staging.sink.add(const [7, 8, 9]);
+        await staging.sink.close();
+        final committed = await store.commitStagedFile(
+          logicalKey: 'remote:after-clear',
+          stagedFile: staging.file,
+          fileStem: 'after_clear_stem',
+        );
+        expect(committed, isNotNull);
+        expect(await File(committed!).readAsBytes(), const [7, 8, 9]);
+      } finally {
+        staging.release();
+      }
+    },
+  );
 }
 
 class _DelayedStatFile implements File {

@@ -370,6 +370,12 @@ class AsmrDownloadPlanner {
     List<PlannedDownloadFile> files, {
     required bool saveMetadata,
   }) {
+    const companionSuffixes = [
+      '.doujin.part',
+      '.doujin.part.etag',
+      '.doujin.bak',
+      '.doujin.reserve',
+    ];
     final owners = <String, String>{};
     final kinds = <String, bool>{};
     final registeredDirs = <String>{};
@@ -410,22 +416,14 @@ class AsmrDownloadPlanner {
         }
       }
       register(original);
-      for (final suffix in const [
-        '.doujin.part',
-        '.doujin.part.etag',
-        '.doujin.bak',
-      ]) {
+      for (final suffix in companionSuffixes) {
         register('$original$suffix', generated: true, origin: original);
       }
       if (file.mediaReference?.isHls == true &&
           hlsOutputPath(original) != original) {
         final hlsOutput = hlsOutputPath(original);
         register(hlsOutput, generated: true, origin: original);
-        for (final suffix in const [
-          '.doujin.part',
-          '.doujin.part.etag',
-          '.doujin.bak',
-        ]) {
+        for (final suffix in companionSuffixes) {
           register('$hlsOutput$suffix', generated: true, origin: original);
         }
       }
@@ -433,11 +431,7 @@ class AsmrDownloadPlanner {
         for (final extension in _coverExtensions) {
           final coverOutput = 'cover/${file.coverFileStem}$extension';
           register(coverOutput, generated: true);
-          for (final suffix in const [
-            '.doujin.part',
-            '.doujin.part.etag',
-            '.doujin.bak',
-          ]) {
+          for (final suffix in companionSuffixes) {
             register('$coverOutput$suffix', generated: true, origin: original);
           }
         }

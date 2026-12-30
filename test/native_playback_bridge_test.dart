@@ -41,6 +41,39 @@ void main() {
     },
   );
 
+  test(
+    'Android play carries the initial mute only for a faded start',
+    () async {
+      final calls = <MethodCall>[];
+      TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+          .setMockMethodCallHandler(channel, (call) async {
+            calls.add(call);
+            return {
+              'ok': true,
+              'value': {'sessionId': 'session'},
+            };
+          });
+      final bridge = NativePlaybackBridge.instance;
+      await bridge.play(
+        'session',
+        transportCommandId: 3,
+        initialFadeMultiplier: 0,
+      );
+      await bridge.play('session');
+      expect(calls.first.method, NativePlaybackMethod.play);
+      expect(calls.first.arguments, {
+        'sessionId': 'session',
+        'transportCommandId': 3,
+        'exclusive': false,
+        'initialFadeMultiplier': 0.0,
+      });
+      expect(
+        calls.last.arguments as Map,
+        isNot(contains('initialFadeMultiplier')),
+      );
+    },
+  );
+
   test('temporary preparation carries persistence exclusion', () async {
     final calls = <MethodCall>[];
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -142,6 +175,8 @@ void main() {
             'requestAudioFocus': false,
             'pauseOnTransientAudioFocusLoss': false,
             'resumeAfterTransientAudioFocusGain': true,
+            'softTransitionFade': false,
+            'resumeOnHeadphoneReconnect': false,
           });
           return <String, Object?>{'ok': true, 'value': null};
         });
@@ -309,6 +344,11 @@ void main() {
         ],
         'panning': 0.25,
         'frontBack': -0.5,
+        'pitch': 1.0,
+        'stereoWidth': 1.0,
+        'peakLimiterEnabled': false,
+        'autoOrbitEnabled': false,
+        'autoOrbitSpeed': 1.0,
         'channelSwapEnabled': true,
       },
     });

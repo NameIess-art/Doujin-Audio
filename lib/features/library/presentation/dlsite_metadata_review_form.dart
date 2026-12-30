@@ -11,6 +11,7 @@ import '../../../core/media/audio_detail.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/time_text_formatters.dart';
 import '../../../core/widgets/app_buttons.dart';
+import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/rj_code_text.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 
@@ -496,7 +497,67 @@ class _FieldStatus extends StatefulWidget {
 }
 
 class _FieldStatusState extends State<_FieldStatus> {
+  static const int _collapsedMaxLines = 2;
   bool _expanded = false;
+
+  static int _statusKind({
+    required bool keep,
+    required String previous,
+    required String current,
+  }) {
+    final old = previous.trim();
+    if (keep) return 0;
+    if (old == current.trim()) return 1;
+    if (old.isEmpty) return 2;
+    return 3;
+  }
+
+  @override
+  void didUpdateWidget(covariant _FieldStatus oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final oldKind = _statusKind(
+      keep: oldWidget.keep,
+      previous: oldWidget.previous,
+      current: oldWidget.current,
+    );
+    final newKind = _statusKind(
+      keep: widget.keep,
+      previous: widget.previous,
+      current: widget.current,
+    );
+    if (oldKind != newKind ||
+        oldWidget.keep != widget.keep ||
+        oldWidget.previous.trim() != widget.previous.trim()) {
+      _expanded = false;
+    }
+  }
+
+  bool _isTruncated({
+    required BuildContext context,
+    required String text,
+    required TextStyle? style,
+    required double maxWidth,
+  }) {
+    if (maxWidth <= 0 || text.isEmpty) return false;
+    var effectiveStyle = DefaultTextStyle.of(context).style.merge(style);
+    if (MediaQuery.boldTextOf(context)) {
+      effectiveStyle = effectiveStyle.merge(
+        const TextStyle(fontWeight: FontWeight.bold),
+      );
+    }
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: effectiveStyle),
+      textDirection: Directionality.of(context),
+      textScaler: MediaQuery.textScalerOf(context),
+      textHeightBehavior: DefaultTextHeightBehavior.maybeOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      maxLines: _collapsedMaxLines,
+      ellipsis: '\u2026',
+    )..layout(maxWidth: maxWidth);
+    final exceeded = painter.didExceedMaxLines;
+    painter.dispose();
+    return exceeded;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -523,18 +584,90 @@ class _FieldStatusState extends State<_FieldStatus> {
       (_, _, true) => (i18n.tr('metadata_field_new'), tokens.success),
       _ => (i18n.tr('metadata_field_previous', {'value': old}), tokens.warning),
     };
-    return Padding(
-      padding: const EdgeInsets.only(top: 4, left: 12),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTap: () => setState(() => _expanded = !_expanded),
-        child: Text(
-          label,
-          maxLines: _expanded ? null : 2,
-          overflow: _expanded ? null : TextOverflow.ellipsis,
-          style: theme.textTheme.labelMedium?.copyWith(color: color),
-        ),
-      ),
+    final textStyle = theme.textTheme.labelMedium?.copyWith(color: color);
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final plainMaxWidth = constraints.hasBoundedWidth
+            ? (constraints.maxWidth -
+                      AppControlMetrics.modalTilePadding.horizontal)
+                  .clamp(0.0, double.infinity)
+            : double.infinity;
+        final expandable =
+            _expanded ||
+            (plainMaxWidth.isFinite &&
+                _isTruncated(
+                  context: context,
+                  text: label,
+                  style: textStyle,
+                  maxWidth: plainMaxWidth,
+                ));
+        if (!expandable) {
+          return Padding(
+            padding: AppControlMetrics.modalTilePadding.copyWith(
+              top: AppSpacing.xxs,
+            ),
+            child: Text(
+              label,
+              maxLines: _collapsedMaxLines,
+              overflow: TextOverflow.ellipsis,
+              style: textStyle,
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: AppSpacing.xxs),
+            Semantics(
+              button: true,
+              expanded: _expanded,
+              child: Material(
+                type: MaterialType.transparency,
+                child: AppEntryInkWell(
+                  borderRadius: AppRadius.borderCard,
+                  onTap: () => setState(() => _expanded = !_expanded),
+                  child: ConstrainedBox(
+                    constraints: BoxConstraints(
+                      minHeight: AppControlMetrics.modalTileMinHeight(
+                        theme.platform,
+                      ),
+                    ),
+                    child: Padding(
+                      padding: AppControlMetrics.modalTilePadding.add(
+                        const EdgeInsets.symmetric(
+                          vertical: AppControlMetrics.modalTileMinVerticalPadding,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              label,
+                              maxLines: _expanded ? null : _collapsedMaxLines,
+                              overflow: _expanded ? null : TextOverflow.ellipsis,
+                              style: textStyle,
+                            ),
+                          ),
+                          const SizedBox(width: AppSpacing.xs),
+                          Icon(
+                            _expanded
+                                ? Icons.expand_less_rounded
+                                : Icons.expand_more_rounded,
+                            size: AppControlMetrics.chipIconSize,
+                            color: color,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 }

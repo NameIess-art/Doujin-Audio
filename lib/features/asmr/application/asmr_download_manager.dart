@@ -22,6 +22,7 @@ import 'asmr_download_selection.dart';
 import '../../settings/application/settings_state.dart';
 import 'asmr_download_task_store.dart';
 import 'asmr_download_subtitles.dart';
+import 'asmr_download_serialization.dart';
 
 import 'asmr_download_planner.dart';
 import 'asmr_download_transfer_executor.dart';
@@ -137,25 +138,46 @@ class AsmrDownloadManager {
       flattened,
     ].where(task.completedFilePaths.contains).firstOrNull;
     if (item == null) return null;
-    final output = task.actualOutputPaths[item] ?? item;
     try {
-      final target = _planner.joinFolderPath(task.workRootPath, output);
-      final local = PathMatcher.isContentUri(target)
-          ? await _fileCacheGateway.resolveDocumentFileSystemPath(target)
-          : target;
-      if (local == null) return null;
-      final stat = await File(local).stat();
-      final expected = task.fileTotalBytes[item];
-      if (stat.type != FileSystemEntityType.file ||
-          stat.size <= 0 ||
-          (expected != null && expected > 0 && stat.size != expected)) {
-        return null;
+      final target = _planner.joinFolderPath(
+        task.workRootPath,
+        task.actualOutputPaths[item] ?? item,
+      );
+      final output = await _outputs.inspectOutput(
+        target,
+        item,
+        task: task,
+        requireLocal: true,
+      );
+      return output != null && output.valid ? output.path : null;
+    } on Exception {
+      return null;
+    }
+  }
+
+  @visibleForTesting
+  void debugRecordCommittedOutput(
+    String workId,
+    String target,
+    List<int> bytes,
+  ) {
+    _outputs.recordCreatedBytes(workId, target, bytes);
+  }
+
+  // The subtitle writer chooses the primary or alternate filename and adds
+  // only newly created paths. Bind that choice to the original source bytes.
+  Stream<DownloadSubtitle> _trackedSubtitles(
+    AsmrDownloadTaskSnapshot task,
+    DownloadSubtitleReader read,
+  ) async* {
+    final id = task.work.workKey;
+    final paths = _outputs.createdOutputPaths[id]!;
+    await for (final subtitle in read(task)) {
+      final count = paths.length;
+      yield subtitle;
+      if (paths.length > count) {
+        _outputs.recordCreatedBytes(id, paths.last, subtitle.bytes);
       }
-      return local;
-    } on FileSystemException {
-      return null;
-    } on FormatException {
-      return null;
     }
   }
 
@@ -262,8 +284,7 @@ class AsmrDownloadManager {
       await flushPersistence();
       for (final id in ids) {
         if (_store[id] != null) continue;
-        _outputs.createdOutputPaths.remove(id);
-        _outputs.createdJsonDocuments.remove(id);
+        _outputs.forgetTask(id);
       }
     } catch (_) {
       for (final entry in completed.entries) {
@@ -329,8 +350,7 @@ class AsmrDownloadManager {
   void _removeTask(String workId) {
     _manualRetryOnlyPaths.remove(workId);
     _plannedFilesMap.remove(workId);
-    _outputs.createdOutputPaths.remove(workId);
-    _outputs.createdJsonDocuments.remove(workId);
+    _outputs.forgetTask(workId);
     if (_store.remove(workId) != null) {
       _store.notifyTaskChanged();
     }
@@ -842,7 +862,7 @@ class AsmrDownloadManager {
       if (succeeded && subtitles != null) {
         await _outputs.saveDownloadSubtitles(
           _store[workId]!,
-          subtitles,
+          (task) => _trackedSubtitles(task, subtitles),
           () => _transfers.throwIfCancelled(workId),
         );
         _transfers.throwIfCancelled(workId);
@@ -1130,6 +1150,14 @@ class AsmrDownloadManager {
               entry.key: entry.value,
         };
         _store.restoreTask(snapshot.task);
+        _outputs.fingerprints[workKey] = {
+          for (final entry in snapshot.outputFingerprints.entries)
+            if (AsmrDownloadOutputStore.isPathWithinTaskScope(
+              entry.key,
+              workRootPath: workRoot,
+            ))
+              entry.key: entry.value,
+        };
         _outputs.createdOutputPaths[workKey] = ownedPaths;
         _outputs.createdJsonDocuments[workKey] = ownedJson;
       }
@@ -1153,8 +1181,7 @@ class AsmrDownloadManager {
       },
     );
     for (final obsoleteWorkId in obsoleteWorkIds) {
-      _outputs.createdOutputPaths.remove(obsoleteWorkId);
-      _outputs.createdJsonDocuments.remove(obsoleteWorkId);
+      _outputs.forgetTask(obsoleteWorkId);
     }
   }
 }

@@ -184,9 +184,7 @@ class AsmrDownloadTransferExecutor {
               (item) => _outputs.targetFileExists(
                 workRootPath,
                 item,
-                coverOutputPath: taskSnapshot.coverOutputPath,
-                actualOutputPath:
-                    taskSnapshot.actualOutputPaths[item.relativePath],
+                task: taskSnapshot,
               ),
             ),
           );

@@ -10,7 +10,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../application/playback_facade.dart';
-import '../../../../app/theme/app_styles.dart';
 import '../../../../core/ui/undoable_removal_service.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -223,30 +222,15 @@ ButtonStyle sessionDetailResetButtonStyle(
   BuildContext context, {
   Color? accent,
 }) {
-  final theme = Theme.of(context);
-  final cs = theme.colorScheme;
-  final color = accent ?? cs.primary;
-  return appSurfaceButtonStyle(
-    colorScheme: cs,
-    platform: theme.platform,
-    defaultBackgroundColor: cs.secondaryContainer,
-    style: FilledButton.styleFrom(
-      backgroundColor: color.withValues(alpha: 0.12),
-      foregroundColor: color,
-      elevation: 0,
-      minimumSize: const Size(
-        AppControlMetrics.buttonMinWidth,
-        AppControlMetrics.buttonHeight,
-      ),
-      padding: AppControlMetrics.pillPadding,
-      tapTargetSize: AppControlMetrics.compactTapTargetSize(theme.platform),
-      visualDensity: VisualDensity.standard,
-      shape: const StadiumBorder(),
-      textStyle: const TextStyle(
-        fontSize: 14,
-        fontWeight: FontWeight.w700,
-        leadingDistribution: TextLeadingDistribution.even,
-      ),
+  final color = accent ?? Theme.of(context).colorScheme.primary;
+  return appTonalButtonStyle(
+    context,
+    backgroundColor: color.withValues(alpha: 0.12),
+    foregroundColor: color,
+    textStyle: const TextStyle(
+      fontSize: 14,
+      fontWeight: FontWeight.w700,
+      leadingDistribution: TextLeadingDistribution.even,
     ),
   );
 }

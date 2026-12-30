@@ -115,6 +115,25 @@ class NativePlaybackRepository {
     );
   }
 
+  Future<bool?> hasCompletedAutoResume(int generation, int deadlineMs) {
+    final source = _bridge;
+    return source is NativePlaybackBridge
+        ? source.hasCompletedAutoResume(generation, deadlineMs)
+        : Future.value(false);
+  }
+
+  bool get supportsInitialPlayFade => _bridge is NativePlaybackBridge;
+
+  Future<NativeResult<NativePlaybackSnapshot>> playWithInitialFade(
+    String sessionId, {
+    required int transportCommandId,
+    required double initialFadeMultiplier,
+  }) => (_bridge as NativePlaybackBridge).play(
+    sessionId,
+    transportCommandId: transportCommandId,
+    initialFadeMultiplier: initialFadeMultiplier,
+  );
+
   Future<NativeResult<NativePlaybackSnapshot>> play(
     String sessionId, {
     int transportCommandId = 0,
@@ -291,6 +310,7 @@ class NativePlaybackRepository {
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   }) {
     return _bridge.setPlaybackBehavior(
       headphonesOnly: headphonesOnly,
@@ -301,6 +321,7 @@ class NativePlaybackRepository {
       resumeAfterTransientAudioFocusGain: resumeAfterTransientAudioFocusGain,
       softTransitionFade: softTransitionFade,
       resumeOnHeadphoneReconnect: resumeOnHeadphoneReconnect,
+      audioOutputDeviceId: audioOutputDeviceId,
     );
   }
 

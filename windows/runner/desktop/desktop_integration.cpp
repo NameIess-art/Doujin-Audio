@@ -1,4 +1,5 @@
 #include "desktop_integration.h"
+#include "async_reply_notifier.h"
 #include "media_controls.h"
 #include "subtitle_window.h"
 #include "scheduled_tasks.h"
@@ -439,6 +440,7 @@ struct DesktopIntegration::AsyncIoState {
     kOpenFolder,
     kGetStorageUsage,
     kHeadphoneOutput,
+    kListAudioOutputs,
     kCreateImageThumbnail,
     kOpenReleasePage,
     kInstallUpdate,
@@ -460,7 +462,7 @@ struct DesktopIntegration::AsyncIoState {
   std::mutex mutex;
   HWND window = nullptr;
   int workers = 0;
-  bool reply_posted = false;
+  AsyncReplyNotifier replies;
   std::deque<std::shared_ptr<Request>> queued;
   std::vector<std::shared_ptr<Request>> pending;
 
@@ -560,6 +562,19 @@ struct DesktopIntegration::AsyncIoState {
             value = Value(true);
             break;
           }
+          case Op::kListAudioOutputs: {
+            flutter::EncodableList outputs;
+            for (const auto& device : MediaControls::ListAudioOutputs()) {
+              outputs.emplace_back(Map{
+                  {Value("id"), Value(device.id)},
+                  {Value("name"), Value(device.name)},
+                  {Value("isHeadphone"), Value(device.is_headphone)},
+                  {Value("isDefault"), Value(device.is_default)},
+              });
+            }
+            value = Value(std::move(outputs));
+            break;
+          }
           case Op::kHeadphoneOutput:
             value = Value(MediaControls::DefaultHeadphoneId());
             break;
@@ -603,37 +618,13 @@ struct DesktopIntegration::AsyncIoState {
       }
       if (SUCCEEDED(apartment)) CoUninitialize();
       {
-        std::lock_guard<std::mutex> lock(mutex);
+        std::unique_lock<std::mutex> lock(mutex);
         if (!window) continue;
         request->value = std::move(value);
         request->error = std::move(error);
         request->error_code = std::move(error_code);
         request->completed = true;
-      }
-      bool posted = false;
-      bool aborted = false;
-      for (int attempt = 0; attempt < 200; ++attempt) {
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          if (!window || reply_posted) {
-            aborted = true;
-            break;
-          }
-          if (PostMessage(window, kAsyncIoReply, 0, 0)) {
-            reply_posted = true;
-            posted = true;
-            break;
-          }
-          if (GetLastError() == ERROR_INVALID_WINDOW_HANDLE) {
-            aborted = true;
-            break;
-          }
-        }
-        Sleep(10);
-      }
-      if (!posted && !aborted) {
-        OutputDebugStringW(
-            L"DoujinAudio: AsyncIoState failed to post reply message after 200 attempts\n");
+        replies.NotifyFromWorker(lock, window, kAsyncIoReply);
       }
     }
   }
@@ -979,9 +970,12 @@ DesktopIntegration::DesktopIntegration(HWND window, flutter::BinaryMessenger* me
       } else if (call.method_name() == "windowCommand") {
         RunWindowCommand(RequiredText(Arguments(call), "command"));
         result->Success();
-      } else if (call.method_name() == "headphoneOutput") {
+      } else if (call.method_name() == "headphoneOutput" ||
+                 call.method_name() == "listAudioOutputs") {
         auto request = std::make_shared<AsyncIoState::Request>();
-        request->op = AsyncIoState::Op::kHeadphoneOutput;
+        request->op = call.method_name() == "listAudioOutputs"
+            ? AsyncIoState::Op::kListAudioOutputs
+            : AsyncIoState::Op::kHeadphoneOutput;
         request->result = std::move(result);
         AsyncIoState::Submit(async_io_, std::move(request));
       } else if (call.method_name() == "createImageThumbnail") {
@@ -1238,7 +1232,7 @@ void DesktopIntegration::ReplyAsyncIo() {
   std::vector<std::shared_ptr<AsyncIoState::Request>> replies;
   {
     std::lock_guard<std::mutex> lock(async_io_->mutex);
-    async_io_->reply_posted = false;
+    async_io_->replies.BeginDrainLocked();
     auto& pending = async_io_->pending;
     for (auto it = pending.begin(); it != pending.end();) {
       if ((*it)->completed) { replies.push_back(*it); it = pending.erase(it); }

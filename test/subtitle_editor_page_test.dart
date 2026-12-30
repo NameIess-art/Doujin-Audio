@@ -101,7 +101,6 @@ Future<void> _editFirstText(WidgetTester tester, String text) async {
   await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
   await tester.pumpAndSettle();
   await tester.enterText(find.byType(TextField), text);
-  await _tapInputSave(tester);
   await tester.pumpAndSettle();
 }
 
@@ -252,32 +251,62 @@ void main() {
     variant: kBothPlatforms,
   );
 
+  testWidgets('one tap focuses the inline field and reverting clears dirty state', (
+    tester,
+  ) async {
+    SharedPreferences.setMockInitialValues(<String, Object>{});
+    final service = _RecordingSubtitleService(const [initialCue]);
+    await _showEditor(tester, service);
+    await tester.tap(find.text('Original'));
+    await tester.pumpAndSettle();
+    expect(tester.testTextInput.isVisible, isTrue);
+    tester.testTextInput.enterText('Updated');
+    await tester.pump();
+    expect(tester.widget<HeaderFloatingActionPill>(_saveButton).onTap, isNotNull);
+    tester.testTextInput.enterText('Original');
+    await tester.pump();
+    expect(tester.widget<HeaderFloatingActionPill>(_saveButton).onTap, isNull);
+    expect(find.byType(AppEditPanelForm), findsNothing);
+  });
+
   testWidgets(
-    'dialog opened before save cannot apply a late edit after save completes',
+    'inline edits switch highlight and undo one typing session at a time',
     (tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{});
-      final service = _RecordingSubtitleService(const [initialCue]);
+      final service = _RecordingSubtitleService(const [
+        initialCue,
+        SubtitleCue(start: Duration(seconds: 4), end: Duration(seconds: 5), text: 'Second'),
+      ]);
       await _showEditor(tester, service);
-      await _editFirstText(tester, 'Saved');
-      final save = tester.widget<HeaderFloatingActionPill>(_saveButton).onTap!;
-      await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
-      await tester.pumpAndSettle();
-      await tester.enterText(find.byType(TextField), 'Late edit');
-      service.saveGate = Completer<void>();
-      save();
+      Color? color(int index) => tester.widget<Material>(
+        find.byKey(ValueKey('subtitle_card_$index')),
+      ).color;
+      final idle = color(0);
+      await _editFirstText(tester, 'Typing');
+      expect(find.byType(AppEditPanelForm), findsNothing);
+      expect(color(0), isNot(idle));
+      final active = color(0);
+      await tester.enterText(find.byType(TextField), 'First edited');
       await tester.pump();
-      service.saveGate!.complete();
+      await tester.tap(find.byKey(const ValueKey('subtitle_text_1')));
       await tester.pumpAndSettle();
-      await _tapInputSave(tester);
+      expect(color(0), idle);
+      expect(color(1), active);
+      await tester.enterText(find.byType(TextField), 'Second edited');
+      await tester.pump();
+      final undo = find.byKey(const ValueKey('subtitle_undo_button'));
+      await tester.tap(undo);
       await tester.pumpAndSettle();
-      expect(find.text('Saved'), findsOneWidget);
-      expect(find.text('Late edit'), findsNothing);
-      expect(service.saved!.single.text, 'Saved');
-      expect(
-        tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
-        isNull,
-      );
+      expect(find.text('Second'), findsOneWidget);
+      expect(find.text('First edited'), findsOneWidget);
+      await tester.tap(undo);
+      await tester.pumpAndSettle();
+      expect(find.text('Original'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey('subtitle_redo_button')));
+      await tester.pumpAndSettle();
+      expect(find.text('First edited'), findsOneWidget);
     },
+    variant: kBothPlatforms,
   );
 
   testWidgets(
@@ -434,7 +463,6 @@ void main() {
         bilingualField('subtitle_translated_text'),
         'New translation\nmore translation',
       );
-      await _tapInputSave(tester);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('subtitle_time_0')));
       await tester.pumpAndSettle();
@@ -468,16 +496,21 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
       await tester.pumpAndSettle();
       await tester.enterText(bilingualField('subtitle_original_text'), ' \n ');
-      await _tapInputSave(tester);
       await tester.pumpAndSettle();
-      expect(find.byType(AppEditPanelForm), findsOneWidget);
+      expect(find.byType(AppEditPanelForm), findsNothing);
+      expect(tester.widget<HeaderFloatingActionPill>(_saveButton).icon, Icons.error_outline_rounded);
       expect(service.saved, isNull);
+      await tester.tapAt(const Offset(20, 400));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
+      await tester.pumpAndSettle();
+      expect(tester.widget<TextField>(bilingualField('subtitle_translated_text')).controller?.text,
+          'Translation');
       await tester.enterText(
         bilingualField('subtitle_original_text'),
         'New source\nline',
       );
       await tester.enterText(bilingualField('subtitle_translated_text'), '');
-      await _tapInputSave(tester);
       await tester.pumpAndSettle();
       await tester.tap(_saveButton);
       await tester.pump();
@@ -501,7 +534,6 @@ void main() {
         bilingualField('subtitle_translated_text'),
         'Restored translation',
       );
-      await _tapInputSave(tester);
       await tester.pumpAndSettle();
       await tester.tap(_saveButton);
       await tester.pump();
@@ -513,7 +545,7 @@ void main() {
     },
   );
 
-  testWidgets('bilingual dialog scrolls on a narrow screen with large text', (
+  testWidgets('inline bilingual editor scrolls on a narrow screen with large text', (
     tester,
   ) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -537,20 +569,11 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     final panel = find.byType(AppEditPanelForm);
-    expect(tester.getCenter(panel), const Offset(160, 284));
-    expect(
-      find.descendant(
-        of: panel,
-        matching: find.byType(SingleChildScrollView),
-      ),
-      findsOneWidget,
-    );
+    expect(panel, findsNothing);
     tester.view.viewInsets = FakeViewPadding(
       bottom: 260 * tester.view.devicePixelRatio,
     );
     await tester.pumpAndSettle();
-    expect(tester.getTopLeft(panel).dy, 24);
-    expect(tester.getBottomLeft(panel).dy, closeTo(568 - 260 - 8, 0.01));
     await tester.ensureVisible(bilingualField('subtitle_translated_text'));
     await tester.enterText(
       bilingualField('subtitle_translated_text'),
@@ -561,7 +584,6 @@ void main() {
       bilingualField('subtitle_original_text'),
       '  New source\r\n \r\n  second source line  \n\n',
     );
-    await _tapInputSave(tester);
     tester.view.resetViewInsets();
     await tester.pumpAndSettle();
     expect(panel, findsNothing);
@@ -593,7 +615,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Saved');
-    await _tapInputSave(tester);
     await tester.pumpAndSettle();
     await tester.tap(_saveButton);
     await tester.pump(const Duration(milliseconds: 300));
@@ -606,7 +627,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'Unsaved');
-    await _tapInputSave(tester);
     await tester.pumpAndSettle();
     service.failSave = true;
     await tester.tap(_saveButton);
@@ -655,10 +675,17 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byType(TextField), 'After');
-    await _tapInputSave(tester);
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byKey(const ValueKey('subtitle_time_0')));
+    final time = find.byKey(const ValueKey('subtitle_time_0'));
+    final material = tester.widget<Material>(
+      find.ancestor(of: time, matching: find.byType(Material)).first,
+    );
+    final shape = material.shape! as RoundedRectangleBorder;
+    final radius = tester.widget<InkWell>(time).borderRadius!;
+    expect(shape.borderRadius, radius);
+    expect(radius.topLeft.x, inExclusiveRange(0, tester.getSize(time).height / 2));
+    await tester.tap(time);
     await tester.pumpAndSettle();
     final timeFields = find.descendant(
       of: find.byType(AppEditPanelForm),
@@ -746,7 +773,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('subtitle_text_1')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Inserted');
-      await _tapInputSave(tester);
       await tester.pumpAndSettle();
       expect(
         tester.widget<HeaderFloatingActionPill>(_saveButton).onTap,
@@ -1052,12 +1078,6 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('subtitle_text_1')));
       await tester.pump(const Duration(milliseconds: 250));
       await tester.enterText(find.byType(TextField), 'Third edited');
-      await tester.tap(
-        find.descendant(
-          of: find.byType(AppEditPanelForm),
-          matching: find.widgetWithText(FilledButton, language.tr('save')),
-        ),
-      );
       await tester.pump(const Duration(milliseconds: 250));
       expect(undo, findsOneWidget);
       await tester.tap(undo);

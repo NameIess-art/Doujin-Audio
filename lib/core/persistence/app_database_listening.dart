@@ -131,6 +131,77 @@ extension AppDatabaseListening on AppDatabase {
     });
   }
 
+  Future<List<({String workKey, MusicTrack track, int milliseconds})>>
+  loadWorkDurationsInRange({DateTime? start, DateTime? endExclusive}) {
+    String dayText(DateTime value) =>
+        value.toLocal().toIso8601String().split('T').first;
+    final where = <String>['w.milliseconds > 0'];
+    final args = <Object?>[];
+    if (start != null) {
+      where.add('w.date >= ?');
+      args.add(dayText(start));
+    }
+    if (endExclusive != null) {
+      where.add('w.date < ?');
+      args.add(dayText(endExclusive));
+    }
+    return _runDatabaseReadSync((db) {
+      final rows = db.select(
+        '''
+        SELECT w.work_key AS agg_work_key,
+               SUM(w.milliseconds) AS heard_ms,
+               h.work_key AS hist_work_key,
+               h.track_path,
+               h.display_name,
+               h.group_key,
+               h.group_title,
+               h.group_subtitle,
+               h.is_single,
+               h.is_video,
+               h.duration_ms,
+               h.remote_cover_url,
+               h.cover_cache_path,
+               h.manual_cover_path,
+               h.remote_metadata_kind,
+               h.extras_json
+        FROM listening_work_days w
+        LEFT JOIN listening_history h ON h.work_key = w.work_key
+        WHERE ${where.join(' AND ')}
+        GROUP BY w.work_key
+        HAVING heard_ms > 0
+        ORDER BY heard_ms DESC, w.work_key
+      ''',
+        args,
+      );
+      return [
+        for (final row in rows)
+          (
+            workKey: row['agg_work_key'] as String,
+            track: row['hist_work_key'] != null
+                ? _listeningHistoryTrackFromRow(row)
+                : _fallbackListeningTrackForWorkKey(
+                    row['agg_work_key'] as String,
+                  ),
+            milliseconds: (row['heard_ms'] as num).toInt(),
+          ),
+      ];
+    });
+  }
+
+  MusicTrack _fallbackListeningTrackForWorkKey(String workKey) {
+    final label = workKey.startsWith('rj:')
+        ? workKey.substring(3)
+        : workKey;
+    return MusicTrack(
+      path: '',
+      displayName: label,
+      groupKey: workKey,
+      groupTitle: label,
+      groupSubtitle: '',
+      isSingle: false,
+    );
+  }
+
   Future<double?> loadOtherDeviceShare() => _runDatabaseReadSync((db) {
     // The local ledger is checkpointed only on sync. Use live daily totals
     // as the denominator so subsequent local playback is included.

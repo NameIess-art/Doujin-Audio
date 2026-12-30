@@ -10,12 +10,20 @@
 #include <string>
 #include <vector>
 
+struct AudioOutputDevice {
+  std::string id;
+  std::string name;
+  bool is_headphone = false;
+  bool is_default = false;
+};
+
 class MediaControls {
  public:
   explicit MediaControls(HWND window);
   ~MediaControls();
   void Initialize();
   static std::string DefaultHeadphoneId();
+  static std::vector<AudioOutputDevice> ListAudioOutputs();
   void Update(const flutter::EncodableMap& payload);
   bool IsPlaying() const { return any_playing_; }
   void Clear();

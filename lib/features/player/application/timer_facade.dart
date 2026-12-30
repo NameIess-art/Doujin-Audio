@@ -43,6 +43,7 @@ final class TimerFacade {
   Timer? _resumeFadeTimer;
   final _resumeFadeSessionIds = <String>{};
   double _resumeFadeMultiplier = 1.0;
+  Future<bool?> Function(int, int)? _hasCompletedAutoResume;
   final _activeAutoResumes = <(int, int)>{};
   int _autoResumeSettingsRevision = 0;
   Timer? _trackEndFadeTimer;
@@ -113,6 +114,7 @@ final class TimerFacade {
     required void Function() onStateChanged,
     required void Function() onRuntimeRestored,
     required void Function(double multiplier) applyFadeMultiplier,
+    Future<bool?> Function(int, int)? hasCompletedAutoResume,
     Future<void> Function(String sessionId)? flushSessionPersistence,
     Future<bool> Function(String sessionId, bool enabled)? setNativeTrackStop,
     void Function(String sessionId, double multiplier)?
@@ -124,6 +126,7 @@ final class TimerFacade {
     _pauseSession = pauseSession;
     _activateAudioSession = activateAudioSession;
     _resumeSession = resumeSession;
+    _hasCompletedAutoResume = hasCompletedAutoResume;
     _onStateChanged = onStateChanged;
     _onRuntimeRestored = onRuntimeRestored;
     _applyFadeMultiplier = applyFadeMultiplier;
@@ -151,6 +154,7 @@ final class TimerFacade {
     _pauseSession = _falseSession;
     _activateAudioSession = _falseAsync;
     _resumeSession = _falseSession;
+    _hasCompletedAutoResume = null;
     _onStateChanged = _noop;
     _onRuntimeRestored = _noop;
     _applyFadeMultiplier = _noopFade;
@@ -694,7 +698,7 @@ final class TimerFacade {
     bool restoreFadeMultiplier = true,
   }) {
     _clearTrackEndTargets();
-    _cancelResumeFadeIn();
+    _cancelResumeFadeIn(restoreSessions: restoreFadeMultiplier);
     _restoredCountdownSessions.clear();
     _service.timerGeneration++;
     _service.countdownTimer?.cancel();
@@ -942,6 +946,32 @@ final class TimerFacade {
     unawaited(syncNativeAlarms());
   }
 
+  Future<bool> _reconcileAutoResumeCompletion() async {
+    final read = _hasCompletedAutoResume;
+    final deadline = _service.autoResumeAt?.millisecondsSinceEpoch;
+    if (read == null ||
+        deadline == null ||
+        defaultTargetPlatform != TargetPlatform.android) {
+      return false;
+    }
+    final generation = _service.timerGeneration;
+    final completed = await read(generation, deadline);
+    if (!_isCurrentGeneration(generation) ||
+        _service.autoResumeAt?.millisecondsSinceEpoch != deadline) {
+      return true;
+    }
+    // An unavailable marker read cannot authorize a second local play.
+    if (completed == null) {
+      AppLogService.warning('auto_resume_completion_unavailable');
+      return deadline <= DateTime.now().millisecondsSinceEpoch;
+    }
+    if (!completed) return false;
+    resetRuntimeState(restoreFadeMultiplier: false);
+    _changed();
+    await saveRuntime();
+    return true;
+  }
+
   Future<void> _handleAutoResumeOnPlatform(int generation) async {
     final deadline = _service.autoResumeAt?.millisecondsSinceEpoch;
     if (deadline == null || !_isCurrentGeneration(generation)) return;
@@ -1011,6 +1041,7 @@ final class TimerFacade {
     int generation, {
     required bool Function() isCurrent,
   }) async {
+    if (await _reconcileAutoResumeCompletion() || !isCurrent()) return;
     if (!await _activateAudioSession()) {
       if (!isCurrent()) return;
       _changed();
@@ -1128,6 +1159,8 @@ final class TimerFacade {
       expectedGeneration: onlyCurrentGeneration ? generation : null,
       canApply: isCurrent,
     );
+    if (!isCurrent() || result == NativeTimerRuntimeLoadResult.loaded) return;
+    if (await _reconcileAutoResumeCompletion()) return;
     if (result == NativeTimerRuntimeLoadResult.completed && isCurrent()) {
       resetRuntimeState();
       _changed();

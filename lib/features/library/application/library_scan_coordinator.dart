@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/errors/app_failure.dart';
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/cache/app_cache_service.dart';
+import '../../../core/media/path_matcher.dart';
 import 'library_catalog.dart';
 import 'library_scanner_service.dart';
 
@@ -74,6 +75,59 @@ class LibraryScanCoordinator extends ChangeNotifier {
       generation: generation,
     ),
   );
+
+  Future<LibraryScanOutcome?> importFolderPath(
+    String folderPath, {
+    required LibraryCatalog catalog,
+    required LibraryScanLabels labels,
+  }) => _run(
+    catalog: catalog,
+    operation: LibraryScanOperation.importFolder,
+    task: (generation) => _withBackupImport(
+      catalog,
+      () => _scanner.addFolderAtPath(
+        folderPath,
+        provider: catalog,
+        labels: labels,
+      ),
+      generation: generation,
+    ),
+  );
+
+  Future<LibraryScanOutcome?> registerImportedArchive({
+    required LibraryCatalog catalog,
+    required LibraryScanLabels labels,
+    required String destinationRoot,
+    required String workFolderPath,
+    required String workFolderName,
+    String? detectedRjCode,
+  }) async {
+    final prefillSource =
+        detectedRjCode != null && detectedRjCode.trim().isNotEmpty
+        ? '${detectedRjCode.trim()} $workFolderName'
+        : workFolderName;
+    if (detectedRjCode != null && detectedRjCode.trim().isNotEmpty) {
+      await catalog.prefillAudioDetailRjCodeFromText(
+        workFolderPath,
+        prefillSource,
+      );
+    }
+    final insideManagedRoot =
+        catalog.watchedLibraries.any(
+          (root) => PathMatcher.isWithinOrEqual(destinationRoot, root),
+        ) ||
+        catalog.watchedFolders.any(
+          (root) => PathMatcher.isWithinOrEqual(destinationRoot, root),
+        );
+    if (insideManagedRoot) {
+      return refresh(catalog: catalog, labels: labels);
+    }
+    return importFolderPath(
+      workFolderPath,
+      catalog: catalog,
+      labels: labels,
+    );
+  }
 
   Future<LibraryScanOutcome?> importLibrary({
     required LibraryCatalog catalog,

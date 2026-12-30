@@ -17,7 +17,6 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/confirm_action_dialog.dart';
 import '../../../core/widgets/target_countdown_builder.dart';
 import '../application/playback_session.dart';
-import '../application/playback_session_snapshot.dart';
 import '../domain/playback_mode.dart';
 import 'playback_providers.dart';
 import 'playlist/playlist_subtitle_panel.dart';
@@ -480,6 +479,7 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
     required bool active,
     required VoidCallback onTap,
     required bool highContrast,
+    bool iconOnly = false,
   }) {
     final fgAlpha = active
         ? (highContrast ? 0.90 : 0.72)
@@ -489,6 +489,25 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         : (highContrast ? 0.12 : 0.06);
     final fgColor = _bedtimeWarmForeground.withValues(alpha: fgAlpha);
     final bgColor = _bedtimeWarmForeground.withValues(alpha: bgAlpha);
+    if (iconOnly) {
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onDoubleTap: () {},
+        child: IconButton(
+          key: key,
+          tooltip: label,
+          isSelected: active,
+          onPressed: onTap,
+          style: appCompactIconButtonStyle(
+            size: AppControlMetrics.compactIconButtonSize,
+            iconSize: AppControlMetrics.chipIconSize,
+            foregroundColor: fgColor,
+            backgroundColor: bgColor,
+          ),
+          icon: Icon(icon),
+        ),
+      );
+    }
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onDoubleTap: () {},
@@ -522,9 +541,15 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
     );
   }
 
-  Widget _buildContent(double clockFontSize, bool compactHeight) {
+  Widget _buildContent(
+    double clockFontSize,
+    bool compactHeight,
+    double availableWidth,
+  ) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
     final highContrast = _highContrast ?? false;
+    final compactLandscape = compactHeight && availableWidth >= 440;
+    final compactIconOnly = compactHeight && !compactLandscape;
     final hintColor = _bedtimeWarmForeground.withValues(
       alpha: highContrast ? 0.72 : 0.36,
     );
@@ -571,6 +596,51 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
         ),
       ),
     );
+    final quickActions = AnimatedOpacity(
+      opacity: _isIdleDimmed ? 0.25 : 1.0,
+      duration: _disableAnimations == true
+          ? Duration.zero
+          : const Duration(milliseconds: 700),
+      curve: Curves.easeOut,
+      child: Wrap(
+        spacing: AppSpacing.xs,
+        runSpacing: AppSpacing.xs,
+        alignment: WrapAlignment.center,
+        children: [
+          _buildBedtimeQuickAction(
+            key: const ValueKey<String>('bedtime_extend_timer_button'),
+            icon: Icons.more_time_rounded,
+            label: i18n.tr('bedtime_extend_15m'),
+            active: false,
+            onTap: _extendSleepTimer,
+            highContrast: highContrast,
+            iconOnly: compactIconOnly,
+          ),
+          _buildBedtimeQuickAction(
+            key: const ValueKey<String>('bedtime_subtitle_toggle_button'),
+            icon: _showSubtitlePreview
+                ? Icons.subtitles_rounded
+                : Icons.subtitles_outlined,
+            label: i18n.tr('bedtime_subtitle_preview'),
+            active: _showSubtitlePreview,
+            onTap: _toggleSubtitlePreview,
+            highContrast: highContrast,
+            iconOnly: compactIconOnly,
+          ),
+        ],
+      ),
+    );
+    final clockAndTimer = Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        FittedBox(
+          fit: BoxFit.scaleDown,
+          child: _BedtimeClock(fontSize: clockFontSize),
+        ),
+        SizedBox(height: compactHeight ? 8 : 12),
+        _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
+      ],
+    );
     final staticIdleOpacity = highContrast ? 0.38 : 0.22;
     final staticActiveOpacity = highContrast ? 0.56 : 0.36;
     final clock = RepaintBoundary(
@@ -580,63 +650,48 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                 _isIdleDimmed ? staticIdleOpacity : staticActiveOpacity,
               )
             : _breathingAnimation,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            FittedBox(
-              fit: BoxFit.scaleDown,
-              child: _BedtimeClock(fontSize: clockFontSize),
-            ),
-            SizedBox(height: compactHeight ? 8 : 12),
-            _BedtimeTimerStatus(showCountdown: !_isIdleDimmed),
-            if (!compactHeight) ...[
-              const SizedBox(height: AppSpacing.sm),
-              AnimatedOpacity(
-                opacity: _isIdleDimmed ? 0.25 : 1.0,
-                duration: _disableAnimations == true
-                    ? Duration.zero
-                    : const Duration(milliseconds: 700),
-                curve: Curves.easeOut,
-                child: Wrap(
-                  spacing: AppSpacing.xs,
-                  runSpacing: 8,
-                  alignment: WrapAlignment.center,
-                  children: [
-                    _buildBedtimeQuickAction(
-                      key: const ValueKey<String>(
-                        'bedtime_extend_timer_button',
-                      ),
-                      icon: Icons.more_time_rounded,
-                      label: i18n.tr('bedtime_extend_15m'),
-                      active: false,
-                      onTap: _extendSleepTimer,
-                      highContrast: highContrast,
+        child: compactLandscape
+            ? Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(child: clockAndTimer),
+                  const SizedBox(width: AppSpacing.lg),
+                  Flexible(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        quickActions,
+                        if (_showSubtitlePreview) ...[
+                          const SizedBox(height: AppSpacing.sm),
+                          _BedtimeLiveSubtitle(
+                            dimmed: _isIdleDimmed,
+                            highContrast: highContrast,
+                            compact: true,
+                          ),
+                        ],
+                      ],
                     ),
-                    _buildBedtimeQuickAction(
-                      key: const ValueKey<String>(
-                        'bedtime_subtitle_toggle_button',
-                      ),
-                      icon: _showSubtitlePreview
-                          ? Icons.subtitles_rounded
-                          : Icons.subtitles_outlined,
-                      label: i18n.tr('bedtime_subtitle_preview'),
-                      active: _showSubtitlePreview,
-                      onTap: _toggleSubtitlePreview,
+                  ),
+                ],
+              )
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  clockAndTimer,
+                  SizedBox(height: compactHeight ? AppSpacing.xs : AppSpacing.sm),
+                  quickActions,
+                  if (_showSubtitlePreview) ...[
+                    SizedBox(
+                      height: compactHeight ? AppSpacing.xs : AppSpacing.md,
+                    ),
+                    _BedtimeLiveSubtitle(
+                      dimmed: _isIdleDimmed,
                       highContrast: highContrast,
+                      compact: compactHeight,
                     ),
                   ],
-                ),
+                ],
               ),
-              if (_showSubtitlePreview) ...[
-                const SizedBox(height: 16),
-                _BedtimeLiveSubtitle(
-                  dimmed: _isIdleDimmed,
-                  highContrast: highContrast,
-                ),
-              ],
-            ],
-          ],
-        ),
       ),
     );
     // Lay out wrapped text before scaling the group on very short screens.
@@ -696,6 +751,10 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
               onDoubleTap: _handleDoubleTap,
               child: LayoutBuilder(
                 builder: (context, constraints) {
+                  final availableWidth = math.max(
+                    0.0,
+                    constraints.maxWidth - safePadding.horizontal - 40,
+                  );
                   final availableHeight = math.max(
                     0.0,
                     constraints.maxHeight - safePadding.vertical,
@@ -716,7 +775,11 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                           20 + safePadding.right,
                           bottomHintMargin,
                         ),
-                        child: _buildContent(clockFontSize, compactHeight),
+                        child: _buildContent(
+                          clockFontSize,
+                          compactHeight,
+                          availableWidth,
+                        ),
                       ),
                       // Faint gesture feedback badge
                       IgnorePointer(
@@ -1060,47 +1123,63 @@ class _BedtimeLiveSubtitle extends ConsumerWidget {
   const _BedtimeLiveSubtitle({
     required this.dimmed,
     required this.highContrast,
+    this.compact = false,
   });
 
   final bool dimmed;
   final bool highContrast;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(
+    final activeId = ref.watch(
       playbackStateProvider.select((state) {
         final playback = ref.read(playbackFacadeProvider);
-        final activeId =
-            state.value?.focusedSessionId ??
-            playback.aggregateState.focusedSessionId;
-        PlaybackSessionSnapshot? target;
-        if (activeId != null) {
-          target = playback.sessionSnapshotById(activeId);
-        }
-        target ??= playback.activeSessions.isNotEmpty
-            ? playback.sessionSnapshotById(playback.activeSessions.first.id)
-            : null;
-        return target;
+        return state.value?.focusedSessionId ??
+            playback.aggregateState.focusedSessionId ??
+            (playback.activeSessions.isNotEmpty
+                ? playback.activeSessions.first.id
+                : null);
       }),
     );
+    if (activeId == null) return const SizedBox.shrink();
+    // Project only subtitle-relevant playback fields so track advances rebind
+    // immediately while volume or metadata changes do not rebuild subtitles.
+    final hasSession = ref.watch(
+      playbackSessionProvider(activeId).select((session) {
+        if (session == null) return null;
+        return (
+          session.id,
+          session.currentTrackPath,
+          session.progressStream,
+          session.effectivePlaying,
+          session.state,
+          session.speed,
+          session.duration,
+        );
+      }),
+    );
+    if (hasSession == null) return const SizedBox.shrink();
+    final snapshot = ref.read(playbackSessionProvider(activeId));
     if (snapshot == null) return const SizedBox.shrink();
     final alpha = dimmed
         ? (highContrast ? 0.42 : 0.24)
         : (highContrast ? 0.78 : 0.56);
+    final minHeight = compact ? 20.0 : 36.0;
     return ConstrainedBox(
-      constraints: const BoxConstraints(maxWidth: 320, minHeight: 36),
+      constraints: BoxConstraints(maxWidth: 320, minHeight: minHeight),
       child: PlaybackSubtitleCueBuilder(
         session: snapshot,
         builder: (context, subtitleText) {
           final text = subtitleText?.trim();
           if (text == null || text.isEmpty) {
-            return const SizedBox(height: 36);
+            return SizedBox(height: minHeight);
           }
           return Text(
             text,
             key: const ValueKey<String>('bedtime_live_subtitle_text'),
             textAlign: TextAlign.center,
-            maxLines: 2,
+            maxLines: compact ? 1 : 2,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
               color: _bedtimeWarmForeground.withValues(alpha: alpha),

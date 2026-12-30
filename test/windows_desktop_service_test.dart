@@ -132,4 +132,65 @@ void main() {
       expect(desktop.windowResizing.value, isFalse);
     },
   );
+
+  test('distinguishes failed enumeration from a successful empty list', () async {
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      throw PlatformException(code: 'enumeration_failed');
+    });
+    expect(await service.tryListAudioOutputs(), isNull);
+    await expectLater(service.listAudioOutputs(), throwsStateError);
+    messenger.setMockMethodCallHandler(channel, (_) async => {
+      'ok': true,
+      'value': <Object>[],
+    });
+    expect(await service.tryListAudioOutputs(), isEmpty);
+  });
+
+  testWidgets('output enumeration times out after three seconds', (tester) async {
+    messenger.setMockMethodCallHandler(channel, (_) async {
+      await Future<void>.delayed(const Duration(seconds: 4));
+      return {'ok': true, 'value': <Object>[]};
+    });
+    final result = service.tryListAudioOutputs();
+    await tester.pump(const Duration(seconds: 3));
+    expect(await result, isNull);
+    await tester.pump(const Duration(seconds: 1));
+  });
+
+  test('decodes active Windows audio output devices with wasapi prefix', () async {
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'listAudioOutputs');
+      return {
+        'ok': true,
+        'value': [
+          {
+            'id': '{headset-guid}',
+            'name': 'USB Headphones',
+            'isHeadphone': true,
+            'isDefault': true,
+          },
+          {
+            'id': 'wasapi/{speaker-guid}',
+            'name': 'Desk Speakers',
+            'isHeadphone': false,
+            'isDefault': false,
+          },
+        ],
+      };
+    });
+    expect(await service.listAudioOutputs(), const [
+      WindowsAudioOutputDevice(
+        id: 'wasapi/{headset-guid}',
+        name: 'USB Headphones',
+        isHeadphone: true,
+        isDefault: true,
+      ),
+      WindowsAudioOutputDevice(
+        id: 'wasapi/{speaker-guid}',
+        name: 'Desk Speakers',
+        isHeadphone: false,
+        isDefault: false,
+      ),
+    ]);
+  });
 }

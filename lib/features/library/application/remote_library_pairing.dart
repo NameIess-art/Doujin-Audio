@@ -86,6 +86,13 @@ extension _LanPeers on RemoteLibraryController {
         server.pairing.pending.containsKey(id)) {
       return false;
     }
+    await initialize();
+    RemoteMediaSource? pairedSource() =>
+        _sources.where((s) => s.isLan && s.lanServerId == id).firstOrNull;
+    final original = pairedSource();
+    final originalSecret = original == null
+        ? null
+        : _secretsBySourceId[original.id];
     // The caller must prove control of the listening port on its own socket IP.
     final info = await _probeLanServerInfo(address, key: key, expectedId: id);
     if (info == null ||
@@ -95,12 +102,20 @@ extension _LanPeers on RemoteLibraryController {
         !server.isRunning) {
       return false;
     }
-    await initialize();
-    await _queueSourceSave(() {
-      final existing = _sources
-          .where((s) => s.isLan && s.lanServerId == id)
-          .firstOrNull;
-      if (!server.isRunning ||
+    await _queueSourceMutation(() {
+      final existing = pairedSource();
+      final sourceConfigChanged =
+          original != null &&
+          (existing == null ||
+              existing.id != original.id ||
+              existing.name != original.name ||
+              existing.baseUrl != original.baseUrl ||
+              existing.username != original.username ||
+              existing.secretConfigured != original.secretConfigured ||
+              _secretsBySourceId[existing.id] != originalSecret);
+      if (existing?.id != original?.id ||
+          sourceConfigChanged ||
+          !server.isRunning ||
           _pendingSourceRemovals.contains(existing?.id) ||
           (public &&
               (server.settings.requireAccessCode ||
@@ -222,7 +237,7 @@ extension _LanPeers on RemoteLibraryController {
               info.serverId != null &&
               (pin != null || info.openPairing) &&
               sourceById(source.id) == source) {
-            await _queueSourceSave(() {
+            await _queueSourceMutation(() {
               if (sourceById(source.id) != source || !_lanServer.isRunning) {
                 throw StateError('Source changed');
               }
@@ -280,7 +295,7 @@ extension _LanPeers on RemoteLibraryController {
           continue;
         }
         try {
-          final updated = await _queueSourceSave(() {
+          final updated = await _queueSourceMutation(() {
             if (sourceById(source.id) != source) {
               throw StateError('Source changed');
             }

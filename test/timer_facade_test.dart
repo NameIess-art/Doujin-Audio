@@ -1,4 +1,10 @@
-import 'support/test_helpers.dart';
+import 'support/app_runtime_test_fixture.dart';
+import 'support/fake_platform_player.dart';
+import 'package:media_kit/media_kit.dart' show Player;
+import 'package:doujin_audio/app/application/audio_path_coordinator.dart';
+import 'package:doujin_audio/features/player/application/native_playback_repository.dart';
+import 'package:doujin_audio/features/player/application/windows_playback_bridge.dart';
+import 'package:doujin_audio/features/player/application/playback_time_segment_service.dart';
 import 'dart:async';
 import 'dart:convert';
 
@@ -145,6 +151,82 @@ void main() {
       expect(service.timerRemaining, lessThan(const Duration(minutes: 6)));
       timer.cancelTimer();
     });
+
+    for (final outcome in ['cancel', 'switch', 'complete']) {
+      test('track stop suspends Flutter A-B seeks ($outcome)', () async {
+        final player = FakePlatformPlayer();
+        final bridge = WindowsPlaybackBridge(
+          createPlayer: () => Player(platformPlayer: player),
+        )..startListening();
+        final graph = createTestRuntimeGraph(
+          nativePlaybackRepository: NativePlaybackRepository(bridge: bridge),
+        );
+        addTearDown(graph.runtime.dispose);
+        final prepared = await bridge.prepareSession(
+          sessionId: 'loop',
+          uri: Uri.parse('file:///C:/first.wav'),
+          path: 'first.wav',
+          title: 'first',
+          autoPlay: true,
+        );
+        expect(prepared.isOk, isTrue, reason: prepared.errorOrNull);
+        final session = PlaybackSession(
+          id: 'loop',
+          currentTrackPath: 'first.wav',
+          loopMode: SessionLoopMode.single,
+          nonSingleLoopMode: SessionLoopMode.folderSequential,
+          volume: 1,
+          createdAt: DateTime.now(),
+          state: const PlayerState(true, ProcessingState.ready),
+        );
+        graph.playback.registerSession(session);
+        final segments = PlaybackTimeSegmentService(
+          database: graph.playback.databaseRepository,
+          playback: graph.playback,
+          paths: AudioPathCoordinator(library: graph.library, playback: graph.playback),
+        );
+        addTearDown(segments.dispose);
+        segments.setTempLoopRange(
+          session.id,
+          start: Duration.zero,
+          end: const Duration(seconds: 5),
+        );
+        Future<void> setTrackStop(bool enabled) async {
+          final result = await bridge.setStopAfterCurrentTrack(session.id, enabled);
+          expect(result.isOk, isTrue, reason: result.errorOrNull);
+          session.applyNativeSnapshot(result.valueOrNull!);
+        }
+
+        await setTrackStop(true);
+        session.setOptimisticPosition(const Duration(seconds: 8));
+        await Future<void>.delayed(Duration.zero);
+        expect(session.position, const Duration(seconds: 8));
+        expect(player.seeks, isEmpty);
+
+        if (outcome == 'switch') {
+          final next = await bridge.prepareSession(
+            sessionId: session.id,
+            uri: Uri.parse('file:///C:/second.wav'),
+            path: 'second.wav',
+            title: 'second',
+            autoPlay: true,
+          );
+          session.applyNativeSnapshot(next.valueOrNull!);
+        } else if (outcome == 'complete') {
+          player.emitCompleted();
+          await Future<void>.delayed(Duration.zero);
+          session.applyNativeSnapshot((await bridge.snapshot()).valueOrNull!.sessions.single);
+          expect(session.completedByTrackStop, isTrue);
+        }
+        await setTrackStop(false);
+        session.setOptimisticPosition(const Duration(seconds: 9));
+        await Future<void>.delayed(Duration.zero);
+        expect(
+          session.position,
+          outcome == 'cancel' ? Duration.zero : const Duration(seconds: 9),
+        );
+      });
+    }
 
     for (final platform in [TargetPlatform.android, TargetPlatform.windows]) {
       testWidgets(
@@ -910,6 +992,94 @@ void main() {
     }
 
     test(
+      'a completed occurrence blocks a failed native action from playing locally',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final deadline = DateTime.now().subtract(const Duration(minutes: 1));
+        final service = TimerService()
+          ..timerGeneration = 7
+          ..autoResumeAt = deadline
+          ..pausedByTimerSessionIds.add('session-a');
+        final platform = _ControlledPowerPlatformService()
+          ..autoResumeResult.complete(TimerExecutionResult.failed);
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: platform,
+        );
+        addTearDown(timer.dispose);
+        var activations = 0;
+        timer.attachRuntime(
+          hasPlayingSession: () => false,
+          sessions: () => const [],
+          pauseSession: (_) async => false,
+          activateAudioSession: () async {
+            activations++;
+            return true;
+          },
+          resumeSession: (_) async => true,
+          hasCompletedAutoResume: (generation, at) async =>
+              generation == 7 && at == deadline.millisecondsSinceEpoch,
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: (_) {},
+        );
+        timer.retryOverdueAutoResume();
+        await Future<void>.delayed(Duration.zero);
+        expect(platform.autoResumeExecutions, 1);
+        expect(activations, 0);
+        expect(service.autoResumeAt, isNull);
+      },
+    );
+
+    for (final startup in [true, false]) {
+      test('completed Android auto resume is consumed on '
+          '${startup ? "startup" : "foreground"}', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final deadline = DateTime.now().millisecondsSinceEpoch - 1000;
+        final service = TimerService();
+        final platform = _ControlledPowerPlatformService()
+          ..nativeRuntime.complete(null)
+          ..autoResumeResult.complete(TimerExecutionResult.stale);
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: platform,
+        );
+        addTearDown(timer.dispose);
+        _attachNoopRuntime(
+          timer,
+          hasCompletedAutoResume: (generation, at) async =>
+              generation == 7 && at == deadline,
+        );
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          'timer_runtime_v1',
+          jsonEncode({
+            'generation': 7,
+            'autoResumeAtMs': deadline,
+            'autoResumeEnabled': true,
+            'pausedSessionIds': ['session-a'],
+          }),
+        );
+        if (startup) {
+          await timer.loadRuntimeFromSystem();
+        } else {
+          service
+            ..timerGeneration = 7
+            ..autoResumeAt = DateTime.fromMillisecondsSinceEpoch(deadline)
+            ..pausedByTimerSessionIds.add('session-a');
+          await timer.syncRuntimeFromNative();
+          timer.retryOverdueAutoResume();
+        }
+        expect(platform.autoResumeExecutions, 0);
+        expect(service.pausedByTimerSessionIds, isEmpty);
+        expect(service.autoResumeAt, isNull);
+        expect(prefs.getString('timer_runtime_v1'), isNull);
+      });
+    }
+
+    test(
       'overdue auto resume executes once while its native read is pending',
       () async {
         final deadline = DateTime.now().subtract(const Duration(minutes: 1));
@@ -1517,6 +1687,49 @@ void main() {
         expect(service.timerEndsAt, isNotNull);
       },
     );
+
+    test(
+      'resetRuntimeState respects restoreFadeMultiplier=false during active resume fade-in',
+      () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final service = TimerService()
+          ..timerGeneration = 5
+          ..autoResumeEnabled = true
+          ..autoResumeAt = DateTime.now().subtract(const Duration(seconds: 5))
+          ..pausedByTimerSessionIds.add('session-fade');
+        final timer = TimerFacade.create(
+          service: service,
+          powerPlatformService: _RecordingPowerPlatformService(),
+          resumeFadeInDuration: const Duration(seconds: 5),
+        );
+        addTearDown(timer.dispose);
+        final sessionFades = <double>[];
+        timer.attachRuntime(
+          hasPlayingSession: () => false,
+          sessions: () => [_TestSession('session-fade')],
+          pauseSession: (_) async => true,
+          activateAudioSession: () async => true,
+          resumeSession: (_) async => true,
+          onStateChanged: () {},
+          onRuntimeRestored: () {},
+          applyFadeMultiplier: (_) {},
+          applySessionFadeMultiplier: (id, value) {
+            if (id == 'session-fade') sessionFades.add(value);
+          },
+        );
+
+        timer.retryOverdueAutoResume();
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        expect(sessionFades, isNotEmpty);
+        expect(sessionFades.first, 0.0);
+
+        final countBeforeReset = sessionFades.length;
+        timer.resetRuntimeState(restoreFadeMultiplier: false);
+        expect(sessionFades.length, countBeforeReset);
+        expect(sessionFades.last, lessThan(1.0));
+      },
+    );
   });
 }
 
@@ -1545,6 +1758,7 @@ void _attachNoopRuntime(
   TimerFacade timer, {
   List<PlaybackSession> Function()? sessions,
   Future<void> Function(String sessionId)? flushSessionPersistence,
+  Future<bool?> Function(int, int)? hasCompletedAutoResume,
   void Function(double multiplier)? applyFadeMultiplier,
   void Function(String, double)? applySessionFadeMultiplier,
   Future<bool> Function(String, bool)? setNativeTrackStop,
@@ -1552,6 +1766,7 @@ void _attachNoopRuntime(
   timer.attachRuntime(
     hasPlayingSession: () => false,
     sessions: sessions ?? () => const [],
+    hasCompletedAutoResume: hasCompletedAutoResume,
     pauseSession: (_) async => false,
     activateAudioSession: () async => false,
     resumeSession: (_) async => false,

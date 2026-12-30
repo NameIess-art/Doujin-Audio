@@ -8,6 +8,9 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
+import '../../asmr/presentation/voice_actor_label.dart';
+
+const double _voiceAvatarSize = 18;
 
 const EdgeInsets _workMetadataChipPadding = EdgeInsets.symmetric(
   horizontal: AppSpacing.xs,
@@ -102,28 +105,19 @@ class WorkDetailMetadata extends StatelessWidget {
             width: 0.8,
           )
         : null;
-    final content = Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(
-          Icons.person_rounded,
-          size: AppDesignTokens.opticalIconSize(Icons.person_rounded, 13),
-          color: cs.secondary,
+    final content = VoiceActorLabel(
+      name: voiceActor,
+      size: _voiceAvatarSize,
+      child: Text(
+        voiceActor,
+        maxLines: 1,
+        overflow: TextOverflow.ellipsis,
+        style: theme.textTheme.bodyMedium?.copyWith(
+          color: cs.onSecondaryContainer,
+          fontSize: 12,
+          fontWeight: FontWeight.w600,
         ),
-        const SizedBox(width: 4),
-        Flexible(
-          child: Text(
-            voiceActor,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-              color: cs.onSecondaryContainer,
-              fontSize: 12,
-              fontWeight: FontWeight.w600,
-            ),
-          ),
-        ),
-      ],
+      ),
     );
     return Semantics(
       button: !isWindows,
@@ -248,6 +242,7 @@ class WorkDetailMetadata extends StatelessWidget {
     return _buildMetadataScroller(
       context,
       keyPrefix: 'voice_actor',
+      minContentHeight: _voiceAvatarSize,
       items: voiceActors,
       itemBuilder: (voiceActor) =>
           _buildVoiceActorCapsule(context, cs, voiceActor),
@@ -257,6 +252,7 @@ class WorkDetailMetadata extends StatelessWidget {
   Widget _buildMetadataScroller(
     BuildContext context, {
     required String keyPrefix,
+    double minContentHeight = 16,
     required List<String> items,
     required Widget Function(String) itemBuilder,
   }) {
@@ -272,7 +268,7 @@ class WorkDetailMetadata extends StatelessWidget {
     final height =
         math.max(
           MediaQuery.textScalerOf(context).scale(12) * lineHeight,
-          16.0,
+          minContentHeight,
         ) +
         _workMetadataChipPadding.vertical +
         2;

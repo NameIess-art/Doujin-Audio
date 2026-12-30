@@ -42,6 +42,7 @@ import '../../features/asmr/application/asmr_request_cancellation.dart';
 import '../../features/asmr/domain/asmr_models.dart';
 import '../../features/asmr/domain/asmr_tag_interest.dart';
 import '../../features/asmr/presentation/asmr_providers.dart';
+import '../../features/asmr/presentation/voice_actor_label.dart';
 import '../../features/asmr/presentation/asmr_tab.dart'
     show asmrWorkActions, asmrSelectionActions;
 import '../../features/library/presentation/audio_detail_sheet.dart';
@@ -66,6 +67,7 @@ import '../application/my_works.dart';
 import '../localization/app_language_provider.dart';
 import '../state/app_runtime_providers.dart';
 import '../state/listening_activity_provider.dart';
+import '../../features/player/domain/listening_insights.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 
@@ -80,6 +82,7 @@ import '../../features/player/presentation/playlist/session_detail_background.da
 import '../../features/player/presentation/playlist/session_detail_theme.dart';
 
 part 'my_history_page.dart';
+part 'my_listening_report_page.dart';
 part 'my_recommendation.dart';
 
 class _MyWorksSnapshot {
@@ -152,6 +155,12 @@ final _interestSources = [
   asmrCircleInterestsProvider,
 ];
 
+LibraryLikeElementKind _interestElementKind(MyInterestType type) => switch (type) {
+  MyInterestType.tags => LibraryLikeElementKind.tag,
+  MyInterestType.voiceActors => LibraryLikeElementKind.voiceActor,
+  MyInterestType.circles => LibraryLikeElementKind.circle,
+};
+
 class MyPage extends ConsumerStatefulWidget {
   const MyPage({
     super.key,
@@ -175,7 +184,7 @@ class _MyPageState extends ConsumerState<MyPage>
   WorkListenStatus? get _status => _statusNotifier.value;
   final _expandedInterests = <MyInterestType>{};
   final _interestRevisionNotifier = ValueNotifier<int>(0);
-  final _selected = <MyInterestType, String>{};
+  final _selected = <MyInterestType, ({String? key, String? label})>{};
   final _selectedWorkIdsNotifier = ValueNotifier<Set<String>>(const {});
   Set<String> get _selectedWorkIds => _selectedWorkIdsNotifier.value;
   late final Listenable _interestSectionListenable = Listenable.merge([
@@ -217,14 +226,14 @@ class _MyPageState extends ConsumerState<MyPage>
   final _chartKey = GlobalKey();
   void _go(
     int index, {
-    AsmrTag? focus,
+    ({String? key, String? label})? focus,
     WorkListenStatus? status,
     bool scrollToStart = false,
   }) {
     _selectedWorkIdsNotifier.value = const {};
     _category.value = index;
     if (focus != null) {
-      _selected[MyInterestType.values[index - 1]] = focus.key;
+      _selected[MyInterestType.values[index - 1]] = focus;
       _interestRevisionNotifier.value++;
     }
     if (index == 4 && status != null) _statusNotifier.value = status;
@@ -655,6 +664,7 @@ class _MyPageState extends ConsumerState<MyPage>
       Widget? trailing,
       bool loading = false,
       bool insetList = false,
+      double headerGap = AppSpacing.xxs,
     }) {
       const titleInset = AppSpacing.md;
       final side = insetList ? AppSpacing.xs : titleInset;
@@ -677,7 +687,7 @@ class _MyPageState extends ConsumerState<MyPage>
                 title: AppLoadingTitle(loading: loading, child: titleLabel),
                 trailing: trailing,
               ),
-              SizedBox(height: insetList ? AppSpacing.tight : AppSpacing.xxs),
+              SizedBox(height: headerGap),
               child,
             ],
           ),
@@ -719,7 +729,43 @@ class _MyPageState extends ConsumerState<MyPage>
         Widget buildSection(Widget styles, Widget chart) => section(
           i18n.tr('my_listening_time'),
           chart,
-          trailing: styles,
+          headerGap: 0,
+          trailing: ConstrainedBox(
+            constraints: const BoxConstraints(
+              maxHeight: AppControlMetrics.rowIconButtonSize,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (!skeleton) ...[
+                  IconButton(
+                    key: const ValueKey<String>('my_open_listening_report'),
+                    style: appCompactIconButtonStyle(
+                      size: AppControlMetrics.compactIconButtonSize,
+                      platform: Theme.of(context).platform,
+                    ),
+                    tooltip: i18n.tr('my_report_title'),
+                    onPressed: () async {
+                      final result = await Navigator.of(context).push(
+                        buildAppPageRoute<_ReportInterest>(
+                          context: context,
+                          child: const MyListeningReportPage(),
+                        ),
+                      );
+                      if (!mounted || result == null) return;
+                      _go(
+                        result.type.index + 1,
+                        focus: (key: null, label: result.label),
+                      );
+                    },
+                    icon: const Icon(Icons.insights_rounded, size: 18),
+                  ),
+                  const SizedBox(width: AppSpacing.xxs),
+                ],
+                styles,
+              ],
+            ),
+          ),
           loading: skeleton,
         );
         if (skeleton) {
@@ -918,35 +964,56 @@ class _MyPageState extends ConsumerState<MyPage>
     }
 
     AsmrTag? selectedTag(MyInterestType type) {
-      final list = interests[type]!.value;
-      return (list?.where((e) => e.tag.key == _selected[type]).firstOrNull ??
-              list?.firstOrNull)
+      final list = interests[type]!.value ?? const <AsmrTagInterest>[];
+      final selection = _selected[type];
+      if (selection?.label case final label?) {
+        final name = normalizeAsmrTag(label);
+        for (final entry in list) {
+          if (normalizeAsmrTag(entry.tag.name) == name) return entry.tag;
+        }
+        for (final entry in list) {
+          if (entry.tag.aliases.any((alias) => normalizeAsmrTag(alias) == name)) {
+            return entry.tag;
+          }
+        }
+        // A report can include names outside the current interest ranking.
+        return AsmrTag(key: 'local:$name', name: label);
+      }
+      return (list.where((e) => e.tag.key == selection?.key).firstOrNull ??
+              list.firstOrNull)
           ?.tag;
     }
 
     Widget interestBox(
       MyInterestType type, {
       required bool overview,
+      AsmrTag? active,
       double? cardWidth,
     }) {
       final state = interests[type]!;
-      final list = state.value ?? const <AsmrTagInterest>[];
-      final active = overview ? null : selectedTag(type);
+      final ranked = state.value ?? const <AsmrTagInterest>[];
+      final list = active != null && !ranked.any((e) => e.tag.key == active.key)
+          ? [AsmrTagInterest(tag: active, weight: 0), ...ranked]
+          : ranked;
+      final voices = type == MyInterestType.voiceActors;
       Widget item(int index, AsmrTag tag) {
-        final elementKind = switch (type) {
-          MyInterestType.tags => LibraryLikeElementKind.tag,
-          MyInterestType.voiceActors => LibraryLikeElementKind.voiceActor,
-          MyInterestType.circles => LibraryLikeElementKind.circle,
-        };
+        final label = Text(
+          tag.name,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        );
         return ElementActionMenu(
           primaryClickable: true,
           value: tag.name,
-          kind: elementKind,
+          kind: _interestElementKind(type),
           onCopy: () => _copyInterest(tag.name),
           child: overview
               ? AppEntryInkWell(
                   borderRadius: radius,
-                  onTap: () => _go(type.index + 1, focus: tag),
+                  onTap: () => _go(
+                    type.index + 1,
+                    focus: (key: tag.key, label: null),
+                  ),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(minHeight: windows ? 38 : 48),
                     child: Padding(
@@ -971,11 +1038,13 @@ class _MyPageState extends ConsumerState<MyPage>
                             ),
                           ),
                           Expanded(
-                            child: Text(
-                              tag.name,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                            ),
+                            child: voices
+                                ? VoiceActorLabel(
+                                    name: tag.name,
+                                    aliases: tag.aliases,
+                                    child: label,
+                                  )
+                                : label,
                           ),
                           if (list[index].weight > 0)
                             Text(
@@ -995,12 +1064,21 @@ class _MyPageState extends ConsumerState<MyPage>
               : AppElementChip(
                   key: ValueKey('my-${type.name}-${tag.key}'),
                   label: tag.name,
+                  labelBuilder: voices
+                      ? (text) => VoiceActorLabel(
+                          name: tag.name,
+                          aliases: tag.aliases,
+                          size: VoiceActorLabel.chipSize,
+                          child: text,
+                        )
+                      : null,
                   maxWidth: double.infinity,
                   accentColor: colors.primary,
                   selected: active?.key == tag.key,
                   onPressed: () {
                     _selectedWorkIdsNotifier.value = const {};
-                    _selected[type] = tag.key;
+                    if (active?.key == tag.key) return;
+                    _selected[type] = (key: tag.key, label: null);
                     _interestRevisionNotifier.value++;
                   },
                 ),
@@ -1047,6 +1125,9 @@ class _MyPageState extends ConsumerState<MyPage>
               width: box.maxWidth,
               spacing: gap,
               rows: windows ? 2 : 3,
+              leadingWidth: voices
+                  ? VoiceActorLabel.chipSize + VoiceActorLabel.gap
+                  : 0,
             );
             final tags = list.map((e) => e.tag);
             final count = fit(tags);
@@ -1108,6 +1189,7 @@ class _MyPageState extends ConsumerState<MyPage>
         i18n.tr(type.titleKey),
         loading: state.isLoading,
         insetList: overview,
+        headerGap: overview ? AppSpacing.tight : AppSpacing.xxs,
         trailing: overview
             ? () {
                 const chevron = Icon(Icons.chevron_right_rounded, size: 18);
@@ -1257,8 +1339,8 @@ class _MyPageState extends ConsumerState<MyPage>
       tiles = snapshot!.recordsFor(_status);
     } else {
       final type = MyInterestType.values[page - 1];
-      children.add(interestBox(type, overview: false));
       final tag = selectedTag(type);
+      children.add(interestBox(type, overview: false, active: tag));
       showEmpty = false;
       if (tag != null) {
         final controller = ref.watch(asmrLibraryControllerProvider);
@@ -1306,12 +1388,31 @@ class _MyPageState extends ConsumerState<MyPage>
             alignment: Alignment.centerLeft,
             child: AppLoadingTitle(
               loading: loading,
-              child: Text(
-                [i18n.tr('my_related'), tag.name].join(' \u00b7 '),
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: titleStyle,
-              ),
+              child: type == MyInterestType.voiceActors
+                  ? Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text("${i18n.tr('my_related')} · ", style: titleStyle),
+                        Flexible(
+                          child: VoiceActorLabel(
+                            name: tag.name,
+                            aliases: tag.aliases,
+                            child: Text(
+                              tag.name,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: titleStyle,
+                            ),
+                          ),
+                        ),
+                      ],
+                    )
+                  : Text(
+                      [i18n.tr('my_related'), tag.name].join(' \u00b7 '),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: titleStyle,
+                    ),
             ),
           ),
         );

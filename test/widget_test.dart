@@ -1556,7 +1556,7 @@ void main() {
   ) async {
     _setPhysicalViewport(tester, const Size(1080, 2400));
 
-    await _pumpAppShell(tester);
+    final harness = await _pumpAppShell(tester);
 
     final destinationInkResponse = tester.widget<InkResponse>(
       find.byKey(const ValueKey<String>('main_destination_ink_nav_settings')),
@@ -1637,16 +1637,51 @@ void main() {
     expect(collapsedCoverRect.bottom, collapsedSurfaceRect.bottom - 4);
     expect(tester.getSize(navigation).width, greaterThan(200));
     expect(tester.getSize(playback).width, 56);
-    expect(
-      find.descendant(of: navigation, matching: find.byType(Text)),
-      findsNothing,
-    );
+    for (final (destination, caption) in const [
+      ('show_asmr_one', 'nav_short_online'),
+      ('music_library', 'nav_short_local'),
+      ('nav_sessions', 'nav_short_playlist'),
+      ('nav_my', 'nav_short_my'),
+      ('nav_settings', 'nav_settings'),
+    ]) {
+      final button = find.byKey(ValueKey('main_destination_$destination'));
+      final label = find.descendant(
+        of: button,
+        matching: find.text(harness.language.tr(caption)),
+      );
+      final icon = find.descendant(
+        of: button,
+        matching: find.byType(
+          destination == 'nav_sessions' ? PlaylistIcon : Icon,
+        ),
+      );
+      expect(label, findsOneWidget);
+      final center = tester.getCenter(icon);
+      expect(tester.getCenter(label).dx, closeTo(center.dx, 0.1));
+      expect(tester.getCenter(label).dy, greaterThan(center.dy));
+      final ink = find.byKey(ValueKey('main_destination_ink_$destination'));
+      final box = tester.renderObject<RenderBox>(ink);
+      final bounds = tester.widget<InkResponse>(ink).getRectCallback(box)!()
+          .shift(box.localToGlobal(Offset.zero));
+      final highlight = const StadiumBorder().getOuterPath(bounds);
+      for (final child in [icon, label]) {
+        expect(highlight.contains(tester.getTopLeft(child)), isTrue);
+        expect(highlight.contains(tester.getTopRight(child)), isTrue);
+        expect(highlight.contains(tester.getBottomLeft(child)), isTrue);
+        expect(highlight.contains(tester.getBottomRight(child)), isTrue);
+      }
+      expect(bounds.bottom - tester.getBottomLeft(label).dy, closeTo(4, 0.1));
+      expect(
+        tester.widget<Semantics>(button).properties.label,
+        harness.language.tr(destination),
+      );
+    }
     for (final icon in tester.widgetList<Icon>(
       find.descendant(of: navigation, matching: find.byType(Icon)),
     )) {
       expect(
         icon.size,
-        closeTo(AppDesignTokens.opticalIconSize(icon.icon, 28), 0.001),
+        closeTo(AppDesignTokens.opticalIconSize(icon.icon, 22), 0.001),
       );
     }
     expect(
@@ -1655,7 +1690,7 @@ void main() {
             find.descendant(of: navigation, matching: find.byType(PlaylistIcon)),
           )
           .size,
-      closeTo(28, 0.001),
+      closeTo(22, 0.001),
     );
     final focusedDestination = find.byKey(
       const ValueKey<String>('main_destination_music_library'),
@@ -1770,6 +1805,15 @@ void main() {
       tester.getSize(selectedIndicator),
       const Size.square(kActiveSessionCarouselDockHeight - 12),
     );
+    final focusedLabel = find.descendant(
+      of: focusedDestination,
+      matching: find.byType(Text),
+    );
+    final highlight = tester.getRect(selectedIndicator);
+    expect(highlight.bottom - tester.getBottomLeft(focusedLabel).dy, closeTo(4, 0.1));
+    expect(const StadiumBorder().getOuterPath(highlight).contains(
+      tester.getBottomRight(focusedLabel),
+    ), isTrue);
     expect(tester.getSize(navigation).width, closeTo(56, 0.1));
     expect(tester.getSize(playback).width, greaterThan(200));
     expect(tester.getRect(playbackCard).top, tester.getRect(menuSurface).top);
@@ -1838,6 +1882,104 @@ void main() {
       tester.getCenter(trailingDestination).dx,
       closeTo(expandedTrailingX, 0.1),
     );
+  });
+
+  testWidgets('narrow dock captions follow the interface language', (tester) async {
+    setTestViewport(tester, const Size(320, 720));
+    final harness = await _pumpAppShell(tester);
+    for (final language in AppLanguage.values) {
+      await harness.language.setLanguage(language);
+      await _pumpMainScreenAnimations(tester);
+      final button = find.byKey(const ValueKey('main_destination_show_asmr_one'));
+      final caption = find.descendant(
+        of: button,
+        matching: find.text(harness.language.tr('nav_short_online')),
+      );
+      expect(caption, findsOneWidget);
+      final bounds = tester.getRect(button);
+      expect(bounds.contains(tester.getTopLeft(caption)), isTrue);
+      expect(bounds.contains(tester.getBottomRight(caption)), isTrue);
+      expect(tester.takeException(), isNull);
+    }
+  });
+
+  testWidgets('dock captions scale uniformly and stay inside stadium path under large bold text', (
+    tester,
+  ) async {
+    setTestViewport(tester, const Size(390, 820));
+    tester.platformDispatcher.textScaleFactorTestValue = 1.5;
+    tester.platformDispatcher.accessibilityFeaturesTestValue =
+        const FakeAccessibilityFeatures(boldText: true);
+    addTearDown(() {
+      tester.platformDispatcher.clearTextScaleFactorTestValue();
+      tester.platformDispatcher.clearAccessibilityFeaturesTestValue();
+    });
+    final harness = await _pumpAppShell(tester);
+    await harness.language.setLanguage(AppLanguage.en);
+    await _pumpMainScreenAnimations(tester);
+
+    final fontSizes = <double>{};
+    for (final (destination, caption) in const [
+      ('show_asmr_one', 'nav_short_online'),
+      ('music_library', 'nav_short_local'),
+      ('nav_sessions', 'nav_short_playlist'),
+      ('nav_my', 'nav_short_my'),
+      ('nav_settings', 'nav_settings'),
+    ]) {
+      final button = find.byKey(ValueKey('main_destination_$destination'));
+      final labelFinder = find.descendant(
+        of: button,
+        matching: find.text(harness.language.tr(caption)),
+      );
+      expect(labelFinder, findsOneWidget);
+      // No per-label FittedBox scaling so rendered scale matches declared size.
+      expect(
+        find.ancestor(of: labelFinder, matching: find.byType(FittedBox)),
+        findsNothing,
+      );
+      final textWidget = tester.widget<Text>(labelFinder);
+      fontSizes.add(textWidget.style!.fontSize!);
+      final ink = find.byKey(ValueKey('main_destination_ink_$destination'));
+      final box = tester.renderObject<RenderBox>(ink);
+      final bounds = tester.widget<InkResponse>(ink).getRectCallback(box)!()
+          .shift(box.localToGlobal(Offset.zero));
+      final highlight = const StadiumBorder().getOuterPath(bounds);
+      expect(highlight.contains(tester.getTopLeft(labelFinder)), isTrue);
+      expect(highlight.contains(tester.getTopRight(labelFinder)), isTrue);
+      expect(highlight.contains(tester.getBottomLeft(labelFinder)), isTrue);
+      expect(highlight.contains(tester.getBottomRight(labelFinder)), isTrue);
+    }
+    expect(fontSizes.length, 1);
+
+    // Verify Chinese short captions (2 chars each) actually scale above 11px
+    // under 1.5x text scale while staying inside their stadium path.
+    await harness.language.setLanguage(AppLanguage.zh);
+    await _pumpMainScreenAnimations(tester);
+    final zhFontSizes = <double>{};
+    for (final (destination, caption) in const [
+      ('show_asmr_one', 'nav_short_online'),
+      ('music_library', 'nav_short_local'),
+      ('nav_sessions', 'nav_short_playlist'),
+      ('nav_my', 'nav_short_my'),
+      ('nav_settings', 'nav_settings'),
+    ]) {
+      final button = find.byKey(ValueKey('main_destination_$destination'));
+      final labelFinder = find.descendant(
+        of: button,
+        matching: find.text(harness.language.tr(caption)),
+      );
+      zhFontSizes.add(tester.widget<Text>(labelFinder).style!.fontSize!);
+      final ink = find.byKey(ValueKey('main_destination_ink_$destination'));
+      final box = tester.renderObject<RenderBox>(ink);
+      final bounds = tester.widget<InkResponse>(ink).getRectCallback(box)!()
+          .shift(box.localToGlobal(Offset.zero));
+      final highlight = const StadiumBorder().getOuterPath(bounds);
+      expect(highlight.contains(tester.getBottomLeft(labelFinder)), isTrue);
+      expect(highlight.contains(tester.getBottomRight(labelFinder)), isTrue);
+    }
+    expect(zhFontSizes.length, 1);
+    expect(zhFontSizes.single, greaterThan(11.0));
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('capsule icons share the ASMR collapse path for every focus', (
@@ -8948,6 +9090,7 @@ final class _AppShellNativePlaybackRepository extends NativePlaybackRepository {
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   }) async => const NativeSuccess<void>();
 
   @override

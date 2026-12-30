@@ -3,6 +3,7 @@
 #include <combaseapi.h>
 #include <dwmapi.h>
 #include <initguid.h>
+#include <functiondiscoverykeys_devpkey.h>
 #include <mmdeviceapi.h>
 #include <propsys.h>
 #include <roapi.h>
@@ -311,6 +312,26 @@ std::optional<std::wstring> LocalPathToFileUri(const std::string& utf8_path) {
   uri.resize(length);
   return uri;
 }
+bool IsHeadphone(IPropertyStore* properties) {
+  PROPVARIANT form{};
+  winrt::check_hresult(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &form));
+  const bool headphones = form.vt == VT_UI4 &&
+      (form.ulVal == Headphones || form.ulVal == Headset);
+  PropVariantClear(&form);
+  return headphones;
+}
+
+std::string RenderId(IMMDevice* device) {
+  LPWSTR raw = nullptr;
+  winrt::check_hresult(device->GetId(&raw));
+  const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> id(raw, CoTaskMemFree);
+  // libmpv's WASAPI backend strips the render endpoint prefix from its IDs.
+  std::wstring value(id.get());
+  constexpr wchar_t prefix[] = L"{0.0.0.00000000}.";
+  if (value.rfind(prefix, 0) == 0) value.erase(0, std::size(prefix) - 1);
+  return winrt::to_string(value);
+}
+
 }  // namespace
 
 std::string MediaControls::DefaultHeadphoneId() {
@@ -321,20 +342,47 @@ std::string MediaControls::DefaultHeadphoneId() {
   if (FAILED(endpoints->GetDefaultAudioEndpoint(eRender, eMultimedia, &device))) return {};
   Microsoft::WRL::ComPtr<IPropertyStore> properties;
   winrt::check_hresult(device->OpenPropertyStore(STGM_READ, &properties));
-  PROPVARIANT form{};
-  winrt::check_hresult(properties->GetValue(PKEY_AudioEndpoint_FormFactor, &form));
-  const bool headphones = form.vt == VT_UI4 &&
-      (form.ulVal == Headphones || form.ulVal == Headset);
-  PropVariantClear(&form);
-  if (!headphones) return {};
-  LPWSTR raw = nullptr;
-  winrt::check_hresult(device->GetId(&raw));
-  const std::unique_ptr<wchar_t, decltype(&CoTaskMemFree)> id(raw, CoTaskMemFree);
-  // libmpv's WASAPI backend strips the render endpoint prefix from its IDs.
-  std::wstring value(id.get());
-  constexpr wchar_t prefix[] = L"{0.0.0.00000000}.";
-  if (value.rfind(prefix, 0) == 0) value.erase(0, std::size(prefix) - 1);
-  return winrt::to_string(value);
+  return IsHeadphone(properties.Get()) ? RenderId(device.Get()) : std::string{};
+}
+
+std::vector<AudioOutputDevice> MediaControls::ListAudioOutputs() {
+  using Microsoft::WRL::ComPtr;
+  ComPtr<IMMDeviceEnumerator> endpoints;
+  winrt::check_hresult(CoCreateInstance(__uuidof(MMDeviceEnumerator), nullptr,
+      CLSCTX_ALL, IID_PPV_ARGS(&endpoints)));
+  ComPtr<IMMDeviceCollection> collection;
+  winrt::check_hresult(endpoints->EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE, &collection));
+  ComPtr<IMMDevice> default_device;
+  std::string default_id;
+  if (SUCCEEDED(endpoints->GetDefaultAudioEndpoint(eRender, eMultimedia, &default_device))) {
+    default_id = RenderId(default_device.Get());
+  }
+  UINT count = 0;
+  winrt::check_hresult(collection->GetCount(&count));
+  std::vector<AudioOutputDevice> outputs;
+  outputs.reserve(count);
+  for (UINT i = 0; i < count; ++i) {
+    ComPtr<IMMDevice> device;
+    ComPtr<IPropertyStore> properties;
+    // A partial snapshot could make an active pinned endpoint look disconnected.
+    winrt::check_hresult(collection->Item(i, &device));
+    winrt::check_hresult(device->OpenPropertyStore(STGM_READ, &properties));
+    AudioOutputDevice output;
+    output.id = RenderId(device.Get());
+    output.is_default = output.id == default_id;
+    output.is_headphone = IsHeadphone(properties.Get());
+    PROPVARIANT name{};
+    if (SUCCEEDED(properties->GetValue(PKEY_Device_FriendlyName, &name)) &&
+        name.vt == VT_LPWSTR && name.pwszVal) {
+      output.name = winrt::to_string(name.pwszVal);
+    }
+    PropVariantClear(&name);
+    if (output.name.empty()) output.name = output.id;
+    outputs.push_back(std::move(output));
+  }
+  std::stable_partition(outputs.begin(), outputs.end(),
+                        [](const auto& output) { return output.is_default; });
+  return outputs;
 }
 
 class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
@@ -373,20 +421,19 @@ class EndpointNotifications : public Microsoft::WRL::RuntimeClass<
     if (!id) return S_OK;
     const ULONGLONG now = GetTickCount64();
     PruneRecentDefaultsLocked(now);
-    if (state != DEVICE_STATE_ACTIVE) {
-      if (current_ == id) {
-        current_.clear();
-        disconnected_ = true;
-        if (window_) PostMessage(window_, kAudioEndpointChanged, 0, 0);
-      } else if (EraseRecentDefaultLocked(id)) {
-        disconnected_ = true;
-        if (window_) PostMessage(window_, kAudioEndpointChanged, 0, 0);
-      }
+    const bool disconnected = state != DEVICE_STATE_ACTIVE &&
+        (current_ == id || EraseRecentDefaultLocked(id));
+    if (disconnected) {
+      if (current_ == id) current_.clear();
+      disconnected_ = true;
     }
+    if (window_) PostMessage(window_, kAudioEndpointChanged, disconnected ? 0 : 1, 0);
     return S_OK;
   }
   HRESULT STDMETHODCALLTYPE OnDeviceRemoved(LPCWSTR id) override { return OnDeviceStateChanged(id,DEVICE_STATE_NOTPRESENT); }
-  HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR) override { return S_OK; }
+  HRESULT STDMETHODCALLTYPE OnDeviceAdded(LPCWSTR id) override {
+    return OnDeviceStateChanged(id, DEVICE_STATE_ACTIVE);
+  }
   HRESULT STDMETHODCALLTYPE OnPropertyValueChanged(LPCWSTR,const PROPERTYKEY) override { return S_OK; }
   HRESULT STDMETHODCALLTYPE OnDefaultDeviceChanged(EDataFlow flow,ERole role,LPCWSTR id) override {
     if (flow == eRender && role == eMultimedia) {

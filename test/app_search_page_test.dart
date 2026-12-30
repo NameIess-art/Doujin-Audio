@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/core/ui/app_styles.dart' show AppSpacing;
 import 'package:doujin_audio/core/ui/ui_interaction_coordinator.dart';
 import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
@@ -985,7 +986,7 @@ void main() {
       expect(searchField.textAlignVertical, TextAlignVertical.center);
       expect(
         searchField.decoration?.contentPadding,
-        const EdgeInsets.only(right: 10),
+        const EdgeInsets.only(right: AppSpacing.xs),
       );
       expect(tester.takeException(), isNull);
 

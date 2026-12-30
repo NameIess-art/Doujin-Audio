@@ -663,6 +663,65 @@ void main() {
       expect(persisted.audioEffects.noiseReductionEnabled, isFalse);
     });
 
+    test(
+      'failed audio effect update does not restart session after concurrent pause',
+      () async {
+        final track = MusicTrack(
+          path: 'https://example.com/effects-concurrent-pause.mp3',
+          displayName: 'track',
+          groupKey: 'effects-concurrent-pause',
+          groupTitle: 'Effects',
+          groupSubtitle: 'Effects',
+          isSingle: false,
+        );
+        final effectsCompleter = Completer<Object?>();
+        var prepareCalls = 0;
+        var playCalls = 0;
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(nativePlaybackChannel, (call) async {
+              switch (call.method) {
+                case NativePlaybackMethod.setAudioEffects:
+                  return effectsCompleter.future;
+                case NativePlaybackMethod.prepareSession:
+                  prepareCalls++;
+                  return <String, Object?>{'ok': true, 'value': null};
+                case NativePlaybackMethod.play:
+                  playCalls++;
+                  return <String, Object?>{'ok': true, 'value': null};
+                default:
+                  return <String, Object?>{'ok': true, 'value': null};
+              }
+            });
+        runtimeGraph.library.addTracks(<MusicTrack>[track], persist: false);
+        await runtimeGraph.playback.spawnSession(track, autoPlay: false);
+        final session = runtimeGraph.playback.activeSessions.single;
+        markNativePlayingSession(session);
+        prepareCalls = 0;
+        playCalls = 0;
+
+        final updateFuture = runtimeGraph.playback.setSessionNoiseReduction(
+          session.id,
+          true,
+        );
+        await Future<void>.delayed(Duration.zero);
+
+        // User pauses while setAudioEffects is still in flight.
+        await runtimeGraph.playbackCommands.pauseSession(session);
+        expect(session.effectivePlaying, isFalse);
+
+        effectsCompleter.complete(<String, Object?>{
+          'ok': false,
+          'error': 'injected failure after concurrent pause',
+        });
+        await updateFuture;
+
+        expect(prepareCalls, 0);
+        expect(playCalls, 0);
+        expect(session.effectivePlaying, isFalse);
+        expect(session.audioEffects.noiseReductionEnabled, isFalse);
+      },
+    );
+
     test('skip silence preparation preserves active playback intent', () async {
       var playCalls = 0;
       TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger

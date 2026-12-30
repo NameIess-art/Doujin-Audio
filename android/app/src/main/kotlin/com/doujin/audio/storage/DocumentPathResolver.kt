@@ -323,6 +323,123 @@ internal class DocumentPathResolver(private val context: Context) {
         }
     }
 
+    internal sealed interface DocumentPathLookupResult {
+        data class Found(val uri: Uri) : DocumentPathLookupResult
+        data object NotFound : DocumentPathLookupResult
+        data object Indeterminate : DocumentPathLookupResult
+    }
+
+    internal sealed interface ChildIdLookupResult {
+        data class Found(val documentId: String) : ChildIdLookupResult
+        data object NotFound : ChildIdLookupResult
+        data object Indeterminate : ChildIdLookupResult
+    }
+
+    internal fun resolveRelativeDocumentUriTriState(
+        rootUri: Uri,
+        relativePath: String,
+        ignoreCase: Boolean = false,
+        directoriesOnly: Boolean = false
+    ): DocumentPathLookupResult {
+        val startDocumentId = startDocumentIdForTreeUri(rootUri)
+            ?: return DocumentPathLookupResult.Indeterminate
+        var currentDocumentId = startDocumentId
+        val segments = relativePath.split('/').filter { it.isNotBlank() }
+        for ((index, segment) in segments.withIndex()) {
+            when (
+                val child = findChildDocumentIdTriState(
+                    rootUri,
+                    currentDocumentId,
+                    segment,
+                    ignoreCase,
+                    directoriesOnly || index < segments.lastIndex
+                )
+            ) {
+                is ChildIdLookupResult.Found -> currentDocumentId = child.documentId
+                ChildIdLookupResult.NotFound -> return DocumentPathLookupResult.NotFound
+                ChildIdLookupResult.Indeterminate -> return DocumentPathLookupResult.Indeterminate
+            }
+        }
+        return DocumentPathLookupResult.Found(
+            DocumentsContract.buildDocumentUriUsingTree(rootUri, currentDocumentId)
+        )
+    }
+
+    private fun findChildDocumentIdTriState(
+        rootUri: Uri,
+        parentDocumentId: String,
+        displayName: String,
+        ignoreCase: Boolean,
+        directoryOnly: Boolean
+    ): ChildIdLookupResult {
+        val childUri = DocumentsContract.buildChildDocumentsUriUsingTree(
+            rootUri,
+            parentDocumentId
+        )
+        val projection = arrayOf(
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE
+        )
+        return try {
+            val cursor = contentResolver.query(childUri, projection, null, null, null)
+                ?: return ChildIdLookupResult.Indeterminate
+            cursor.use {
+                val extras = it.extras
+                if (extras != null && extras.getBoolean(DocumentsContract.EXTRA_LOADING, false)) {
+                    return ChildIdLookupResult.Indeterminate
+                }
+                val documentIdIndex = it.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_DOCUMENT_ID
+                )
+                val nameIndex = it.getColumnIndex(
+                    DocumentsContract.Document.COLUMN_DISPLAY_NAME
+                )
+                val mimeIndex = it.getColumnIndex(DocumentsContract.Document.COLUMN_MIME_TYPE)
+                if (documentIdIndex < 0 || nameIndex < 0 || (directoryOnly && mimeIndex < 0)) {
+                    return ChildIdLookupResult.Indeterminate
+                }
+                var fallbackMatchId: String? = null
+                var sawUnreadableFallbackMatch = false
+                while (it.moveToNext()) {
+                    if (directoryOnly &&
+                        it.getString(mimeIndex) != DocumentsContract.Document.MIME_TYPE_DIR
+                    ) continue
+                    val rawName = it.getString(nameIndex)?.trim().orEmpty()
+                    val name = normalizeDisplayName(rawName)
+                    if (name.equals(displayName, ignoreCase = ignoreCase)) {
+                        val id = if (it.isNull(documentIdIndex)) null else it.getString(documentIdIndex)
+                        return if (!id.isNullOrBlank()) {
+                            ChildIdLookupResult.Found(id)
+                        } else {
+                            ChildIdLookupResult.Indeterminate
+                        }
+                    }
+                    if (fallbackMatchId == null &&
+                        MediaNameMetadata.normalizeDisplayName(rawName)
+                            .equals(displayName, ignoreCase = ignoreCase)
+                    ) {
+                        val id = if (it.isNull(documentIdIndex)) null else it.getString(documentIdIndex)
+                        if (!id.isNullOrBlank()) {
+                            fallbackMatchId = id
+                        } else {
+                            sawUnreadableFallbackMatch = true
+                        }
+                    }
+                }
+                when {
+                    fallbackMatchId != null -> ChildIdLookupResult.Found(fallbackMatchId)
+                    sawUnreadableFallbackMatch -> ChildIdLookupResult.Indeterminate
+                    else -> ChildIdLookupResult.NotFound
+                }
+            }
+        } catch (_: java.io.FileNotFoundException) {
+            ChildIdLookupResult.NotFound
+        } catch (_: Exception) {
+            ChildIdLookupResult.Indeterminate
+        }
+    }
+
     internal fun resolveRelativeDocumentUri(
         rootUri: Uri,
         relativePath: String,

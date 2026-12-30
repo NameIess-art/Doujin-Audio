@@ -229,6 +229,7 @@ extension AppDatabaseBackup on AppDatabase {
       if (foreignKeyViolations.isNotEmpty) {
         throw const FormatException('invalid_database');
       }
+      await _validateOrRebuildRestoreSearchFts(db);
       await _writePortableDatabaseFlags(db);
       return sourceVersion;
     } finally {
@@ -401,6 +402,7 @@ extension AppDatabaseBackup on AppDatabase {
     required String candidatePath,
     required String fallbackDeviceId,
     required Iterable<String> interestSettingKeys,
+    String? legacySourceFingerprint,
   }) async {
     final candidate = await SqliteDatabase.open(candidatePath);
     try {
@@ -416,10 +418,16 @@ extension AppDatabaseBackup on AppDatabase {
           limit: 1,
         );
         final batchId = firstBatch.firstOrNull?['batch_id'] as String?;
+        final legacyFallbackId = batchId != null
+            ? '$fallbackDeviceId:$batchId'
+            : await _resolveLegacyBackupOriginIdInTxn(
+                txn,
+                fallbackDeviceId: fallbackDeviceId,
+                legacySourceFingerprint: legacySourceFingerprint,
+              );
         final syncSnapshot = await _exportSyncSnapshotInTxn(
           txn,
-          generateDeviceId: () =>
-              batchId == null ? fallbackDeviceId : '$fallbackDeviceId:$batchId',
+          generateDeviceId: () => legacyFallbackId,
           interestSettingKeys: interestSettingKeys,
         );
         final langRows = await txn.query(
@@ -699,6 +707,109 @@ Future<String?> _readRestoreSetting(
   return rows.singleOrNull?['value'] as String?;
 }
 
+Future<String> _resolveLegacyBackupOriginIdInTxn(
+  Transaction txn, {
+  required String fallbackDeviceId,
+  String? legacySourceFingerprint,
+}) async {
+  String digestTag(String kind, Object payload) {
+    final hash = sha256
+        .convert(utf8.encode(jsonEncode(payload)))
+        .toString()
+        .substring(0, 16);
+    return '$fallbackDeviceId:$kind:$hash';
+  }
+
+  // Never rely on mutable tables (sessions/tracks/history) whose first row can
+  // change after deletion or collide across independent installs. When a legacy
+  // backup has neither a stored sync device ID nor a native listening_imports
+  // batch, identify it strictly by its immutable archive/ledger fingerprint so
+  // repeated imports stay idempotent while independent installs do not collide.
+  final trimmedFingerprint = legacySourceFingerprint?.trim();
+  if (trimmedFingerprint != null && trimmedFingerprint.isNotEmpty) {
+    return digestTag('snapshot', trimmedFingerprint);
+  }
+
+  final days = await txn.query(
+    'listening_days',
+    columns: const ['date', 'milliseconds'],
+    orderBy: 'date ASC',
+  );
+  final works = await txn.query(
+    'listening_work_days',
+    columns: const ['date', 'work_key', 'milliseconds'],
+    orderBy: 'date ASC, work_key ASC',
+  );
+  if (days.isNotEmpty || works.isNotEmpty) {
+    return digestTag('ledger', {'days': days, 'works': works});
+  }
+  return fallbackDeviceId;
+}
+
+Future<void> _validateOrRebuildRestoreSearchFts(Database db) async {
+  if (await _isValidLibrarySearchFts(db)) {
+    // Always rebuild the derived FTS index and key table from the authoritative
+    // validated library_work_index so stale or mismatched searchable content
+    // cannot survive restore.
+    await _rebuildLibrarySearchFts(db);
+    return;
+  }
+  await db.execute('DROP TABLE IF EXISTS library_search_fts');
+  await db.execute('DROP TABLE IF EXISTS library_search_fts_keys');
+  await _createLibrarySearchFtsTable(db);
+  await _rebuildLibrarySearchFts(db);
+  if (!await _isValidLibrarySearchFts(db)) {
+    throw const FormatException('invalid_database');
+  }
+}
+
+const _requiredLibrarySearchFtsColumns = <String>{
+  'target_type',
+  'target_match_key',
+  'target_path',
+  'title',
+  'work_title',
+  'rj_code',
+  'circle_name',
+  'voice_actors',
+  'tags',
+  'entry_names',
+};
+
+Future<bool> _isValidLibrarySearchFts(Database db) async {
+  try {
+    final rows = await db.rawQuery(
+      "SELECT sql FROM sqlite_master "
+      "WHERE type = 'table' AND name = 'library_search_fts'",
+    );
+    final sql = rows.singleOrNull?['sql'] as String?;
+    if (sql == null) return false;
+    final normalizedSql = sql.toLowerCase();
+    if (!RegExp(r'\busing\s+fts5\b').hasMatch(normalizedSql)) return false;
+    if (!RegExp(
+      r'''tokenize\s*=\s*['"]?trigram['"]?''',
+    ).hasMatch(normalizedSql)) {
+      return false;
+    }
+    final columns = await db.rawQuery('PRAGMA table_info("library_search_fts")');
+    final actualNames = <String>{
+      for (final row in columns)
+        if (row['name'] is String) row['name']! as String,
+    };
+    if (!actualNames.containsAll(_requiredLibrarySearchFtsColumns)) {
+      return false;
+    }
+    await db.rawQuery(
+      "SELECT target_type, target_path FROM library_search_fts "
+      "WHERE library_search_fts MATCH ? LIMIT 1",
+      const ['"abc"'],
+    );
+    return true;
+  } on Object {
+    return false;
+  }
+}
+
 Future<void> _validateRestoreSchema(
   Database candidate, {
   int version = AppDatabase.schemaVersion,
@@ -732,6 +843,8 @@ Future<void> _validateRestoreSchema(
         if (!candidateTables.contains(name)) {
           throw const FormatException('missing_database_tables');
         }
+        // Full FTS5 definition/column/MATCH verification (and derived rebuild
+        // from validated work index if incompatible) runs after migration.
         continue;
       }
       if (version < 28 && name.startsWith('work_collection_')) continue;

@@ -510,7 +510,7 @@ class NativePlaybackCommandSnapshotTest {
     }
 
     @Test
-    fun `changing one fade multiplier restores another interrupted resume fade`() {
+    fun `changing one fade multiplier leaves the other resume fade running`() {
         val service = Robolectric.buildService(NativePlaybackService::class.java).get()
         val sessions = ReflectionHelpers.callInstanceMethod<NativePlaybackSessionManager>(service, "getSessionManager")
         val first = sessions.getOrCreate("A")
@@ -519,6 +519,10 @@ class NativePlaybackCommandSnapshotTest {
         fade.start(listOf("A", "B"))
         service.setFadeMultiplier("A", 0.5f)
 
+        assertEquals(0f, second.fadeMultiplier, 0f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(4))
+        assertEquals(0.4f, second.fadeMultiplier, 0.001f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(6))
         assertEquals(0.5f, first.fadeMultiplier, 0f)
         assertEquals(1f, second.fadeMultiplier, 0f)
     }

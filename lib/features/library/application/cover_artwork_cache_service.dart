@@ -339,8 +339,11 @@ class CoverArtworkCacheService {
         namespace: CoverArtworkNamespace.generated,
       );
     } finally {
-      if (await staging.file.exists()) await staging.file.delete();
-      staging.release();
+      try {
+        if (await staging.file.exists()) await staging.file.delete();
+      } finally {
+        staging.release();
+      }
     }
   }
 

@@ -1197,6 +1197,37 @@ void main() {
       );
     },
   );
+
+  test(
+    'empty HTTP 200 audio response is rejected without overwriting an existing recording',
+    () async {
+      final env = await _Environment.create();
+      addTearDown(() async {
+        await env.dispose();
+      });
+      final existing = File(
+        path.join(env.task.workRootPath, 'Folder', '01.flac'),
+      );
+      await existing.parent.create(recursive: true);
+      const validBytes = [0x66, 0x4C, 0x61, 0x43, 1, 2, 3, 4];
+      await existing.writeAsBytes(validBytes);
+
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((request) async {
+        request.response.statusCode = HttpStatus.ok;
+        request.response.contentLength = 0;
+        await request.response.close();
+      });
+
+      final url = 'http://127.0.0.1:${server.port}/empty.flac';
+      final result = await env.download(
+        PlaybackMediaReference(streamUrl: url),
+      );
+      expect(result.saved, isFalse);
+      expect(await existing.readAsBytes(), validBytes);
+    },
+  );
 }
 
 class _Environment {

@@ -9,6 +9,7 @@ import 'package:charset/charset.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:markdown/markdown.dart' as md;
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
+import 'package:doujin_audio/core/translation/text_translation_service.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/library/application/work_text_service.dart';
@@ -70,6 +71,29 @@ class _PreparationCountingService extends WorkTextService {
       type: type,
       encodingOverride: encodingOverride,
     );
+  }
+}
+
+class _FixedCachedTranslator extends TextTranslationService {
+  _FixedCachedTranslator(this.cachedTranslations);
+
+  final Map<String, String> cachedTranslations;
+  final List<int> batchSizes = <int>[];
+
+  @override
+  Future<Map<String, String>> lookupCachedInScene(
+    Iterable<String> texts,
+    String target, {
+    String source = 'auto',
+    TextTranslationScene scene = TextTranslationScene.browse,
+  }) async {
+    final batch = texts.toList(growable: false);
+    batchSizes.add(batch.length);
+    return <String, String>{
+      for (final text in batch)
+        if (cachedTranslations.containsKey(text))
+          text: cachedTranslations[text]!,
+    };
   }
 }
 
@@ -1194,5 +1218,206 @@ void main() {
         original,
       );
     });
+  });
+
+  group('exportBilingualDocument', () {
+    test(
+      'reports noTranslations without opening save dialog when cache has zero hits',
+      () async {
+        var saveDialogCalls = 0;
+        final service = WorkTextService(
+          pickExportSavePath: ({required dialogTitle, required fileName}) async {
+            saveDialogCalls++;
+            return null;
+          },
+        );
+        addTearDown(service.dispose);
+        final translator = _FixedCachedTranslator(const {});
+        addTearDown(translator.dispose);
+        final document = PreparedWorkText(
+          encoding: WorkTextEncoding.utf8,
+          textBlocks: const ['こんにちは\nありがとう'],
+          markdownNodes: const [],
+        );
+
+        final result = await service.exportBilingualDocument(
+          document: document,
+          sourceFileName: 'script.txt',
+          targetLanguage: 'zh-CN',
+          translator: translator,
+          dialogTitle: 'Export',
+        );
+
+        expect(result.status, BilingualExportStatus.noTranslations);
+        expect(result.translatedSegments, 0);
+        expect(result.eligibleSegments, 2);
+        expect(result.savedPath, isNull);
+        expect(saveDialogCalls, 0);
+      },
+    );
+
+    test(
+      'distinguishes partial vs complete bilingual export and streams UTF-8 output',
+      () async {
+        final temp = await createTempTestDir('bilingual_export_test_');
+        final outFile = File(
+          '${temp.path}${Platform.pathSeparator}out.bilingual.txt',
+        );
+        final service = WorkTextService(
+          pickExportSavePath: ({required dialogTitle, required fileName}) async =>
+              outFile.path,
+        );
+        addTearDown(service.dispose);
+
+        final partialTranslator = _FixedCachedTranslator(const {
+          'こんにちは': '你好',
+        });
+        addTearDown(partialTranslator.dispose);
+        final document = PreparedWorkText(
+          encoding: WorkTextEncoding.utf8,
+          textBlocks: const ['こんにちは\nありがとう'],
+          markdownNodes: const [],
+        );
+
+        final partial = await service.exportBilingualDocument(
+          document: document,
+          sourceFileName: 'script.txt',
+          targetLanguage: 'zh-CN',
+          translator: partialTranslator,
+          dialogTitle: 'Export',
+        );
+        expect(partial.status, BilingualExportStatus.partial);
+        expect(partial.translatedSegments, 1);
+        expect(partial.eligibleSegments, 2);
+        expect(partial.savedPath, outFile.path);
+        expect(await outFile.readAsString(), 'こんにちは\n你好\n\nありがとう');
+
+        final fullTranslator = _FixedCachedTranslator(const {
+          'こんにちは': '你好',
+          'ありがとう': '谢谢',
+        });
+        addTearDown(fullTranslator.dispose);
+        final full = await service.exportBilingualDocument(
+          document: document,
+          sourceFileName: 'script.txt',
+          targetLanguage: 'zh-CN',
+          translator: fullTranslator,
+          dialogTitle: 'Export',
+        );
+        expect(full.status, BilingualExportStatus.exported);
+        expect(full.translatedSegments, 2);
+        expect(full.eligibleSegments, 2);
+        expect(await outFile.readAsString(), 'こんにちは\n你好\n\nありがとう\n谢谢');
+      },
+    );
+
+    test(
+      'cancels cleanly before writing output file when save dialog returns null',
+      () async {
+        final service = WorkTextService(
+          pickExportSavePath: ({required dialogTitle, required fileName}) async =>
+              null,
+        );
+        addTearDown(service.dispose);
+        final translator = _FixedCachedTranslator(const {'こんにちは': '你好'});
+        addTearDown(translator.dispose);
+        final document = PreparedWorkText(
+          encoding: WorkTextEncoding.utf8,
+          textBlocks: const ['こんにちは'],
+          markdownNodes: const [],
+        );
+
+        final result = await service.exportBilingualDocument(
+          document: document,
+          sourceFileName: 'script.txt',
+          targetLanguage: 'zh-CN',
+          translator: translator,
+          dialogTitle: 'Export',
+        );
+        expect(result.status, BilingualExportStatus.cancelled);
+        expect(result.savedPath, isNull);
+      },
+    );
+
+    test(
+      'reports noTranslations for documents with only untranslatable tokens without opening picker',
+      () async {
+        var saveDialogCalls = 0;
+        final service = WorkTextService(
+          pickExportSavePath: ({required dialogTitle, required fileName}) async {
+            saveDialogCalls++;
+            return null;
+          },
+        );
+        addTearDown(service.dispose);
+        final translator = _FixedCachedTranslator(const {});
+        addTearDown(translator.dispose);
+        final document = PreparedWorkText(
+          encoding: WorkTextEncoding.utf8,
+          textBlocks: const ['RJ123456\n12345\n---'],
+          markdownNodes: const [],
+        );
+
+        final result = await service.exportBilingualDocument(
+          document: document,
+          sourceFileName: 'numbers.txt',
+          targetLanguage: 'zh-CN',
+          translator: translator,
+          dialogTitle: 'Export',
+        );
+
+        expect(result.status, BilingualExportStatus.noTranslations);
+        expect(result.eligibleSegments, 0);
+        expect(result.translatedSegments, 0);
+        expect(saveDialogCalls, 0);
+      },
+    );
+
+    test(
+      'large document uses isolate segmentation, bounded lookup batches, and backpressured streaming',
+      () async {
+        final temp = await createTempTestDir('bilingual_large_export_');
+        final outFile = File(
+          '${temp.path}${Platform.pathSeparator}large.bilingual.txt',
+        );
+        final service = WorkTextService(
+          pickExportSavePath: ({required dialogTitle, required fileName}) async =>
+              outFile.path,
+        );
+        addTearDown(service.dispose);
+
+        // Exceed both the 16 KiB isolate threshold and the 256-entry batch size.
+        final lines = <String>[
+          for (var i = 0; i < 400; i++)
+            'これは長い台本セグメント番号$iであり、分離アイソレートとバッチ検索を確認します。',
+        ];
+        final translations = <String, String>{
+          for (var i = 0; i < lines.length; i++) lines[i]: '这是译文段落$i',
+        };
+        final translator = _FixedCachedTranslator(translations);
+        addTearDown(translator.dispose);
+        final document = PreparedWorkText(
+          encoding: WorkTextEncoding.utf8,
+          textBlocks: [lines.join('\n')],
+          markdownNodes: const [],
+        );
+
+        final result = await service.exportBilingualDocument(
+          document: document,
+          sourceFileName: 'large.txt',
+          targetLanguage: 'zh-CN',
+          translator: translator,
+          dialogTitle: 'Export',
+        );
+
+        expect(result.status, BilingualExportStatus.exported);
+        expect(result.eligibleSegments, 400);
+        expect(result.translatedSegments, 400);
+        expect(translator.batchSizes, [256, 144]);
+        final output = await outFile.readAsString();
+        expect(output, contains('${lines.first}\n这是译文段落0'));
+        expect(output, contains('${lines.last}\n这是译文段落399'));
+      },
+    );
   });
 }

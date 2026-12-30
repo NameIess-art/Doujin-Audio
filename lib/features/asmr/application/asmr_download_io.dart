@@ -153,33 +153,45 @@ Future<bool> commitLocalDownloadedFile({
   }
 
   if (conflictPolicy == AsmrDownloadConflictPolicy.skip) {
-    if (await targetFile.exists()) return false;
+    // The marker survives process death. Older versions reserved the target
+    // alone, so an empty destination also requires recovery without a marker.
+    final marker = localDownloadFile(
+      '${stripWindowsExtendedLocalPath(target.path)}.doujin.reserve',
+    );
+    if (await marker.exists() && await marker.length() == 0) {
+      await marker.delete();
+    }
+    if (await targetFile.exists() && await targetFile.length() > 0) {
+      return false;
+    }
+    await marker.create(exclusive: true);
     var reserved = false;
     try {
-      await targetFile.create(exclusive: true);
-      reserved = true;
-    } on FileSystemException {
-      if (await targetFile.exists()) return false;
-      rethrow;
-    }
-    try {
-      await renameFile(stagingFile, targetFile.path);
-      return true;
-    } catch (error, stackTrace) {
-      if (reserved) {
-        try {
-          if (await targetFile.exists() && await targetFile.length() == 0) {
-            await targetFile.delete();
-          }
-        } catch (cleanupError, cleanupStack) {
-          AppLogService.warning(
-            'commitLocalDownloadedFile skip reservation cleanup failed',
-            error: cleanupError,
-            stackTrace: cleanupStack,
-          );
-        }
+      try {
+        await targetFile.create(exclusive: true);
+      } on FileSystemException {
+        if (!await targetFile.exists()) rethrow;
+        if (await targetFile.length() > 0) return false;
       }
-      Error.throwWithStackTrace(error, stackTrace);
+      reserved = true;
+      await renameFile(stagingFile, targetFile.path);
+      reserved = false;
+      return true;
+    } finally {
+      try {
+        if (reserved &&
+            await targetFile.exists() &&
+            await targetFile.length() == 0) {
+          await targetFile.delete();
+        }
+        await marker.delete();
+      } on FileSystemException catch (error, stackTrace) {
+        AppLogService.warning(
+          'commitLocalDownloadedFile skip reservation cleanup failed',
+          error: error,
+          stackTrace: stackTrace,
+        );
+      }
     }
   }
 

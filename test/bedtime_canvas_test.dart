@@ -11,10 +11,12 @@ import 'package:doujin_audio/app/presentation/main_screen.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
+import 'package:doujin_audio/core/media/subtitle_parser.dart';
 import 'package:doujin_audio/core/platform/power_platform_service.dart';
 import 'package:doujin_audio/core/platform/video_display_platform_gateway.dart';
 import 'package:doujin_audio/core/widgets/target_countdown_builder.dart';
 import 'package:doujin_audio/features/player/application/playback_session.dart';
+import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/bedtime_canvas_page.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
@@ -1433,5 +1435,159 @@ void main() {
       );
     },
     variant: kWindowsPlatform,
+  );
+
+  for (final viewport in const [Size(640, 320), Size(320, 240)]) {
+    testWidgets(
+      'short bedtime viewport ${viewport.width.toInt()}x${viewport.height.toInt()} preserves timer extension, subtitle toggle, and live subtitle',
+      (tester) async {
+        tester.view.devicePixelRatio = 1;
+        tester.view.physicalSize = viewport;
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+        });
+        final fixture = AppRuntimeWidgetTestFixture();
+        addTearDown(fixture.dispose);
+        final track = testMusicTrack(
+          name: 'Compact Track',
+          path: '/music/compact.mp3',
+          groupKey: '/music',
+          groupTitle: 'Music',
+        );
+        fixture.library.addTracks([track], persist: false);
+        final subtitles = PlaybackSubtitleService(
+          trackResolver: (_) => track,
+          subtitleLoader: (_, _) async => SubtitleTrack(
+            sourcePath: '/music/compact.lrc',
+            cues: const [
+              SubtitleCue(
+                start: Duration.zero,
+                end: Duration(seconds: 10),
+                text: 'Compact Viewport Subtitle',
+              ),
+            ],
+          ),
+        );
+        addTearDown(subtitles.dispose);
+        final session = fixture.playback.createTrackSession(
+          track,
+          customQueueTracks: [track],
+        )
+          ..state = const PlayerState(true, ProcessingState.ready)
+          ..duration = const Duration(seconds: 10);
+        fixture.playback.publishSessionState(session.id);
+
+        fixture.timer.configureTimer(
+          TimerMode.manual,
+          const Duration(minutes: 10),
+        );
+        fixture.timer.startCountdown();
+        final beforeRemaining = fixture.timer.state.remaining!;
+
+        await tester.pumpWidget(
+          fixture.build(
+            const BedtimeCanvasPage(),
+            subtitleService: subtitles,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final extendButton = find.byKey(
+          const ValueKey('bedtime_extend_timer_button'),
+        );
+        final subtitleToggle = find.byKey(
+          const ValueKey('bedtime_subtitle_toggle_button'),
+        );
+        expect(extendButton, findsOneWidget);
+        expect(subtitleToggle, findsOneWidget);
+
+        // Extend timer by +15m and verify remaining increases.
+        await tester.tap(extendButton);
+        await tester.pumpAndSettle();
+        expect(
+          fixture.timer.state.remaining!.inSeconds,
+          greaterThan(beforeRemaining.inSeconds + 800),
+        );
+
+        // Toggle subtitle preview on and verify live cue appears.
+        await tester.tap(subtitleToggle);
+        await tester.pumpAndSettle();
+        expect(find.text('Compact Viewport Subtitle'), findsOneWidget);
+
+        // Toggle subtitle preview off and verify cue hides cleanly.
+        await tester.tap(subtitleToggle);
+        await tester.pumpAndSettle();
+        expect(find.text('Compact Viewport Subtitle'), findsNothing);
+        fixture.timer.cancelTimer();
+        expect(tester.takeException(), isNull);
+      },
+    );
+  }
+
+  testWidgets(
+    'bedtime live subtitle rebinds when the focused session advances tracks without aggregate state change',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final trackA = testMusicTrack(
+        name: 'Track A',
+        path: '/music/a.mp3',
+        groupKey: '/music',
+        groupTitle: 'Music',
+      );
+      final trackB = testMusicTrack(
+        name: 'Track B',
+        path: '/music/b.mp3',
+        groupKey: '/music',
+        groupTitle: 'Music',
+      );
+      final tracks = [trackA, trackB];
+      final subtitles = PlaybackSubtitleService(
+        trackResolver: (path) =>
+            tracks.firstWhere((track) => track.path == path),
+        subtitleLoader: (path, _) async => SubtitleTrack(
+          sourcePath: '$path.lrc',
+          cues: [
+            SubtitleCue(
+              start: Duration.zero,
+              end: const Duration(seconds: 10),
+              text: path == trackA.path
+                  ? 'Subtitle From Track A'
+                  : 'Subtitle From Track B',
+            ),
+          ],
+        ),
+      );
+      addTearDown(subtitles.dispose);
+      fixture.library.addTracks(tracks, persist: false);
+      final session = fixture.playback.createTrackSession(
+        trackA,
+        customQueueTracks: tracks,
+      )
+        ..state = const PlayerState(true, ProcessingState.ready)
+        ..duration = const Duration(seconds: 10);
+      fixture.playback.publishSessionState(session.id);
+
+      await tester.pumpWidget(
+        fixture.build(
+          const BedtimeCanvasPage(),
+          subtitleService: subtitles,
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(
+        find.byKey(const ValueKey('bedtime_subtitle_toggle_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('Subtitle From Track A'), findsOneWidget);
+
+      // Advance the session to trackB while keeping aggregate playing flags unchanged.
+      session.currentTrackPath = trackB.path;
+      fixture.playback.publishSessionState(session.id);
+      await tester.pumpAndSettle();
+      expect(find.text('Subtitle From Track B'), findsOneWidget);
+      expect(find.text('Subtitle From Track A'), findsNothing);
+    },
   );
 }

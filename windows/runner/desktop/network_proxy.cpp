@@ -1,4 +1,5 @@
 #include "network_proxy.h"
+#include "async_reply_notifier.h"
 
 #include <flutter/standard_method_codec.h>
 #include <winhttp.h>
@@ -226,7 +227,7 @@ struct NetworkProxy::State {
   std::unique_ptr<void, decltype(&WinHttpCloseHandle)> session{nullptr, WinHttpCloseHandle};
   HWND window = nullptr;
   int workers = 0;
-  bool reply_posted = false;
+  AsyncReplyNotifier replies;
   std::deque<std::shared_ptr<Request>> queued;
   std::vector<std::shared_ptr<Request>> pending;
 
@@ -420,37 +421,12 @@ struct NetworkProxy::State {
       catch (const std::exception& e) { error = e.what(); }
       if (outcome == ResolveOutcome::kParked) continue;
       {
-        std::lock_guard<std::mutex> lock(mutex);
+        std::unique_lock<std::mutex> lock(mutex);
         if (!window) continue;
         request->value = std::move(value);
         request->error = std::move(error);
         request->completed = true;
-      }
-      // One posted message can deliver all completed requests on the UI thread.
-      bool posted = false;
-      bool aborted = false;
-      for (int attempt = 0; attempt < 200; ++attempt) {
-        {
-          std::lock_guard<std::mutex> lock(mutex);
-          if (!window || reply_posted) {
-            aborted = true;
-            break;
-          }
-          if (PostMessage(window, kReply, 0, 0)) {
-            reply_posted = true;
-            posted = true;
-            break;
-          }
-          if (GetLastError() == ERROR_INVALID_WINDOW_HANDLE) {
-            aborted = true;
-            break;
-          }
-        }
-        Sleep(10);
-      }
-      if (!posted && !aborted) {
-        OutputDebugStringW(
-            L"DoujinAudio: NetworkProxy failed to post reply message after 200 attempts\n");
+        replies.NotifyFromWorker(lock, window, kReply);
       }
     }
   }
@@ -536,7 +512,7 @@ void NetworkProxy::Reply() {
   std::vector<std::shared_ptr<State::Request>> completed;
   {
     std::lock_guard<std::mutex> lock(state_->mutex);
-    state_->reply_posted = false;
+    state_->replies.BeginDrainLocked();
     auto& pending = state_->pending;
     for (size_t i = 0; i < pending.size();) {
       if (!pending[i]->completed) {

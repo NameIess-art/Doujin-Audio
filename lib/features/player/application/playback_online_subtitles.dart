@@ -222,6 +222,8 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
     String key,
     bool Function() current,
   ) async {
+    final startOffsetRevision = _offsetRevisions[key] ?? 0;
+    final hadPendingOffsetAtStart = _pendingOnlineOffsets.containsKey(key);
     final store = _onlineStore!;
     var state = await store.read(key);
     if (!current()) return;
@@ -261,6 +263,7 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
             await _persistCustomPaths();
           }
           _localOffsetsDirty = true;
+          _localOffsetsRevision++;
           _offsets.remove(legacy);
           _offsetRawPaths.remove(legacy);
           await _persistOffsets();
@@ -287,7 +290,9 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
       }
     }
     if (!current()) return;
-    if (!_pendingOnlineOffsets.containsKey(key)) {
+    if (!hadPendingOffsetAtStart &&
+        (_offsetRevisions[key] ?? 0) == startOffsetRevision &&
+        !_pendingOnlineOffsets.containsKey(key)) {
       _offsets.remove(key);
       if (state != null && state.offset != Duration.zero) {
         _offsets[key] = state.offset;
@@ -381,6 +386,7 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
     String? kind,
     String? editing,
     bool Function()? isCancelled,
+    VoidCallback? onCommitStarted,
   }) async {
     final key = _trackKey(url);
     if (!_onlineWrites.add(key)) throw const SubtitleSourceChanged();
@@ -413,6 +419,7 @@ extension OnlinePlaybackSubtitles on PlaybackSubtitleService {
       await _materialize(key, file);
       try {
         if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
+        onCommitStarted?.call();
         await _onlineStore!.select(key, id, file: file);
       } catch (_) {
         try {

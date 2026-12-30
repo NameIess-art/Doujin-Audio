@@ -68,6 +68,7 @@ class SettingsState {
     this.recordPlaybackProgress = true,
     this.windowsCloseBehavior = WindowsCloseBehavior.minimizeToTray,
     this.windowsLaunchAtStartup = false,
+    this.windowsAudioOutputDeviceId,
     this.privatePlayback = false,
     this.headphonesOnly = false,
     this.allowVideoPlayback = true,
@@ -134,6 +135,7 @@ class SettingsState {
   final bool recordPlaybackProgress;
   final WindowsCloseBehavior windowsCloseBehavior;
   final bool windowsLaunchAtStartup;
+  final String? windowsAudioOutputDeviceId;
   final bool privatePlayback;
   final bool headphonesOnly;
   final bool allowVideoPlayback;
@@ -188,6 +190,7 @@ class SettingsState {
     recordPlaybackProgress,
     windowsCloseBehavior,
     windowsLaunchAtStartup,
+    windowsAudioOutputDeviceId,
     privatePlayback,
     headphonesOnly,
     allowVideoPlayback,

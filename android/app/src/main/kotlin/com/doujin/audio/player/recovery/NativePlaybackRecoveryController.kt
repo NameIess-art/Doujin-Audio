@@ -281,6 +281,7 @@ internal class NativePlaybackRecoveryController(
         var baseline: NativePlaybackHealthSample? = null
         var task: Runnable? = null
         var inFlight: Attempt? = null
+        var seekPositionMs: Long? = null
         var candidateFallback = false
         var rebuildPlayer = false
     }
@@ -446,9 +447,32 @@ internal class NativePlaybackRecoveryController(
         }
     }
 
+    fun seek(session: NativePlaybackSession, positionMs: Long) {
+        val id = session.sessionId
+        healthStates.remove(id)
+        val error = session.playerOrNull()?.playerError
+        val recovery = recoveries[id] ?: if (id in intended && error != null &&
+            isRecoverablePlaybackErrorCode(error.errorCode)
+        ) recoveryForRetry(id) else null
+        if (recovery != null) {
+            recovery.inFlight = null
+            cancelTask(recovery)
+            recovery.seekPositionMs = positionMs.coerceAtLeast(0L)
+        }
+        session.seekTo(positionMs)
+        if (recovery != null && recoveries[id] === recovery) {
+            recovery.baseline = captureHealth(id)
+            scheduleRetry(id, recovery)
+        }
+    }
+
     fun retryNow(sessionId: String, reason: String) {
         if (sessionId !in intended) return
-        val recovery = recoveries.getOrPut(sessionId) {
+        retry(sessionId, recoveryForRetry(sessionId), reason)
+    }
+
+    private fun recoveryForRetry(sessionId: String): Recovery =
+        recoveries.getOrPut(sessionId) {
             Recovery().apply {
                 val session = host.session(sessionId) ?: return@apply
                 val error = session.playerOrNull()?.playerError ?: return@apply
@@ -457,8 +481,6 @@ internal class NativePlaybackRecoveryController(
                     session.hasAlternatePlaybackUri()
             }
         }
-        retry(sessionId, recovery, reason)
-    }
 
     fun shouldKeepAlive(): Boolean = intended.any { sessionId ->
         val session = host.session(sessionId) ?: return@any false
@@ -659,13 +681,14 @@ internal class NativePlaybackRecoveryController(
                 val rebuildPlayer = recovery.rebuildPlayer || recovery.attempt >= 2
                 recovery.rebuildPlayer = false
                 recovery.candidateFallback = false
-                session.applyFadeMultiplier(1f)
                 session.reprepareCurrentMediaItem(
                     preparedQueue = preparedQueue,
                     rebuildPlayer = rebuildPlayer,
+                    seekPositionMs = recovery.seekPositionMs,
                     beforeReleasePlayer = { host.onBeforeReleasePlayer(session) }
                 )
                 if (!ownsAttempt()) return
+                recovery.seekPositionMs = null
                 if (preparedQueue != null) host.logInfo("playback_candidate_advanced sessionId=$sessionId", session)
                 host.ensurePlayer(session).play()
                 if (!ownsAttempt()) return

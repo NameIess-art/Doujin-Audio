@@ -7,6 +7,7 @@ import '../../../core/media/path_matcher.dart';
 import '../../../core/media/time_segment_label.dart';
 import '../domain/playback_persistence_repository.dart';
 import 'playback_facade.dart';
+import 'playback_session.dart';
 import 'playback_track_resolver.dart';
 
 class TempAbLoopState {
@@ -58,8 +59,11 @@ final class PlaybackTimeSegmentService {
       <String, _TimeSegmentLoopRuntime>{};
   final Map<String, TempAbLoopState> _tempLoops =
       <String, TempAbLoopState>{};
-  final Map<String, StreamSubscription<Duration>> _positionSubscriptions =
-      <String, StreamSubscription<Duration>>{};
+  final _bindings = <String, ({
+    PlaybackSession session,
+    StreamSubscription<Duration> position,
+    StreamSubscription<PlaybackStateTransition> state,
+  })>{};
   final Set<String> _pendingSeeks = <String>{};
   late final StreamSubscription<Object?> _playbackSubscription;
   final _labelsChanged = StreamController<void>.broadcast();
@@ -322,6 +326,7 @@ final class PlaybackTimeSegmentService {
     _syncNativeAbLoop(sessionId, runtime);
     if (seekIfOutside &&
         session != null &&
+        !session.nativeStopAfterCurrentTrack &&
         !runtime.contains(session.position)) {
       _seekToStart(sessionId, runtime.start);
     }
@@ -401,12 +406,28 @@ final class PlaybackTimeSegmentService {
   }
 
   void _bindPosition(String sessionId) {
-    if (_positionSubscriptions.containsKey(sessionId)) return;
     final session = _playback.sessionById(sessionId);
-    if (session == null) return;
-    _positionSubscriptions[sessionId] = session.positionStream.listen(
-      (position) => _handlePosition(sessionId, position),
+    if (session == null || identical(_bindings[sessionId]?.session, session)) {
+      return;
+    }
+    unawaited(_unbind(sessionId));
+    _bindings[sessionId] = (
+      session: session,
+      position: session.positionStream.listen(
+        (position) => _handlePosition(sessionId, position),
+      ),
+      // EOF can arrive without another position sample.
+      state: session.stateTransitionStream.listen((_) {
+        if (session.completedByTrackStop) _clearLoop(sessionId);
+      }),
     );
+  }
+
+  Future<void> _unbind(String sessionId) async {
+    final binding = _bindings.remove(sessionId);
+    if (binding != null) {
+      await Future.wait([binding.position.cancel(), binding.state.cancel()]);
+    }
   }
 
   bool _matchesLoopTrackKey(String sessionId, _TimeSegmentLoopRuntime loop) {
@@ -430,10 +451,16 @@ final class PlaybackTimeSegmentService {
   void _handlePosition(String sessionId, Duration position) {
     final loop = _loops[sessionId];
     if (loop == null) return;
-    if (!_matchesLoopTrackKey(sessionId, loop)) {
+    final session = _playback.sessionById(sessionId);
+    if (session == null ||
+        !identical(session, _bindings[sessionId]?.session) ||
+        session.completedByTrackStop ||
+        !_matchesLoopTrackKey(sessionId, loop)) {
       _clearLoop(sessionId);
       return;
     }
+    // Both fallback seeks and native overshoot recovery would prevent EOF.
+    if (session.nativeStopAfterCurrentTrack) return;
     if (loop.nativeEnforced) {
       const overshootTolerance = Duration(milliseconds: 1500);
       if (position > loop.end + overshootTolerance &&
@@ -471,11 +498,12 @@ final class PlaybackTimeSegmentService {
   }
 
   void _pruneSessions() {
-    final activeIds = _playback.catalogState.sessions
-        .map((session) => session.id)
-        .toSet();
-    for (final sessionId in _positionSubscriptions.keys.toList()) {
-      if (!activeIds.contains(sessionId)) _clearLoop(sessionId);
+    for (final entry in _bindings.entries.toList()) {
+      final session = _playback.sessionById(entry.key);
+      if (!identical(session, entry.value.session) ||
+          !_matchesLoopTrackKey(entry.key, _loops[entry.key]!)) {
+        _clearLoop(entry.key);
+      }
     }
   }
 
@@ -486,10 +514,12 @@ final class PlaybackTimeSegmentService {
     }
     _pendingSeeks.remove(sessionId);
     _syncBackgroundProgressRequirement();
-    final subscription = _positionSubscriptions.remove(sessionId);
-    if (subscription != null) unawaited(subscription.cancel());
+    final owner = _bindings[sessionId]?.session;
+    unawaited(_unbind(sessionId));
     if (removed != null) {
-      _syncNativeAbLoop(sessionId, null);
+      if (owner != null && identical(owner, _playback.sessionById(sessionId))) {
+        _syncNativeAbLoop(sessionId, null);
+      }
       _notifyLoopStateChanged();
     }
   }
@@ -503,11 +533,7 @@ final class PlaybackTimeSegmentService {
       _syncNativeAbLoop(sessionId, null);
     }
     _syncBackgroundProgressRequirement();
-    final subscriptions = _positionSubscriptions.values.toList(growable: false);
-    _positionSubscriptions.clear();
-    await Future.wait(
-      subscriptions.map((subscription) => subscription.cancel()),
-    );
+    await Future.wait(_bindings.keys.toList().map(_unbind));
   }
 
   String _newId(DateTime timestamp) {

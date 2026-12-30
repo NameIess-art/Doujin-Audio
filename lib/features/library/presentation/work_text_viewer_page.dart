@@ -1,6 +1,7 @@
 import '../../../app/presentation/work_page_translation_host.dart';
 import 'dart:async';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart';
@@ -58,6 +59,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
   PreparedWorkText? _document;
   bool _loadFailed = false;
   int _loadGeneration = 0;
+  int _copyAllGeneration = 0;
   bool _loadPending = false;
   double _fontScale = 1.0;
   WorkTextEncoding? _encodingOverride;
@@ -232,10 +234,21 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
   Future<void> _copyAllText() async {
     final document = _document;
     if (document == null || document.isEmpty) return;
-    final content = _currentFile?.isMarkdown == true
-        ? document.markdownNodes.map((node) => node.textContent).join('\n')
-        : document.textBlocks.join();
-    if (content.isEmpty) return;
+    final copyGeneration = ++_copyAllGeneration;
+    final isMarkdown = _currentFile?.isMarkdown == true;
+    final parts = isMarkdown
+        ? <String>[for (final node in document.markdownNodes) node.textContent]
+        : document.textBlocks;
+    final totalChars = parts.fold<int>(0, (sum, part) => sum + part.length);
+    final content = totalChars >= 64 * 1024
+        ? await Isolate.run(() => parts.join(isMarkdown ? '\n' : ''))
+        : parts.join(isMarkdown ? '\n' : '');
+    if (content.isEmpty ||
+        !mounted ||
+        copyGeneration != _copyAllGeneration ||
+        !identical(_document, document)) {
+      return;
+    }
     await Clipboard.setData(ClipboardData(text: content));
     unawaited(
       AppInteractionFeedback.trigger(AppInteractionFeedbackType.selection),
@@ -336,7 +349,7 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       AppLanguage.ja => 'ja',
     };
     try {
-      final saved = await service.exportBilingualDocument(
+      final result = await service.exportBilingualDocument(
         document: document,
         sourceFileName: file.name,
         targetLanguage: target,
@@ -344,13 +357,34 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
         dialogTitle: i18n.tr('script_export_bilingual'),
       );
       if (!mounted) return;
-      if (saved != null && saved.isNotEmpty) {
-        showAppSnackBar(
-          context,
-          i18n.tr('script_bilingual_exported'),
-          tone: AppFeedbackTone.success,
-          icon: Icons.check_circle_outline_rounded,
-        );
+      switch (result.status) {
+        case BilingualExportStatus.exported:
+          showAppSnackBar(
+            context,
+            i18n.tr('script_bilingual_exported'),
+            tone: AppFeedbackTone.success,
+            icon: Icons.check_circle_outline_rounded,
+          );
+        case BilingualExportStatus.partial:
+          showAppSnackBar(
+            context,
+            i18n.tr('script_bilingual_exported_partial', {
+              'translated': '${result.translatedSegments}',
+              'total': '${result.eligibleSegments}',
+            }),
+            tone: AppFeedbackTone.success,
+            icon: Icons.check_circle_outline_rounded,
+          );
+        case BilingualExportStatus.noTranslations:
+          showAppSnackBar(
+            context,
+            i18n.tr('script_bilingual_no_translations'),
+            tone: AppFeedbackTone.warning,
+            icon: Icons.translate_rounded,
+          );
+        case BilingualExportStatus.cancelled:
+        case BilingualExportStatus.empty:
+          break;
       }
     } catch (error, stackTrace) {
       AppLogService.warning(

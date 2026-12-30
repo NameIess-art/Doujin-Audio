@@ -1035,6 +1035,7 @@ final class _FakeNativePlaybackRepository extends NativePlaybackRepository {
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   }) async {
     if (failNextPlaybackBehavior) {
       failNextPlaybackBehavior = false;

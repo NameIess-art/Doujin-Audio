@@ -445,7 +445,6 @@ internal class NativePlaybackSession(
     }
 
     fun configure(args: NativePrepareSessionArguments) {
-        definitionRevision = args.definitionRevision
         isTemporary = args.isTemporary
         applyAudioEffects(args.audioEffects)
         val queue = args.playbackQueue()
@@ -463,6 +462,7 @@ internal class NativePlaybackSession(
             deferPlayerCreation = args.deferPlayerCreation,
             preparedQueue = args.preparedQueue
         )
+        definitionRevision = NativePlaybackStateStore.invalidateSession(sessionId)
     }
 
     fun setRepeatOne(args: NativeRepeatOneArguments) {
@@ -588,7 +588,13 @@ internal class NativePlaybackSession(
         audioEffects.syncLoudnessEnhancer(player.audioSessionId, volume)
     }
 
-    private var softTransitionMultiplier: Float = 1f
+    internal var softTransitionMultiplier: Float = 1f
+        private set
+
+    fun applyPlayMultipliers(initialFade: Float, softTransition: Boolean, immediateRecovery: Boolean) {
+        fadeMultiplier = initialFade
+        applySoftTransitionMultiplier(if (softTransition && !immediateRecovery) 0.15f else 1f)
+    }
 
     fun applySoftTransitionMultiplier(multiplier: Float) {
         softTransitionMultiplier = multiplier.coerceIn(0f, 1f)
@@ -921,11 +927,12 @@ internal class NativePlaybackSession(
     fun reprepareCurrentMediaItem(
         preparedQueue: NativePlaybackQueue? = null,
         rebuildPlayer: Boolean = false,
-        beforeReleasePlayer: (() -> Unit)? = null
+        beforeReleasePlayer: (() -> Unit)? = null,
+        seekPositionMs: Long? = null
     ) {
         val currentUri = uri ?: return
         val p = _player
-        val currentPositionMs = p?.currentPosition?.coerceAtLeast(0L) ?: lastPositionMs
+        val currentPositionMs = seekPositionMs ?: p?.currentPosition?.coerceAtLeast(0L) ?: lastPositionMs
         val shouldResume = p?.let { it.playWhenReady || it.isPlaying } ?: lastPlayWhenReady
         val descriptors = preparedQueue?.descriptors ?: queue.takeIf { it.isNotEmpty() }
             ?: singleItemQueue(currentUri)

@@ -15,6 +15,21 @@ import java.time.Duration
 @Config(sdk = [33], manifest = Config.NONE)
 class NativePlaybackResumeFadeTest {
     @Test
+    fun `removing one target leaves the other on its original ramp`() {
+        val levels = mutableMapOf<String, Float>()
+        val fade = NativePlaybackResumeFade(Handler(Looper.getMainLooper())) { id, level -> levels[id] = level }
+        fade.start(listOf("A", "B"))
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(2))
+        fade.remove("A")
+        levels["A"] = 0.7f
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(3))
+        assertEquals(0.5f, levels["B"]!!, 0.001f)
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        assertEquals(1f, levels["B"]!!, 0f)
+        assertEquals(0.7f, levels["A"]!!, 0f)
+    }
+
+    @Test
     fun `cancelling a partial fade restores every resumed session and retires ticks`() {
         val levels = mutableMapOf<String, Float>()
         val fade = NativePlaybackResumeFade(Handler(Looper.getMainLooper())) { id, level -> levels[id] = level }

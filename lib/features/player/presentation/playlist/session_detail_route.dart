@@ -368,6 +368,10 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
     if (_closing || !isCurrent || !_canRequestClose) {
       return;
     }
+    if (willHandlePopInternally) {
+      navigator?.pop();
+      return;
+    }
     _closing = true;
     final interaction = UiInteractionCoordinator.instance;
     interaction.beginInteraction(_closePreparation, deferVisualUpdates: true);
@@ -417,6 +421,7 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
 
   @override
   bool didPop(void result) {
+    if (willHandlePopInternally) return super.didPop(result);
     if (_exitPreparation == null &&
         (!requiresPortraitRestore || _portraitRestoreTimedOut)) {
       final didPop = super.didPop(result);
@@ -474,6 +479,10 @@ class SessionDetailRoute extends AppPreparedPageRoute<void>
       canPop: false,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
+        if (willHandlePopInternally) {
+          navigator?.pop();
+          return;
+        }
         final panelExpanded = segmentPanelExpandedNotifier;
         if (panelExpanded != null && panelExpanded.value) {
           panelExpanded.value = false;

@@ -3,6 +3,8 @@ import '../../core/media/audio_detail.dart';
 import '../../features/asmr/domain/asmr_models.dart';
 import '../../features/asmr/domain/asmr_tag_interest.dart';
 import '../../features/library/application/library_facade.dart';
+import '../../features/player/domain/listening_activity.dart';
+import '../../features/player/domain/listening_insights.dart';
 import '../../features/work_collection/application/collection_playback.dart';
 import '../../features/work_collection/domain/collection_work.dart';
 
@@ -77,6 +79,66 @@ List<MyWork> personalWorks(LibraryFacade library, List<AsmrWork> reviewed) {
         : MyWork(work, local: detail, review: old!.review);
   }
   return items.values.toList(growable: false);
+}
+
+ListeningWorkMeta resolveListeningWorkMeta(
+  ListeningHistoryEntry entry, {
+  required Map<String, MyWork> byListeningKey,
+  required Map<String, MyWork> byRjCode,
+}) {
+  final rj = entry.rjCode?.toUpperCase();
+  final matched =
+      byListeningKey[entry.workKey] ?? (rj == null ? null : byRjCode[rj]);
+  final meta = entry.track.remoteMetadata;
+
+  List<String> readList(Object? raw) {
+    if (raw is! List) return const <String>[];
+    final out = <String>[];
+    for (final item in raw) {
+      if (item is String && item.trim().isNotEmpty) {
+        out.add(item.trim());
+      } else if (item is Map) {
+        final name = item['name']?.toString().trim();
+        if (name != null && name.isNotEmpty) out.add(name);
+      }
+    }
+    return out;
+  }
+
+  final voices = <String>{
+    ...?matched?.voices,
+    ...readList(meta?['voiceActors']),
+    ...readList(meta?['vas']),
+  }.toList(growable: false);
+
+  var circle = matched?.circle.trim() ?? '';
+  if (circle.isEmpty) {
+    final rawCircle = meta?['circleName'] ?? meta?['circle'];
+    if (rawCircle is String) {
+      circle = rawCircle.trim();
+    } else if (rawCircle is Map) {
+      circle = rawCircle['name']?.toString().trim() ?? '';
+    }
+  }
+
+  final tags = <String>{
+    ...?matched?.tags,
+    ...entry.track.tags,
+    ...readList(meta?['tags']),
+  }.toList(growable: false);
+
+  final status =
+      matched?.status ??
+      WorkListenStatus.tryFromWireValue(meta?['listenStatus']?.toString());
+  final completed =
+      status == WorkListenStatus.listened || status == WorkListenStatus.replay;
+
+  return (
+    voiceActors: voices,
+    circleName: circle,
+    tags: tags,
+    completed: completed,
+  );
 }
 
 enum PersonalWorkMode { discover, local, saved, replay }

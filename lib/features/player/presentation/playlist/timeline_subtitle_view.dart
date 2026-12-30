@@ -12,6 +12,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_design_tokens.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/immutable_collections.dart';
 import '../../../../core/media/subtitle_parser.dart';
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/widgets/app_buttons.dart';
@@ -124,38 +125,112 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   final FocusNode _searchFocusNode = FocusNode();
   List<int>? _matches;
   String _query = '';
+  List<SubtitleCue>? _searchCues;
+  List<(String, String?)>? _normalizedCues;
+  Timer? _searchTimer;
+  LocalHistoryEntry? _searchHistory;
 
   void _openSearch() {
     _returnTimer?.cancel();
-    _searchController.clear();
+    _wheelTargetIndex = null;
+    _isBrowsing = false;
+    _searchCues ??= immutableList(widget.cues);
     _search('');
+    if (_scrollController.hasClients &&
+        _scrollController.position.isScrollingNotifier.value) {
+      _scrollController.jumpTo(_scrollController.offset);
+    }
+    final route = ModalRoute.of(context);
+    if (route != null) {
+      _searchHistory = LocalHistoryEntry(
+        impliesAppBarDismissal: false,
+        onRemove: () {
+          if (_searchHistory == null) return;
+          _searchHistory = null;
+          _closeSearch();
+        },
+      );
+      route.addLocalHistoryEntry(_searchHistory!);
+    }
+    HardwareKeyboard.instance.addHandler(_handleSearchKey);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted && _matches != null) _searchFocusNode.requestFocus();
     });
   }
 
+  bool _handleSearchKey(KeyEvent event) {
+    if (event is! KeyDownEvent ||
+        event.logicalKey != LogicalKeyboardKey.escape ||
+        !mounted ||
+        _matches == null ||
+        ModalRoute.of(context)?.isCurrent != true) {
+      return false;
+    }
+    _closeSearch();
+    return true;
+  }
+
+  void _detachSearch() {
+    _searchTimer?.cancel();
+    HardwareKeyboard.instance.removeHandler(_handleSearchKey);
+    final history = _searchHistory;
+    _searchHistory = null;
+    history?.remove();
+  }
+
   void _closeSearch({bool returnToPlayback = true}) {
+    _detachSearch();
     _searchFocusNode.unfocus();
     _searchController.clear();
     setState(() {
       _matches = null;
       _query = '';
+      if (returnToPlayback && widget.cues.isNotEmpty) {
+        _focusedIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
+        if (!_windowContains(_focusedIndex)) _resetWindowAround(_focusedIndex);
+        _scheduleLayoutAlignment();
+      }
     });
-    if (returnToPlayback) _returnToPlaybackSubtitle();
   }
 
   void _search(String input) {
+    _searchTimer?.cancel();
     final query = input.trim().toLowerCase();
-    setState(() {
-      _query = query;
-      _matches = [
-        for (final (index, cue) in widget.cues.indexed)
-          if (query.isEmpty ||
-              cue.text.toLowerCase().contains(query) ||
-              (cue.originalText?.toLowerCase().contains(query) ?? false))
-            index,
+    void apply() => setState(() => _updateMatches(query));
+    if (query.isNotEmpty && widget.cues.length >= 500) {
+      _searchTimer = Timer(const Duration(milliseconds: 150), apply);
+    } else {
+      apply();
+    }
+  }
+
+  void _updateMatches(String query) {
+    final previous = _matches;
+    if (query.isEmpty) {
+      _matches = List<int>.generate(
+        widget.cues.length,
+        (i) => i,
+        growable: false,
+      );
+    } else {
+      final normalized = _normalizedCues ??= [
+        for (final cue in widget.cues)
+          (cue.text.toLowerCase(), cue.originalText?.toLowerCase()),
       ];
-    });
+      bool matches(int index) {
+        final (text, original) = normalized[index];
+        return text.contains(query) || (original?.contains(query) ?? false);
+      }
+
+      _matches =
+          previous != null && _query.isNotEmpty && query.startsWith(_query)
+          ? previous.where(matches).toList(growable: false)
+          : [
+              for (var i = 0; i < normalized.length; i++)
+                if (matches(i)) i,
+            ];
+    }
+    _query = query;
   }
 
   int get _focusedIndex => _focusedIndexNotifier.value;
@@ -217,7 +292,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   }
 
   void _handlePlaybackSubtitleIndexChanged() {
-    if (!mounted || widget.cues.isEmpty) return;
+    if (!mounted || _matches != null || widget.cues.isEmpty) return;
     final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
     if (_isBrowsing || _isPointerDown) {
       if (_focusedIndex == playbackIndex) {
@@ -262,10 +337,18 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       _layoutSignature = null;
       _measuredCueExtents.clear();
     }
-    if (!identical(oldWidget.cues, widget.cues)) {
-      _matches = null;
+    final cuesChanged =
+        !identical(oldWidget.cues, widget.cues) ||
+        (_searchCues != null && !listEquals(_searchCues, widget.cues));
+    if (cuesChanged) {
+      _searchTimer?.cancel();
+      _normalizedCues = null;
+      _searchCues = null;
       _query = '';
-      _searchController.clear();
+      if (_matches != null) {
+        _searchCues = immutableList(widget.cues);
+        _updateMatches(_searchController.text.trim().toLowerCase());
+      }
     }
     if (oldWidget.playbackSubtitleIndexListenable !=
         widget.playbackSubtitleIndexListenable) {
@@ -286,7 +369,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       return;
     }
     final playbackIndex = _currentPlaybackIndex.clamp(0, _lastIndex);
-    if (!identical(oldWidget.cues, widget.cues)) {
+    if (cuesChanged) {
       if (_layoutSignature != null && _scrollController.isWheelScrolling) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted && _wheelTargetIndex == null && widget.cues.isNotEmpty) {
@@ -299,6 +382,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       _resetWindowAround(playbackIndex);
       return;
     }
+    if (_matches != null) return;
     if (_isBrowsing || _isPointerDown) {
       if (_focusedIndex == playbackIndex) {
         _returnTimer?.cancel();
@@ -334,6 +418,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   @override
   void dispose() {
     _scrollAnimationGen++;
+    if (_matches != null) _detachSearch();
     _returnTimer?.cancel();
     widget.playbackSubtitleIndexListenable?.removeListener(
       _handlePlaybackSubtitleIndexChanged,
@@ -421,7 +506,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   }
 
   void _handleScrollOffsetChanged() {
-    if (!_scrollController.hasClients ||
+    if (_matches != null ||
+        !_scrollController.hasClients ||
         _isProgrammaticScroll ||
         _scrollController.isWheelScrolling ||
         _itemMidpoints.isEmpty ||
@@ -445,7 +531,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   }
 
   bool _handleScrollNotification(ScrollNotification notification) {
-    if (_isProgrammaticScroll || _scrollController.isWheelScrolling) {
+    if (_matches != null ||
+        _isProgrammaticScroll ||
+        _scrollController.isWheelScrolling) {
       return false;
     }
     // Resizing the subtitle viewport can restart a scroll activity in layout.
@@ -507,7 +595,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
     bool fromWheel = false,
     bool animate = true,
   }) {
-    if (widget.cues.isEmpty) return;
+    if (_matches != null || widget.cues.isEmpty) return;
     final targetIndex = index.clamp(0, _lastIndex);
     final windowReset = !_windowContains(targetIndex);
     if (_focusedIndex != targetIndex) {
@@ -783,11 +871,12 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
   }
 
   void _scheduleLayoutAlignment() {
-    if (_layoutAlignmentScheduled) return;
+    if (_matches != null || _layoutAlignmentScheduled) return;
     _layoutAlignmentScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _layoutAlignmentScheduled = false;
       if (!mounted ||
+          _matches != null ||
           _isBrowsing ||
           _isPointerDown ||
           _isProgrammaticScroll ||
@@ -891,7 +980,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       listen: false,
     ).read(appLanguageProviderInstanceProvider);
 
-    if (widget.cues.isEmpty) {
+    if (widget.cues.isEmpty && _matches == null) {
       return Center(
         key: const ValueKey('subtitle_empty'),
         child: Text(i18n.tr('no_subtitle_for_track'), style: emptyTextStyle),
@@ -906,9 +995,10 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           active ? 'subtitle_repeat_stop' : 'subtitle_repeat_cue',
         ),
         isSelected: active,
-        style: IconButton.styleFrom(
-          backgroundColor: active ? cs.primaryContainer : null,
+        style: playbackIconColors(
           foregroundColor: active ? cs.primary : cs.onSurfaceVariant,
+          disabledForegroundColor: cs.onSurface.withValues(alpha: 0.38),
+          backgroundColor: active ? cs.primaryContainer : null,
         ),
         icon: const Icon(Icons.repeat_one_rounded),
         onPressed: (widget.canRepeat?.call(cue) ?? cue.end > cue.start)
@@ -1228,6 +1318,9 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       );
     }
 
+    if (widget.cues.isEmpty) {
+      return Stack(children: [searchPanel(_matches!)]);
+    }
     return LayoutBuilder(
       builder: (context, constraints) {
         final narrowLandscape =

@@ -15,6 +15,7 @@ import 'package:doujin_audio/core/persistence/app_database.dart';
 import 'package:doujin_audio/features/player/application/playback_subtitle_service.dart';
 import 'package:doujin_audio/features/player/application/subtitle_ai_engine.dart';
 import 'package:doujin_audio/features/player/application/subtitle_generation.dart';
+import 'package:doujin_audio/features/player/domain/online_subtitle_store.dart';
 import 'package:doujin_audio/features/player/domain/playback_track_cache.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_online_subtitle_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -503,4 +504,266 @@ void main() {
     final recovered = await restored.selectSubtitleFile(audio, saved.sourcePath);
     expect(recovered.cues.single.text, 'edited');
   });
+
+  test(
+    'shutdown awaits an already-running online offset write before completing',
+    () async {
+      final writeEntered = Completer<void>();
+      final allowWriteFinish = Completer<void>();
+      final baseStore = SqliteOnlineSubtitleStore(app);
+      final blockingStore = _BlockingSelectOnlineSubtitleStore(
+        baseStore,
+        onSetOffsetStarted: () {
+          if (!writeEntered.isCompleted) writeEntered.complete();
+          return allowWriteFinish.future;
+        },
+      );
+      final s = PlaybackSubtitleService(
+        trackResolver: (_) => MusicTrack(
+          path: audio,
+          displayName: 'track',
+          groupKey: 'work',
+          groupTitle: 'work',
+          groupSubtitle: '',
+          isSingle: false,
+          remoteMetadataKind: 'asmr.one',
+          remoteMetadata: metadata,
+        ),
+        aiEngine: _Engine(),
+        onlineStore: blockingStore,
+        subtitlesDirectoryResolver: () async =>
+            Directory(p.join(root.path, 'subtitles')),
+        remoteSubtitlesDirectoryResolver: () async =>
+            Directory(p.join(root.path, 'cache')),
+      );
+      addTearDown(s.dispose);
+
+      await s.saveDraft(audio, draft);
+      await s.setTrackOffset(audio, const Duration(milliseconds: 750));
+      // Wait until the debounce timer has actually started the in-flight write.
+      await writeEntered.future;
+
+      var shutdownDone = false;
+      final shutdownFuture = s.shutdown().then((_) => shutdownDone = true);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(shutdownDone, isFalse);
+
+      allowWriteFinish.complete();
+      await shutdownFuture;
+      expect(shutdownDone, isTrue);
+
+      final restarted = service();
+      final loaded = await restarted.load(audio);
+      expect(loaded?.offset, const Duration(milliseconds: 750));
+    },
+  );
+
+  test(
+    'online restoration does not overwrite an offset edit already pending at restoration entry',
+    () async {
+      final s0 = service();
+      await s0.saveDraft(audio, draft);
+      await s0.setTrackOffset(audio, const Duration(milliseconds: 200));
+      await s0.shutdown();
+
+      final readEntered = Completer<void>();
+      final allowReadFinish = Completer<void>();
+      final writeCompleted = Completer<void>();
+      final baseStore = SqliteOnlineSubtitleStore(app);
+      final racingStore = _BlockingSelectOnlineSubtitleStore(
+        baseStore,
+        onReadStarted: () {
+          if (!readEntered.isCompleted) readEntered.complete();
+          return allowReadFinish.future;
+        },
+        onSetOffsetFinished: () {
+          if (!writeCompleted.isCompleted) writeCompleted.complete();
+        },
+      );
+      final s = PlaybackSubtitleService(
+        trackResolver: (_) => MusicTrack(
+          path: audio,
+          displayName: 'track',
+          groupKey: 'work',
+          groupTitle: 'work',
+          groupSubtitle: '',
+          isSingle: false,
+          remoteMetadataKind: 'asmr.one',
+          remoteMetadata: metadata,
+        ),
+        aiEngine: _Engine(),
+        onlineStore: racingStore,
+        subtitlesDirectoryResolver: () async =>
+            Directory(p.join(root.path, 'subtitles')),
+        remoteSubtitlesDirectoryResolver: () async =>
+            Directory(p.join(root.path, 'cache')),
+      );
+      addTearDown(s.dispose);
+
+      // Edit offset BEFORE calling load(), so a debounced write is already pending.
+      await s.setTrackOffset(audio, const Duration(milliseconds: 900));
+      final loadFuture = s.load(audio);
+      await readEntered.future;
+      // Let the pending debounced write complete while restore is suspended.
+      await writeCompleted.future;
+      allowReadFinish.complete();
+
+      final loaded = await loadFuture;
+      expect(s.getOffset(audio), const Duration(milliseconds: 900));
+      expect(loaded?.offset, const Duration(milliseconds: 900));
+    },
+  );
+
+  test(
+    'resetting an online offset to zero while restoring is not overwritten by stale store value',
+    () async {
+      final s = service();
+      await s.saveDraft(audio, draft);
+      await s.setTrackOffset(audio, const Duration(milliseconds: 500));
+      await s.shutdown();
+
+      final restored = service();
+      final loading = restored.load(audio);
+      await restored.setTrackOffset(audio, Duration.zero);
+      final loaded = await loading;
+      expect(restored.getOffset(audio), Duration.zero);
+      expect(loaded?.offset ?? Duration.zero, Duration.zero);
+    },
+  );
+
+  test(
+    'cancelling online translation once store commit starts does not report cancelled',
+    () async {
+      final selectEntered = Completer<void>();
+      final allowSelectFinish = Completer<void>();
+      final baseStore = SqliteOnlineSubtitleStore(app);
+      final blockingStore = _BlockingSelectOnlineSubtitleStore(
+        baseStore,
+        onSelectStarted: () {
+          if (!selectEntered.isCompleted) selectEntered.complete();
+          return allowSelectFinish.future;
+        },
+      );
+      final s = PlaybackSubtitleService(
+        trackResolver: (_) => MusicTrack(
+          path: audio,
+          displayName: 'track',
+          groupKey: 'work',
+          groupTitle: 'work',
+          groupSubtitle: '',
+          isSingle: false,
+          remoteMetadataKind: 'asmr.one',
+          remoteMetadata: metadata,
+        ),
+        aiEngine: _TranslationEngine(),
+        onlineStore: blockingStore,
+        subtitleLoader: (_, _) async =>
+            SubtitleTrack(sourcePath: 'original.srt', cues: const [cue]),
+        subtitlesDirectoryResolver: () async =>
+            Directory(p.join(root.path, 'subtitles')),
+        remoteSubtitlesDirectoryResolver: () async =>
+            Directory(p.join(root.path, 'cache')),
+      );
+      addTearDown(s.dispose);
+
+      expect(s.startTranslationGeneration(audio, 'zh'), isTrue);
+      await selectEntered.future;
+
+      // Cancel arrives after DB commit has started; it must be ignored.
+      s.cancelGeneration();
+      allowSelectFinish.complete();
+      for (var i = 0; i < 200; i++) {
+        if (s.generationJob?.status != SubtitleGenerationStatus.running) break;
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+
+      expect(s.generationJob?.status, SubtitleGenerationStatus.completed);
+      expect(s.trackSync(audio)?.cues.single.text, 'translated');
+      final stored = await baseStore.read(
+        (await db.query('online_subtitle_tracks')).single['track_key']!
+            as String,
+      );
+      expect(stored?.file, isNotNull);
+    },
+  );
+}
+
+class _TranslationEngine extends SubtitleAiEngine {
+  @override
+  Future<SubtitleDraft> prepareTranslation(
+    List<SubtitleCue> sourceCues,
+    String targetLanguage, {
+    String? sourceLanguage,
+    String? trackPath,
+    SubtitleProgressCallback? onProgress,
+    bool Function()? isCancelled,
+    Future<void>? cancellation,
+  }) async => const SubtitleDraft(
+    kind: SubtitleDraftKind.translation,
+    sourceLanguage: 'ja',
+    targetLanguage: 'zh',
+    cues: [
+      SubtitleCue(
+        start: Duration(seconds: 1),
+        end: Duration(seconds: 2),
+        text: 'translated',
+      ),
+    ],
+  );
+}
+
+class _BlockingSelectOnlineSubtitleStore implements OnlineSubtitleStore {
+  _BlockingSelectOnlineSubtitleStore(
+    this._inner, {
+    this.onSelectStarted,
+    this.onSetOffsetStarted,
+    this.onSetOffsetFinished,
+    this.onReadStarted,
+  });
+
+  final OnlineSubtitleStore _inner;
+  final Future<void> Function()? onSelectStarted;
+  final Future<void> Function()? onSetOffsetStarted;
+  final void Function()? onSetOffsetFinished;
+  final Future<void> Function()? onReadStarted;
+
+  @override
+  Future<({Duration offset, String? selected, OnlineSubtitleFile? file})?> read(
+    String trackKey,
+  ) async {
+    final result = await _inner.read(trackKey);
+    if (onReadStarted != null) await onReadStarted!();
+    return result;
+  }
+
+  @override
+  Future<List<({String id, String name})>> versions(String trackKey) =>
+      _inner.versions(trackKey);
+
+  @override
+  Future<OnlineSubtitleFile?> file(String trackKey, String id) =>
+      _inner.file(trackKey, id);
+
+  @override
+  Future<void> select(
+    String trackKey,
+    String? id, {
+    OnlineSubtitleFile? file,
+    Duration? initialOffset,
+  }) async {
+    if (onSelectStarted != null) await onSelectStarted!();
+    return _inner.select(
+      trackKey,
+      id,
+      file: file,
+      initialOffset: initialOffset,
+    );
+  }
+
+  @override
+  Future<void> setOffset(String trackKey, Duration offset) async {
+    if (onSetOffsetStarted != null) await onSetOffsetStarted!();
+    await _inner.setOffset(trackKey, offset);
+    onSetOffsetFinished?.call();
+  }
 }

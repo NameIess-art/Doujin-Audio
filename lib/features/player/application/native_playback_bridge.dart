@@ -458,6 +458,7 @@ abstract interface class NativePlaybackBridgeBase {
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   });
 
   bool get handlesQueueCompletion;
@@ -836,8 +837,11 @@ class NativePlaybackBridge
     String sessionId, {
     int transportCommandId = 0,
     bool exclusive = false,
+    double? initialFadeMultiplier,
   }) {
     return _invokeSnapshot(NativePlaybackMethod.play, {
+      if (initialFadeMultiplier != null)
+        'initialFadeMultiplier': initialFadeMultiplier,
       'sessionId': sessionId,
       'transportCommandId': transportCommandId,
       'exclusive': exclusive,
@@ -1041,6 +1045,7 @@ class NativePlaybackBridge
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   }) {
     return _invokeVoid(NativePlaybackMethod.setPlaybackBehavior, {
       'headphonesOnly': headphonesOnly,
@@ -1094,6 +1099,15 @@ class NativePlaybackBridge
   Future<void> resetUsage() async {
     final result = await _invokeVoid('resetUsage');
     if (result.isFailure) throw StateError(result.errorOrNull!);
+  }
+
+  Future<bool?> hasCompletedAutoResume(int generation, int deadlineMs) async {
+    final result = await _invokeValue<bool>(
+      'hasCompletedAutoResume',
+      (value) => value as bool,
+      {'generation': generation, 'deadlineMs': deadlineMs},
+    );
+    return result.valueOrNull;
   }
 
   Future<Map<dynamic, dynamic>> _invokeRaw(

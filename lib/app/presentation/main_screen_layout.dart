@@ -723,12 +723,97 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
     );
   }
 
+  ({double fontSize, double captionHeight, double iconSize, double horizontalPadding})
+  _resolveCaptionMetrics(
+    BuildContext context,
+    List<MainDestination> destinations,
+  ) {
+    const baseFontSize = 11.0;
+    const minReadableFontSize = 8.5;
+    const baseCaptionHeight = 13.0;
+    const baseIconSize = 22.0;
+    const captionLineHeight = 1.15;
+    const bottomInset = AppSpacing.xxs;
+    // Compute exact horizontal clearance from the stadium end-cap arc at the
+    // caption baseline (`y = bottomInset` above the stadium bottom).
+    const stadiumHeight =
+        kActiveSessionCarouselDockHeight -
+        _MobileBottomBarGeometry.indicatorInset * 2;
+    const stadiumRadius = stadiumHeight / 2;
+    const dy = stadiumRadius - bottomInset;
+    final horizontalPadding = (stadiumRadius -
+            sqrt(max(0.0, stadiumRadius * stadiumRadius - dy * dy)))
+        .ceilToDouble();
+    final scaledTargetFontSize = MediaQuery.textScalerOf(
+      context,
+    ).scale(baseFontSize).clamp(baseFontSize, 14.5).toDouble();
+    final geometry = _geometry();
+    // Measure against the narrowest stadium width a destination can occupy
+    // (either normal menu slot or the collapsed 44px circular active pill).
+    final slotInnerWidth = max(
+      20.0,
+      geometry.menuSlotBaseWidth - horizontalPadding * 2,
+    );
+    final baseStyle = Theme.of(context).textTheme.labelSmall?.copyWith(
+      fontSize: scaledTargetFontSize,
+      height: captionLineHeight,
+      letterSpacing: 0,
+      fontWeight: FontWeight.w600,
+    );
+    final textDirection = Directionality.of(context);
+    final locale = Localizations.maybeLocaleOf(context);
+    final boldText = MediaQuery.boldTextOf(context);
+    final effectiveStyle = boldText
+        ? (baseStyle ?? const TextStyle()).merge(
+            const TextStyle(fontWeight: FontWeight.bold),
+          )
+        : baseStyle;
+
+    var maxCaptionWidth = 0.0;
+    for (final item in destinations) {
+      final painter = TextPainter(
+        text: TextSpan(
+          text: widget.i18n.tr(item.compactLabelKey),
+          style: effectiveStyle,
+        ),
+        textDirection: textDirection,
+        locale: locale,
+        maxLines: 1,
+      )..layout();
+      if (painter.width > maxCaptionWidth) {
+        maxCaptionWidth = painter.width;
+      }
+      painter.dispose();
+    }
+
+    final fitScale = maxCaptionWidth > slotInnerWidth && maxCaptionWidth > 0
+        ? (slotInnerWidth / maxCaptionWidth).clamp(0.0, 1.0)
+        : 1.0;
+    final uniformFontSize = (scaledTargetFontSize * fitScale)
+        .clamp(minReadableFontSize, scaledTargetFontSize)
+        .toDouble();
+    final captionHeight = max(
+      baseCaptionHeight,
+      (uniformFontSize * captionLineHeight).ceilToDouble(),
+    );
+    final iconSize = (baseIconSize - (captionHeight - baseCaptionHeight))
+        .clamp(18.0, baseIconSize)
+        .toDouble();
+    return (
+      fontSize: uniformFontSize,
+      captionHeight: captionHeight,
+      iconSize: iconSize,
+      horizontalPadding: horizontalPadding,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final destinations = widget.destinations;
     final cs = Theme.of(context).colorScheme;
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final activeIndex = widget.selectedIndex.clamp(0, destinations.length - 1);
+    final captionMetrics = _resolveCaptionMetrics(context, destinations);
     final entries = destinations.asMap().entries.toList();
     // Keep the active destination on top throughout collapsing and expanding,
     // smoothly folding inactive destinations beneath it.
@@ -745,7 +830,7 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
       final inactive = cs.onSurfaceVariant.withValues(
         alpha: AppDesignTokens.of(context).highContrast ? 1 : 0.78,
       );
-      final activeColor = cs.primary;
+      final color = selected ? cs.primary : inactive;
 
       final icon = AnimatedSwitcher(
         duration: disableAnimations ? Duration.zero : kAppMotionFast,
@@ -763,7 +848,21 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
         child: item.buildIcon(
           key: ValueKey<bool>(selected),
           selected: selected,
-          size: 28,
+          size: captionMetrics.iconSize,
+        ),
+      );
+      final caption = Text(
+        widget.i18n.tr(item.compactLabelKey),
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        textScaler: TextScaler.noScaling,
+        style: Theme.of(context).textTheme.labelSmall?.copyWith(
+          color: color,
+          fontSize: captionMetrics.fontSize,
+          height: 1.15,
+          letterSpacing: 0,
+          fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
         ),
       );
 
@@ -782,7 +881,7 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
             child: Material(
               type: MaterialType.transparency,
               child: IconTheme.merge(
-                data: IconThemeData(color: selected ? activeColor : inactive),
+                data: IconThemeData(color: color),
                 child: _BottomDestinationInkResponse(
                   inkKey: ValueKey<String>(
                     'main_destination_ink_${item.labelKey}',
@@ -792,12 +891,39 @@ class _MobileBottomBarContentState extends State<_MobileBottomBarContent> {
                       : () => widget.onSwitchPage(index),
                   inkRect: () => _geometry().inkRect(index),
                   child: CustomSingleChildLayout(
-                    delegate: _DestinationIconOffsetDelegate(
+                    delegate: _DestinationContentLayout(
                       index: index,
                       geometry: _geometry,
                       relayout: _motionListenable,
                     ),
-                    child: RepaintBoundary(child: icon),
+                    child: RepaintBoundary(
+                      child: ExcludeSemantics(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.end,
+                          children: [
+                            SizedBox.square(
+                              dimension: captionMetrics.iconSize,
+                              child: icon,
+                            ),
+                            const SizedBox(height: 1),
+                            // Leave room for the curved ends near the bottom of the highlight.
+                            Padding(
+                              padding: EdgeInsets.symmetric(
+                                horizontal: captionMetrics.horizontalPadding,
+                              ),
+                              child: SizedBox(
+                                height: captionMetrics.captionHeight,
+                                child: Align(
+                                  alignment: Alignment.bottomCenter,
+                                  child: caption,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(height: AppSpacing.xxs),
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -994,8 +1120,8 @@ class _DockMaskLayout extends SingleChildLayoutDelegate {
       baseHeight != oldDelegate.baseHeight || row != oldDelegate.row;
 }
 
-class _DestinationIconOffsetDelegate extends SingleChildLayoutDelegate {
-  _DestinationIconOffsetDelegate({
+class _DestinationContentLayout extends SingleChildLayoutDelegate {
+  _DestinationContentLayout({
     required this.index,
     required this.geometry,
     required Listenable relayout,
@@ -1004,22 +1130,17 @@ class _DestinationIconOffsetDelegate extends SingleChildLayoutDelegate {
   final int index;
   final _MobileBottomBarGeometry Function() geometry;
 
-  @override
-  Offset getPositionForChild(Size size, Size childSize) {
-    final g = geometry();
-    final destination = g.destinationRect(index);
-    final indicator = g.indicatorRect(index);
-    final dx = indicator.width > 0
-        ? indicator.center.dx - destination.center.dx
-        : 0.0;
-    return Offset(
-      (size.width - childSize.width) / 2 + dx,
-      (size.height - childSize.height) / 2,
-    );
-  }
+  Rect get _bounds => geometry().inkRect(index);
 
   @override
-  bool shouldRelayout(_DestinationIconOffsetDelegate oldDelegate) =>
+  BoxConstraints getConstraintsForChild(BoxConstraints constraints) =>
+      BoxConstraints.tight(_bounds.size);
+
+  @override
+  Offset getPositionForChild(Size size, Size childSize) => _bounds.topLeft;
+
+  @override
+  bool shouldRelayout(_DestinationContentLayout oldDelegate) =>
       oldDelegate.index != index || oldDelegate.geometry != geometry;
 }
 

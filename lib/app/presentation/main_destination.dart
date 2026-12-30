@@ -18,6 +18,14 @@ class MainDestination {
   final IconData? selectedIcon;
   final String labelKey;
 
+  String get compactLabelKey => switch (type) {
+    MainDestinationType.asmrOne => 'nav_short_online',
+    MainDestinationType.library => 'nav_short_local',
+    MainDestinationType.playlist => 'nav_short_playlist',
+    MainDestinationType.my => 'nav_short_my',
+    MainDestinationType.settings => labelKey,
+  };
+
   Widget buildIcon({
     Key? key,
     required bool selected,

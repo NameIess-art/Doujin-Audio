@@ -375,6 +375,7 @@ extension TimerPersistenceExtension on TimerFacade {
     _service.autoResumeAt = autoResumeAt;
     onAutoResumeRestored?.call(autoResumeAt?.millisecondsSinceEpoch);
     if (autoResumeAt != null) {
+      if (await _reconcileAutoResumeCompletion()) return;
       if (autoResumeAt.isAfter(now)) {
         scheduleAutoResumeTimer(autoResumeAt);
       } else {

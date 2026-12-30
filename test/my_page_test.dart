@@ -1,3 +1,6 @@
+import 'package:doujin_audio/features/library/application/remote_library_controller.dart';
+import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
+import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_page.dart'
     show WorkDetailPage;
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart'
@@ -11,6 +14,7 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator.dart';
 import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
 import 'support/test_collection_store.dart';
+import 'package:doujin_audio/core/ui/app_styles.dart' show AppControlMetrics;
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
@@ -25,10 +29,12 @@ import 'dart:ui' as ui;
 
 import 'package:flutter/rendering.dart';
 
+import 'package:doujin_audio/app/presentation/element_action_menu.dart';
 import 'package:doujin_audio/app/presentation/item_actions.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
 import 'package:doujin_audio/app/presentation/main_destination.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
+import 'package:doujin_audio/features/asmr/presentation/voice_actor_label.dart';
 import 'package:doujin_audio/app/presentation/my_tag_management_page.dart';
 import 'package:doujin_audio/app/state/listening_activity_provider.dart';
 import 'package:doujin_audio/core/app_language.dart';
@@ -60,7 +66,7 @@ import 'package:flutter/foundation.dart'
     show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/gestures.dart';
-import 'package:flutter/services.dart' show LogicalKeyboardKey;
+import 'package:flutter/services.dart' show LogicalKeyboardKey, SystemChannels;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
 import 'package:flutter_test/flutter_test.dart';
@@ -692,6 +698,49 @@ void main() {
   );
 
   testWidgets(
+    'voice avatars navigate from overview and select whole chips',
+    (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final controller = _InterestController(createTestAsmrServices());
+      addTearDown(fixture.dispose);
+      addTearDown(controller.dispose);
+      for (var i = 0; i < 20; i++) {
+        final key = controller.voices.resolve('Voice actor $i');
+        controller.voices.setInterested(key, true);
+        controller.voices.learned[key] = 100.0 - i;
+      }
+      setTestViewport(tester, const Size(360, 800));
+      await _pumpMyPage(tester, fixture, controller: controller, emptyActivity: true);
+      await pumpAndSettleWithAsync(tester);
+      final page = find.byKey(const PageStorageKey('my-section-0'));
+      await tester.drag(page, const Offset(0, -540));
+      await tester.pumpAndSettle();
+      final overview = find.byType(VoiceActorLabel).first;
+      await tester.ensureVisible(overview);
+      await tester.pumpAndSettle();
+      Finder avatar(Finder parent) =>
+          find.descendant(of: parent, matching: find.byType(ClipOval));
+      expect(tester.getSize(avatar(overview)), const Size.square(24));
+      await _tapAndWaitForAsync(tester, avatar(overview));
+      final chips = find.byType(AppElementChip);
+      final tops = {
+        for (var i = 0; i < chips.evaluate().length; i++)
+          tester.getTopLeft(chips.at(i)).dy,
+      };
+      final windows = Theme.of(tester.element(chips.first)).platform == TargetPlatform.windows;
+      expect(tops, hasLength(windows ? 2 : 3));
+      final other = chips.at(1);
+      expect(tester.getSize(avatar(other)), const Size.square(22));
+      expect(tester.widget<AppElementChip>(other).selected, isFalse);
+      await _tapAndWaitForAsync(tester, avatar(other));
+      expect(tester.widget<AppElementChip>(other).selected, isTrue);
+      final selected = tester.widget<AppElementChip>(other).label;
+      expect(find.text(selected), findsNWidgets(2));
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
     'My folds interests by row and keeps a selected manual interest visible',
     (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
@@ -964,6 +1013,52 @@ void main() {
     },
     variant: kBothPlatforms,
   );
+
+  testWidgets('report resolves pathless RJ works locally, remotely, then online', (
+    tester,
+  ) async {
+    setTestViewport(tester, const Size(1000, 1400));
+    final fixture = AppRuntimeWidgetTestFixture();
+    final online = _HistoryOnline(createTestAsmrServices());
+    addTearDown(fixture.dispose);
+    addTearDown(online.dispose);
+    final local = testMusicTrack(
+      path: '/library/Album/RJ123456.mp3',
+      name: 'Song',
+      groupKey: '/library/Album',
+      groupTitle: 'Album',
+    );
+    fixture.library.addWatchedFolder(local.groupKey, notify: false);
+    fixture.library.addTracks([local], persist: false);
+    final activity = _reportActivity();
+    await _pumpMyPage(
+      tester,
+      fixture,
+      page: const MyListeningReportPage(),
+      controller: online,
+      emptyActivity: true,
+      overrides: [
+        listeningDashboardServiceProvider.overrideWithValue(activity),
+        remoteLibraryControllerProvider.overrideWith(
+          (ref) => _ReportRemote(
+            syncService: ref.watch(crossPlatformSyncServiceProvider.notifier),
+          ),
+        ),
+      ],
+    );
+    await pumpAndSettleWithAsync(tester);
+    expect(find.text('Album'), findsOneWidget);
+    expect(find.text('Remote RJ234567'), findsOneWidget);
+    final target = find.text('Online RJ345678');
+    await tester.ensureVisible(target);
+    await tester.pumpAndSettle();
+    await tester.tap(target);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 500));
+    final detail = tester.widget<WorkDetailPage>(find.byType(WorkDetailPage));
+    expect(detail.remoteWork?.rjCode, 'RJ345678');
+    expect(online.codes, ['RJ345678']);
+  });
 
   testWidgets('history links missing tracks by the stored RJ key', (tester) async {
     final fixture = AppRuntimeWidgetTestFixture();
@@ -2134,6 +2229,236 @@ void main() {
       },
     );
 
+    testWidgets('report skeleton matches full card geometry on $platform', (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final wide = platform == TargetPlatform.windows;
+      setTestViewport(tester, Size(wide ? 1080 : 360, 800));
+      final pending = Completer<List<ListeningWorkDuration>>();
+      await _pumpMyPage(
+        tester,
+        fixture,
+        page: const MyListeningReportPage(),
+        platform: platform,
+        emptyActivity: true,
+        overrides: [
+          listeningDashboardServiceProvider.overrideWithValue(
+            _reportActivity(pending.future),
+          ),
+        ],
+      );
+      await tester.pump();
+      final cards = find.descendant(
+        of: find.byType(MyListeningReportPage),
+        matching: find.byType(Card),
+      );
+      expect(cards, findsNWidgets(9));
+      final before = [for (var i = 0; i < 9; i++) tester.getRect(cards.at(i))];
+      expect(before[0].top == before[2].top, wide);
+      expect(before[5].top == before[6].top, wide);
+      for (var i = 0; i < before.length; i++) {
+        expect(find.descendant(of: cards.at(i), matching: find.byType(ShimmerContainer)),
+            findsWidgets);
+      }
+      expect(find.byType(ElementActionMenu), findsNothing);
+      pending.complete([
+        for (var i = 0; i < 10; i++)
+          (
+            entry: ListeningHistoryEntry(
+              workKey: 'local:/album$i',
+              track: testMusicTrack(
+                path: '',
+                name: 'Track $i',
+                groupKey: '/album$i',
+                groupTitle: 'Album $i',
+              ).copyWith(remoteMetadata: {
+                'voiceActors': ['Voice $i'],
+                'circleName': 'Circle $i',
+                'tags': ['Tag $i'],
+              }),
+            ),
+            duration: Duration(minutes: 20 - i),
+          ),
+      ]);
+      await pumpAndSettleWithAsync(tester);
+      expect(find.byType(ShimmerContainer), findsNothing);
+      expect(find.byType(ElementActionMenu), findsNWidgets(30));
+      for (var i = 0; i < before.length; i++) {
+        expect(tester.getRect(cards.at(i)), before[i], reason: 'Card $i');
+      }
+      for (var i = 5; i < 9; i++) {
+        final card = cards.at(i);
+        final bounds = tester.getRect(card);
+        final rows = find.descendant(of: card, matching: find.byType(AppEntryInkWell));
+        expect(rows, findsNWidgets(10));
+        final header = find.descendant(of: card, matching: find.byType(Row)).first;
+        const inset = AppControlMetrics.cardInsetPadding;
+        expect(tester.getRect(rows.first).top - tester.getRect(header).bottom, inset.top);
+        expect(bounds.bottom - tester.getRect(rows.last).bottom, inset.bottom);
+        for (var j = 0; j < 10; j++) {
+          final row = rows.at(j);
+          final target = tester.getRect(row);
+          expect(target.left - bounds.left, inset.left);
+          expect(bounds.right - target.right, inset.right);
+          expect(target.height, greaterThanOrEqualTo(AppControlMetrics.modalTileMinHeight(platform)));
+          final bar = tester.getRect(find.descendant(
+            of: row,
+            matching: find.byType(LinearProgressIndicator),
+          ));
+          final line = tester.getRect(find.descendant(of: row, matching: find.byType(Row)).first);
+          const padding = AppControlMetrics.cardContentPadding;
+          expect(bar.left - target.left, padding.left);
+          expect(target.right - bar.right, padding.right);
+          expect(line.top - target.top, closeTo(target.bottom - bar.bottom, 0.01));
+          expect(line.top - target.top, greaterThanOrEqualTo(padding.top));
+        }
+      }
+    });
+
+    testWidgets('report ranking context menus on $platform', (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      final online = _HistoryOnline(createTestAsmrServices());
+      addTearDown(fixture.dispose);
+      addTearDown(online.dispose);
+      final windows = platform == TargetPlatform.windows;
+      setTestViewport(tester, Size(windows ? 1080 : 360, 800));
+      final searches = <(String, bool)>[];
+      String? copied;
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'Clipboard.setData') {
+          copied = (call.arguments as Map)['text'] as String;
+        }
+        return null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await _pumpMyPage(
+        tester,
+        fixture,
+        platform: platform,
+        controller: online,
+        emptyActivity: true,
+        page: ElementSearchScope(
+          open: (_, query, {required online}) async => searches.add((query, online)),
+          child: const MyListeningReportPage(),
+        ),
+        overrides: [
+          listeningDashboardServiceProvider.overrideWithValue(_reportActivity()),
+        ],
+      );
+      await pumpAndSettleWithAsync(tester);
+
+      for (final (label, kind, action) in [
+        ('Report Voice', LibraryLikeElementKind.voiceActor, 'Search online'),
+        ('Report Circle', LibraryLikeElementKind.circle, 'Search locally'),
+        ('sleep', LibraryLikeElementKind.tag, 'Copy'),
+      ]) {
+        final row = find.text(label);
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        final menu = tester.widget<ElementActionMenu>(
+          find.ancestor(of: row, matching: find.byType(ElementActionMenu)),
+        );
+        expect(menu.kind, kind);
+        if (windows) {
+          await tester.tap(row, kind: PointerDeviceKind.mouse, buttons: kSecondaryMouseButton);
+        } else {
+          await tester.longPress(row);
+        }
+        await tester.pumpAndSettle();
+        for (final option in ['Search online', 'Search locally', 'Copy']) {
+          expect(find.text(option), findsOneWidget);
+        }
+        await _tapAndWaitForAsync(tester, find.text(action));
+        expect(find.byType(MyListeningReportPage), findsOneWidget);
+      }
+      expect(searches, [('Report Voice', true), ('Report Circle', false)]);
+      expect(copied, 'sleep');
+    });
+
+    for (final (type, label, expected) in [
+      (MyInterestType.voiceActors, 'Report Voice', 'Report Voice'),
+      (MyInterestType.circles, 'Report Circle', 'Report Circle'),
+      (MyInterestType.tags, 'sleep', 'Sleep'),
+    ]) {
+      testWidgets('report opens selected $type on $platform', (tester) async {
+        final fixture = AppRuntimeWidgetTestFixture();
+        final online = _HistoryOnline(createTestAsmrServices());
+        addTearDown(fixture.dispose);
+        addTearDown(online.dispose);
+        setTestViewport(tester, Size(platform == TargetPlatform.windows ? 960 : 360, 800));
+        final activity = _reportActivity();
+        await _pumpMyPage(
+          tester,
+          fixture,
+          platform: platform,
+          controller: online,
+          emptyActivity: true,
+          overrides: [listeningDashboardServiceProvider.overrideWithValue(activity)],
+        );
+        await pumpAndSettleWithAsync(tester);
+        final open = _byKey('my_open_listening_report');
+        await tester.ensureVisible(open);
+        await _tapAndWaitForAsync(tester, open);
+        final row = find.text(label);
+        await tester.ensureVisible(row);
+        await tester.pumpAndSettle();
+        final voice = type == MyInterestType.voiceActors;
+        final avatar = find.descendant(
+          of: find.ancestor(of: row, matching: find.byType(VoiceActorLabel)),
+          matching: find.byType(ClipOval),
+        );
+        expect(avatar, voice ? findsOneWidget : findsNothing);
+        await _tapAndWaitForAsync(tester, voice ? avatar : row);
+        expect(find.byType(MyListeningReportPage), findsNothing);
+        expect(find.byKey(PageStorageKey('my-section-${type.index + 1}')), findsOneWidget);
+        final chips = tester.widgetList<AppElementChip>(find.byType(AppElementChip));
+        expect(chips.singleWhere((chip) => chip.selected).label, expected);
+        if (voice) {
+          final labels = find.byWidgetPredicate(
+            (widget) => widget is VoiceActorLabel && widget.name == expected,
+          );
+          expect(labels, findsNWidgets(2));
+          expect(find.descendant(of: labels, matching: find.text(expected)), findsNWidgets(2));
+          expect(find.text("${fixture.languageProvider.tr('my_related')} · "), findsOneWidget);
+        } else {
+          expect(find.text('${fixture.languageProvider.tr('my_related')} · $expected'), findsOneWidget);
+        }
+      });
+    }
+
+    testWidgets('Listening report uses header categories on $platform', (tester) async {
+      final fixture = AppRuntimeWidgetTestFixture();
+      addTearDown(fixture.dispose);
+      final width = platform == TargetPlatform.windows ? 960.0 : 360.0;
+      setTestViewport(tester, Size(width, 800));
+      await _pumpMyPage(tester, fixture, platform: platform, emptyActivity: true);
+      await pumpAndSettleWithAsync(tester);
+      final open = _byKey('my_open_listening_report');
+      await tester.ensureVisible(open);
+      await tester.tap(open);
+      await pumpAndSettleWithAsync(tester);
+      final title = find.text(fixture.languageProvider.tr('my_report_title'));
+      final selector = _byKey('listening_report_range_selector');
+      final icon = find.descendant(
+        of: find.byType(HeaderTopCapsule),
+        matching: find.byIcon(Icons.insights_rounded),
+      );
+      expect(tester.getCenter(icon).dx, lessThan(tester.getRect(title).left));
+      expect(tester.getTopLeft(selector).dy, greaterThan(tester.getBottomLeft(title).dy));
+      final week = find.text(fixture.languageProvider.tr('my_report_range_7d'));
+      final segment = find.ancestor(of: week, matching: find.byType(InkWell)).first;
+      expect(tester.getCenter(segment).dx, closeTo(tester.getCenter(week).dx, 0.5));
+      expect(tester.getCenter(segment).dy, closeTo(tester.getCenter(week).dy, 0.5));
+      await tester.tap(week);
+      await pumpAndSettleWithAsync(tester);
+      final indicator = tester.getRect(_byKey('header_category_indicator'));
+      expect(indicator.contains(tester.getCenter(week)), isTrue);
+      await tester.tap(find.byType(AppHeaderBackButton));
+      await pumpAndSettleWithAsync(tester);
+      expect(open, findsOneWidget);
+    });
+
     testWidgets('My page empty state and interval interaction on $platform', (tester) async {
       final fixture = AppRuntimeWidgetTestFixture();
       addTearDown(fixture.dispose);
@@ -2186,6 +2511,9 @@ void main() {
       await tester.ensureVisible(heading);
       final headingBounds = tester.getRect(heading);
       final durationBounds = tester.getRect(_byKey('listening-duration'));
+      final styles = tester.getRect(_byKey('listening-style-bar'));
+      final date = tester.getRect(_byKey('listening-date-selector'));
+      expect(date.top, closeTo(styles.bottom, 1));
       expect(durationBounds.top, greaterThan(headingBounds.bottom));
       expect(durationBounds.left, closeTo(headingBounds.left, .1));
       expect(
@@ -2333,9 +2661,10 @@ void main() {
         playlistIconFinder,
         find.descendant(of: placeholder, matching: find.byIcon(Icons.star_border_rounded)),
       ].map(tester.getRect).toList();
-      for (final rect in icons) {
-        expect(rect.width, closeTo(32, 0.01));
-        expect(rect.height, closeTo(32, 0.01));
+      for (final (index, rect) in icons.indexed) {
+        final size = index < 3 ? 32.0 : 24.0;
+        expect(rect.width, closeTo(size, 0.01));
+        expect(rect.height, closeTo(size, 0.01));
         expect(rect.center.dy, closeTo(icons.first.center.dy, 0.01));
       }
       final step = icons[1].center.dx - icons[0].center.dx;
@@ -2452,8 +2781,8 @@ void main() {
       );
       expect(tester.getSize(playButton), const Size.square(42));
       expect(tester.getSize(skipButton), const Size.square(36));
-      expect(skipRect.width, closeTo(32, 0.01));
-      expect(addRect.width, closeTo(32, 0.01));
+      expect(skipRect.width, closeTo(24, 0.01));
+      expect(addRect.width, closeTo(24, 0.01));
       expect(skipRect.right, lessThanOrEqualTo(addRect.left));
       expect(skipRect.center.dy, closeTo(addRect.center.dy, 2.0));
       debugDefaultTargetPlatformOverride = null;
@@ -2549,6 +2878,72 @@ class _PendingRecommendationController extends _InterestController {
     int seed,
     AsmrRequestCancellationToken cancellation,
   ) => pending.future;
+}
+
+ListeningActivityService _reportActivity([
+  Future<List<ListeningWorkDuration>>? pending,
+]) => ListeningActivityService(
+  repository: _ListeningRepository(),
+  detailsRepository: _ReportDetails(pending),
+  readUsage: () async => [],
+  acknowledgeUsage: (_) async {},
+  resolveTrack: (_) => null,
+  recordInterests: ({required batchId, required contributions}) async {},
+);
+
+class _ReportDetails extends Fake implements ListeningActivityDetailsRepository {
+  _ReportDetails(this.pending);
+  final Future<List<ListeningWorkDuration>>? pending;
+
+  @override
+  Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
+    DateTime? start,
+    DateTime? endExclusive,
+  }) async => pending ?? [
+    for (final code in ['RJ123456', 'RJ234567', 'RJ345678'])
+      (
+        entry: ListeningHistoryEntry(
+          workKey: 'rj:$code',
+          track: testMusicTrack(
+            path: '',
+            name: code,
+            groupKey: 'rj:$code',
+            groupTitle: code,
+          ).copyWith(remoteMetadata: {
+            'voiceActors': ['Report Voice'],
+            'circleName': 'Report Circle',
+            'tags': ['sleep'],
+          }),
+        ),
+        duration: const Duration(minutes: 10),
+      ),
+  ];
+}
+
+class _ReportRemote extends RemoteLibraryController {
+  _ReportRemote({required super.syncService});
+
+  final works = [
+    for (final code in ['RJ123456', 'RJ234567'])
+      RemoteLibraryWork(
+        sourceId: 'nas',
+        workId: code,
+        rjCode: code,
+        title: 'Remote $code',
+        circleName: '',
+      ),
+  ];
+
+  @override
+  Future<void> initialize() async {}
+
+  @override
+  RemoteLibraryWork? resolveHistoryWork(MusicTrack track, String? rjCode) =>
+      works.where((work) => work.rjCode == rjCode).firstOrNull;
+
+  @override
+  RemoteLibraryWork? workByUniqueKey(String uniqueKey) =>
+      works.where((work) => work.uniqueKey == uniqueKey).firstOrNull;
 }
 
 class _HistoryOnline extends _InterestController {

@@ -338,15 +338,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('subtitle_text_0')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byType(TextField), 'Edited in right pane');
-      final saveInput = find.descendant(
-        of: find.byType(AppEditPanelForm),
-        matching: find.widgetWithText(
-          FilledButton,
-          fixture.languageProvider.tr('save'),
-        ),
-      );
-      await tester.ensureVisible(saveInput);
-      await tester.tap(saveInput);
+      expect(find.byType(AppEditPanelForm), findsNothing);
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const ValueKey('subtitle_save_button')));
       await _settleWorkDetail(tester);

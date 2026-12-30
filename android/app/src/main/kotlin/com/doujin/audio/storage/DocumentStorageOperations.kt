@@ -296,28 +296,81 @@ internal class DocumentStorageOperations(
         return if (folder.exists()) actualSegments.joinToString("/") else null
     }
 
-    fun documentPathExists(targetPath: String): Boolean {
+    fun documentPathExists(targetPath: String): Boolean =
+        documentPathExistence(targetPath) == true
+
+    /**
+     * Tri-state SAF existence probe:
+     * - `true`: document exists and is accessible.
+     * - `false`: confirmed absent (or non-content URI).
+     * - `null`: indeterminate (revoked grant, SecurityException, or provider error).
+     */
+    fun documentPathExistence(targetPath: String): Boolean? {
         val trimmed = targetPath.trim()
         if (!trimmed.startsWith("content://")) return false
         if (trimmed.contains("::")) {
             val (baseUri, segments) = parseStrictSyntheticChildPathOrNull(trimmed) ?: return false
-            val uri = paths.resolveRelativeDocumentUri(
-                baseUri,
-                segments.joinToString("/"),
-                ignoreCase = true
-            ) ?: return false
-            return DocumentFile.fromSingleUri(context, uri)?.exists() == true
-        }
-        val uri = Uri.parse(trimmed)
-        return runCatching {
-            if (DocumentsContract.isTreeUri(uri)) {
-                val treeDoc = DocumentFile.fromTreeUri(context, uri)
-                treeDoc != null && (treeDoc.exists() || treeDoc.canRead() || treeDoc.canWrite())
-            } else {
-                val singleDoc = DocumentFile.fromSingleUri(context, uri)
-                singleDoc != null && (singleDoc.exists() || singleDoc.canRead())
+            return try {
+                val rootExists = queryDocumentUriExistence(baseUri)
+                if (rootExists != true) {
+                    return null
+                }
+                val uri = when (
+                    val lookup = paths.resolveRelativeDocumentUriTriState(
+                        baseUri,
+                        segments.joinToString("/"),
+                        ignoreCase = true
+                    )
+                ) {
+                    is DocumentPathResolver.DocumentPathLookupResult.Found -> lookup.uri
+                    DocumentPathResolver.DocumentPathLookupResult.NotFound -> return false
+                    DocumentPathResolver.DocumentPathLookupResult.Indeterminate -> return null
+                }
+                queryDocumentUriExistence(uri)
+            } catch (_: SecurityException) {
+                null
+            } catch (_: java.io.FileNotFoundException) {
+                false
+            } catch (_: Exception) {
+                null
             }
-        }.getOrDefault(false)
+        }
+        return queryDocumentUriExistence(Uri.parse(trimmed))
+    }
+
+    private fun queryDocumentUriExistence(uri: Uri): Boolean? {
+        return try {
+            val queryUri = if (DocumentsContract.isTreeUri(uri) && !DocumentsContract.isDocumentUri(context, uri)) {
+                val treeDocId = DocumentsContract.getTreeDocumentId(uri)
+                if (treeDocId.isNullOrBlank()) return null
+                DocumentsContract.buildDocumentUriUsingTree(uri, treeDocId)
+            } else {
+                uri
+            }
+            val cursor = context.contentResolver.query(
+                queryUri,
+                arrayOf(DocumentsContract.Document.COLUMN_DOCUMENT_ID),
+                null,
+                null,
+                null
+            ) ?: return null
+            cursor.use {
+                if (it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING, false) == true) {
+                    return null
+                }
+                val idIdx = it.getColumnIndex(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+                if (idIdx < 0) return null
+                if (!it.moveToFirst()) return false
+                val docId = if (it.isNull(idIdx)) null else it.getString(idIdx)
+                if (docId.isNullOrBlank()) null else true
+            }
+        } catch (_: SecurityException) {
+            null
+        } catch (_: java.io.FileNotFoundException) {
+            false
+        } catch (_: Exception) {
+            null
+        }
     }
 
     fun copyFileToFolder(

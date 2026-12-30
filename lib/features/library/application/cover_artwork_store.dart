@@ -160,6 +160,8 @@ final class CoverArtworkStore {
   int _queuedOperations = 0;
   int _activeCoalescedPrepares = 0;
   final Set<String> _activeStagedPrepares = <String>{};
+  final Map<String, ({int epoch, void Function() releaseWrite})>
+  _stagedWriteMeta = <String, ({int epoch, void Function() releaseWrite})>{};
   int _partSequence = 0;
   bool _indexDirty = false;
   bool _budgetEnforceScheduled = false;
@@ -168,6 +170,7 @@ final class CoverArtworkStore {
   late File _databaseFile;
   bool _initialized = false;
   int _clearEpoch = 0;
+  Future<void> _pendingClear = Future<void>.value();
   int _indexWriteCount = 0;
 
   @visibleForTesting
@@ -409,20 +412,38 @@ final class CoverArtworkStore {
   openStagingWrite({
     CoverArtworkNamespace namespace = CoverArtworkNamespace.remote,
   }) async {
+    // Serialize new staging writers behind any in-flight clear() so a clear
+    // that already incremented _clearEpoch cannot delete a file opened for the
+    // new epoch. Loop until no newer clear has superseded our turn.
+    while (true) {
+      final pending = _pendingClear;
+      await pending;
+      if (identical(pending, _pendingClear)) break;
+    }
     final epoch = _clearEpoch;
     final done = Completer<void>();
     _activeFileWrites.add(done.future);
     String? stagedPath;
+    var writeReleased = false;
     var released = false;
+    void releaseWriteBarrier() {
+      if (writeReleased) return;
+      writeReleased = true;
+      _activeFileWrites.remove(done.future);
+      done.complete();
+    }
+
     void release() {
       if (released) return;
       released = true;
-      _activeFileWrites.remove(done.future);
-      if (stagedPath != null && _activeStagedPrepares.remove(stagedPath)) {
-        _activeCoalescedPrepares--;
-        _flushPendingCommitIfIdle();
+      releaseWriteBarrier();
+      if (stagedPath != null) {
+        _stagedWriteMeta.remove(stagedPath);
+        if (_activeStagedPrepares.remove(stagedPath)) {
+          _activeCoalescedPrepares--;
+          _flushPendingCommitIfIdle();
+        }
       }
-      done.complete();
     }
 
     try {
@@ -444,6 +465,10 @@ final class CoverArtworkStore {
       stagedPath = stagingFile.path;
       _activeStagedPrepares.add(stagedPath);
       _activeCoalescedPrepares++;
+      _stagedWriteMeta[stagedPath] = (
+        epoch: epoch,
+        releaseWrite: releaseWriteBarrier,
+      );
       return (file: stagingFile, sink: sink, release: release);
     } catch (_) {
       release();
@@ -457,13 +482,22 @@ final class CoverArtworkStore {
     required String fileStem,
     CoverArtworkNamespace namespace = CoverArtworkNamespace.remote,
   }) {
+    // Release the active-file-write barrier before queuing the commit so a
+    // concurrent clear() draining _activeFileWrites inside _enqueue cannot
+    // deadlock with a producer awaiting commitStagedFile().
+    final meta = _stagedWriteMeta.remove(stagedFile.path);
+    meta?.releaseWrite();
     if (logicalKey.isEmpty || fileStem.isEmpty) {
+      if (_activeStagedPrepares.remove(stagedFile.path)) {
+        _activeCoalescedPrepares--;
+        _flushPendingCommitIfIdle();
+      }
       return Future<String?>.value();
     }
     if (_activeStagedPrepares.remove(stagedFile.path)) {
       _activeCoalescedPrepares--;
     }
-    final epoch = _clearEpoch;
+    final epoch = meta?.epoch ?? _clearEpoch;
     return _enqueue<String?>(() async {
       await initialize();
       if (epoch != _clearEpoch) {
@@ -1268,33 +1302,41 @@ final class CoverArtworkStore {
 
   Future<int> clear() {
     _clearEpoch++;
+    final clearDone = Completer<void>();
+    final previousClear = _pendingClear;
+    _pendingClear = clearDone.future;
     return _enqueue<int>(() async {
-      await initialize();
-      while (_activeFileWrites.isNotEmpty) {
-        await Future.wait(_activeFileWrites.toList(growable: false));
+      try {
+        await previousClear;
+        await initialize();
+        while (_activeFileWrites.isNotEmpty) {
+          await Future.wait(_activeFileWrites.toList(growable: false));
+        }
+        final deletedBytes = await _artifactBytes(_root);
+        if (await _root.exists()) await _root.delete(recursive: true);
+        // Legacy remote files are reconstructible artwork too. Leaving them here
+        // would let post-clear migration repopulate the store from stale files.
+        final legacy = Directory(path.join(_root.parent.path, 'remote_covers'));
+        final legacyBytes = await _artifactBytes(legacy);
+        if (await FileSystemEntity.type(legacy.path, followLinks: false) ==
+            FileSystemEntityType.directory) {
+          await legacy.delete(recursive: true);
+        }
+        _bindings.clear();
+        _legacyAliases.clear();
+        _managedArtifacts.clear();
+        _artifactSizes.clear();
+        _artifactLastAccessed.clear();
+        _accessedArtifacts.clear();
+        _estimatedManagedBytes = 0;
+        _clearDirtyQueues();
+        _dirtyReset = true;
+        await _root.create(recursive: true);
+        await _persistIndex(immediate: true);
+        return deletedBytes + legacyBytes;
+      } finally {
+        if (!clearDone.isCompleted) clearDone.complete();
       }
-      final deletedBytes = await _artifactBytes(_root);
-      if (await _root.exists()) await _root.delete(recursive: true);
-      // Legacy remote files are reconstructible artwork too. Leaving them here
-      // would let post-clear migration repopulate the store from stale files.
-      final legacy = Directory(path.join(_root.parent.path, 'remote_covers'));
-      final legacyBytes = await _artifactBytes(legacy);
-      if (await FileSystemEntity.type(legacy.path, followLinks: false) ==
-          FileSystemEntityType.directory) {
-        await legacy.delete(recursive: true);
-      }
-      _bindings.clear();
-      _legacyAliases.clear();
-      _managedArtifacts.clear();
-      _artifactSizes.clear();
-      _artifactLastAccessed.clear();
-      _accessedArtifacts.clear();
-      _estimatedManagedBytes = 0;
-      _clearDirtyQueues();
-      _dirtyReset = true;
-      await _root.create(recursive: true);
-      await _persistIndex(immediate: true);
-      return deletedBytes + legacyBytes;
     });
   }
 

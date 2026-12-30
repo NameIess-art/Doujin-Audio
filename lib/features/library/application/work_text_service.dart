@@ -1,5 +1,7 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data' show BytesBuilder;
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/foundation.dart';
@@ -20,6 +22,8 @@ export '../../../core/media/work_text_document.dart' hide prepareWorkText;
 class WorkTextService {
   static const Duration defaultDirectoryCacheTtl = Duration(seconds: 60);
   static const int _maxRemoteDocumentBytes = 32 * 1024 * 1024;
+  static const int _exportIsolateCharacterThreshold = 16 * 1024;
+  static const int _exportLookupBatchSize = 256;
 
   WorkTextService({
     FileCachePlatformGateway? platformGateway,
@@ -32,6 +36,11 @@ class WorkTextService {
     void Function(String folderPath)? onCombinedImagesRefreshed,
     Duration directoryCacheTtl = defaultDirectoryCacheTtl,
     DateTime Function()? clock,
+    Future<String?> Function({
+      required String dialogTitle,
+      required String fileName,
+    })?
+    pickExportSavePath,
   }) : _platformGateway = platformGateway ?? FileCachePlatformGateway.instance,
        _httpClientFactory = httpClientFactory ?? HttpClient.new,
        _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
@@ -40,7 +49,8 @@ class WorkTextService {
        _combineWindowsLocalDiscovery = combineWindowsLocalDiscovery,
        _onCombinedImagesRefreshed = onCombinedImagesRefreshed,
        _directoryCacheTtl = directoryCacheTtl,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _pickExportSavePath = pickExportSavePath;
 
   final FileCachePlatformGateway _platformGateway;
   final HttpClient Function() _httpClientFactory;
@@ -55,6 +65,11 @@ class WorkTextService {
   final void Function(String folderPath)? _onCombinedImagesRefreshed;
   final Duration _directoryCacheTtl;
   final DateTime Function() _clock;
+  final Future<String?> Function({
+    required String dialogTitle,
+    required String fileName,
+  })?
+  _pickExportSavePath;
   final _directoryFiles = <String, Future<List<WorkTextFile>>>{};
   final _textSnapshots = <String, List<WorkTextFile>>{};
   final _textSnapshotTimes = <String, DateTime>{};
@@ -650,7 +665,7 @@ class WorkTextService {
     }
   }
 
-  Future<String?> exportBilingualDocument({
+  Future<BilingualExportResult> exportBilingualDocument({
     required PreparedWorkText document,
     required String sourceFileName,
     required String targetLanguage,
@@ -663,52 +678,145 @@ class WorkTextService {
       else
         for (final node in document.markdownNodes) node.textContent,
     ];
+    final hasNonEmptyBlock = blocks.any((block) => block.trim().isNotEmpty);
+    if (!hasNonEmptyBlock) {
+      return const BilingualExportResult(
+        status: BilingualExportStatus.empty,
+        translatedSegments: 0,
+        eligibleSegments: 0,
+      );
+    }
+
     final segmentLimit = translator.segmentLimitForScene(
       TextTranslationScene.script,
     );
-    final segmentsByBlock = <List<String>>[
-      for (final block in blocks)
-        if (block.trim().isNotEmpty)
-          textTranslationSegments(block, maxCharacters: segmentLimit),
-    ];
-    if (segmentsByBlock.isEmpty) return null;
+    final totalChars = blocks.fold<int>(0, (sum, block) => sum + block.length);
+    final prepared = totalChars >= _exportIsolateCharacterThreshold
+        ? await Isolate.run(
+            () => _segmentBlocksForBilingualExport(blocks, segmentLimit),
+          )
+        : _segmentBlocksForBilingualExport(blocks, segmentLimit);
+    if (prepared.segments.isEmpty) {
+      return const BilingualExportResult(
+        status: BilingualExportStatus.empty,
+        translatedSegments: 0,
+        eligibleSegments: 0,
+      );
+    }
 
-    final allSegments = <String>{
-      for (final segments in segmentsByBlock) ...segments,
-    };
-    final translations = await translator.lookupCachedInScene(
-      allSegments,
-      targetLanguage,
-      scene: TextTranslationScene.script,
-    );
+    final translations = <String, String>{};
+    final eligibleUnique = prepared.eligibleUnique;
+    for (
+      var start = 0;
+      start < eligibleUnique.length;
+      start += _exportLookupBatchSize
+    ) {
+      final end = start + _exportLookupBatchSize < eligibleUnique.length
+          ? start + _exportLookupBatchSize
+          : eligibleUnique.length;
+      final batch = eligibleUnique.sublist(start, end);
+      final hits = await translator.lookupCachedInScene(
+        batch,
+        targetLanguage,
+        scene: TextTranslationScene.script,
+      );
+      translations.addAll(hits);
+    }
 
-    final buffer = StringBuffer();
-    for (final segments in segmentsByBlock) {
-      for (final segment in segments) {
+    var translatedCount = 0;
+    for (final segment in prepared.segments) {
+      if (!canTranslateText(segment)) continue;
+      final orig = segment.trimRight();
+      if (orig.isEmpty) continue;
+      final translated = translations[segment]?.trim();
+      if (translated != null &&
+          translated.isNotEmpty &&
+          translated != orig.trim()) {
+        translatedCount++;
+      }
+    }
+    if (translatedCount == 0) {
+      return BilingualExportResult(
+        status: BilingualExportStatus.noTranslations,
+        translatedSegments: 0,
+        eligibleSegments: prepared.eligibleCount,
+      );
+    }
+
+    final outputName =
+        '${paths.basenameWithoutExtension(sourceFileName)}.bilingual.txt';
+
+    Stream<List<int>> encodedChunks() async* {
+      const targetChunkChars = 32 * 1024;
+      final chunk = StringBuffer();
+      var wroteAny = false;
+      for (final segment in prepared.segments) {
         final orig = segment.trimRight();
         if (orig.isEmpty) continue;
-        buffer.writeln(orig);
+        if (wroteAny) {
+          chunk.write('\n\n');
+        }
+        chunk.write(orig);
         final translated = translations[segment]?.trim();
         if (translated != null &&
             translated.isNotEmpty &&
             translated != orig.trim()) {
-          buffer.writeln(translated);
+          chunk
+            ..write('\n')
+            ..write(translated);
         }
-        buffer.writeln();
+        wroteAny = true;
+        if (chunk.length >= targetChunkChars) {
+          yield utf8.encode(chunk.toString());
+          chunk.clear();
+        }
+      }
+      if (chunk.isNotEmpty) {
+        yield utf8.encode(chunk.toString());
       }
     }
-    final content = buffer.toString().trimRight();
-    if (content.isEmpty) return null;
 
-    final outputName =
-        '${paths.basenameWithoutExtension(sourceFileName)}.bilingual.txt';
+    Future<void> writeStreamed(File targetFile) async {
+      final sink = targetFile.openWrite();
+      try {
+        await sink.addStream(encodedChunks());
+        await sink.flush();
+      } finally {
+        await sink.close();
+      }
+    }
+
+    Future<void> writeStreamedAtomically(File destination) async {
+      final parent = destination.parent;
+      await parent.create(recursive: true);
+      final stamp = DateTime.now().microsecondsSinceEpoch;
+      final tempFile = File('${destination.path}.export.$stamp.part');
+      try {
+        await writeStreamed(tempFile);
+        // Same-directory rename uses MoveFileExW(MOVEFILE_REPLACE_EXISTING) on
+        // Windows and rename(2) on POSIX, atomically replacing any existing
+        // destination without moving the original file away first.
+        await tempFile.rename(destination.path);
+      } catch (_) {
+        if (await tempFile.exists()) {
+          try {
+            await tempFile.delete();
+          } on FileSystemException {
+            // Best-effort cleanup of partial export staging file.
+          }
+        }
+        rethrow;
+      }
+    }
+
+    String? savedPath;
     if (AppPlatform.isAndroid) {
       final tempRoot = await _temporaryDirectory();
       final tempDir = await tempRoot.createTemp('bilingual-export-');
       try {
         final tempFile = File(paths.join(tempDir.path, outputName));
-        await tempFile.writeAsString(content, flush: true);
-        return await _platformGateway.exportFile(
+        await writeStreamed(tempFile);
+        savedPath = await _platformGateway.exportFile(
           sourcePath: tempFile.path,
           fileName: outputName,
           mimeType: 'text/plain',
@@ -718,17 +826,43 @@ class WorkTextService {
           await tempDir.delete(recursive: true);
         }
       }
+    } else {
+      // Resolve the user's destination before writing to disk so canceling the
+      // save dialog avoids creating or streaming output unnecessarily.
+      savedPath = _pickExportSavePath != null
+          ? await _pickExportSavePath(
+              dialogTitle: dialogTitle,
+              fileName: outputName,
+            )
+          : await FilePicker.saveFile(
+              dialogTitle: dialogTitle,
+              fileName: outputName,
+              type: FileType.custom,
+              allowedExtensions: const ['txt'],
+              lockParentWindow: true,
+            );
+      if (savedPath != null && savedPath.isNotEmpty) {
+        await writeStreamedAtomically(File(savedPath));
+      }
     }
-    final saved = await FilePicker.saveFile(
-      dialogTitle: dialogTitle,
-      fileName: outputName,
-      type: FileType.custom,
-      allowedExtensions: const ['txt'],
-      lockParentWindow: true,
+
+    if (savedPath == null || savedPath.isEmpty) {
+      return BilingualExportResult(
+        status: BilingualExportStatus.cancelled,
+        translatedSegments: translatedCount,
+        eligibleSegments: prepared.eligibleCount,
+      );
+    }
+
+    final status = translatedCount < prepared.eligibleCount
+        ? BilingualExportStatus.partial
+        : BilingualExportStatus.exported;
+    return BilingualExportResult(
+      status: status,
+      savedPath: savedPath,
+      translatedSegments: translatedCount,
+      eligibleSegments: prepared.eligibleCount,
     );
-    if (saved == null || saved.isEmpty) return null;
-    await File(saved).writeAsString(content, flush: true);
-    return saved;
   }
 
   Stream<List<int>> _boundedRemoteDocument(
@@ -745,4 +879,53 @@ class WorkTextService {
       yield chunk;
     }
   }
+}
+
+enum BilingualExportStatus {
+  exported,
+  partial,
+  noTranslations,
+  cancelled,
+  empty,
+}
+
+@immutable
+final class BilingualExportResult {
+  const BilingualExportResult({
+    required this.status,
+    required this.translatedSegments,
+    required this.eligibleSegments,
+    this.savedPath,
+  });
+
+  final BilingualExportStatus status;
+  final int translatedSegments;
+  final int eligibleSegments;
+  final String? savedPath;
+}
+
+({List<String> segments, List<String> eligibleUnique, int eligibleCount})
+_segmentBlocksForBilingualExport(List<String> blocks, int segmentLimit) {
+  final segments = <String>[];
+  final eligibleUnique = <String>{};
+  var eligibleCount = 0;
+  for (final block in blocks) {
+    if (block.trim().isEmpty) continue;
+    for (final segment in textTranslationSegments(
+      block,
+      maxCharacters: segmentLimit,
+    )) {
+      if (segment.trimRight().isEmpty) continue;
+      segments.add(segment);
+      if (canTranslateText(segment)) {
+        eligibleCount++;
+        eligibleUnique.add(segment);
+      }
+    }
+  }
+  return (
+    segments: segments,
+    eligibleUnique: eligibleUnique.toList(growable: false),
+    eligibleCount: eligibleCount,
+  );
 }

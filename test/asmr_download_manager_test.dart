@@ -23,6 +23,326 @@ import 'package:path/path.dart' as path;
 void main() {
   setUp(() => SharedPreferences.setMockInitialValues({}));
 
+  test('restart cleanup compares audio, cover and subtitle content', () async {
+    final root = await Directory.systemTemp.createTemp('ownership_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    server.listen((request) async {
+      if (request.uri.path.endsWith('.png')) {
+        request.response.headers.contentType = ContentType('image', 'png');
+      }
+      request.response.add([1, 2, 3]);
+      await request.response.close();
+    });
+    String? payload;
+    final manager = AsmrDownloadManager(
+      persistenceWriter: (value) async => payload = value,
+      subtitles: (_) async* {
+        yield (
+          audio: 'Track.mp3',
+          extension: '.srt',
+          bytes: Uint8List.fromList([1, 2, 3]),
+          primary: true,
+        );
+      },
+    );
+    final restored = AsmrDownloadManager(
+      persistenceReader: () async => payload,
+      persistenceWriter: (_) async {},
+    );
+    addTearDown(() async {
+      await manager.shutdown();
+      await restored.shutdown();
+      await server.close(force: true);
+      await root.delete(recursive: true);
+    });
+    await _download(
+      manager,
+      root.path,
+      [
+        for (final title in ['Track.mp3', 'Owned.mp3'])
+          _file(downloadUrl: _url(server, title), title: title, size: 3),
+      ],
+      work: _work(mainCoverUrl: _url(server, 'cover.png')),
+      saveMetadata: false,
+    );
+    await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+    final task = manager.getTask(_key(1))!;
+    await manager.flushPersistence();
+    await manager.shutdown();
+    final replaced = [
+      File(path.join(task.workRootPath, 'Track.mp3')),
+      File(path.join(task.workRootPath, 'Track.srt')),
+      File(task.coverOutputPath!),
+    ];
+    final owned = File(path.join(task.workRootPath, 'Owned.mp3'));
+    expect(
+      decodePersistedDownloadTasks(payload!).tasks.single.outputFingerprints,
+      hasLength(4),
+    );
+    for (final file in replaced) {
+      expect(await file.readAsBytes(), [1, 2, 3]);
+      await file.writeAsBytes([3, 2, 1]);
+    }
+    await restored.initialize();
+    await restored.deleteTask(_key(1));
+    expect(await owned.exists(), isFalse);
+    for (final file in replaced) {
+      expect(await file.readAsBytes(), [3, 2, 1]);
+    }
+  });
+
+  for (final saf in [false, true]) {
+    test(
+      'skip resume preserves user-replaced file with different size saf=$saf',
+      () async {
+        final root = await Directory.systemTemp.createTemp('skip_replace_');
+        final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+        server.listen((request) async {
+          request.response.add([1, 2, 3, 4, 5]);
+          await request.response.close();
+        });
+        final gateway = _StatefulSafGateway();
+        final manager = AsmrDownloadManager(
+          persistTasks: false,
+          fileCacheGateway: gateway,
+          stagingDirectoryProvider: () async => root,
+        );
+        _disposeDownload(manager, root, server);
+        final destination = saf ? 'content://downloads/tree/root' : root.path;
+        final target = saf
+            ? '$destination::Work/Track.mp3'
+            : path.join(root.path, 'Work', 'Track.mp3');
+        final userBytes = Uint8List.fromList([9, 8, 7]);
+        if (saf) {
+          gateway.existingPaths.add(target);
+          gateway.documents[target] = userBytes;
+        } else {
+          await File(target).create(recursive: true);
+          await File(target).writeAsBytes(userBytes);
+        }
+        final track = _file(downloadUrl: _url(server, 'track'), size: 5);
+        await manager.initialize();
+        manager.debugSetCurrentTaskForTesting(
+          AsmrDownloadTaskSnapshot(
+            work: _work(),
+            destinationRoot: destination,
+            workFolderName: 'Work',
+            conflictPolicy: AsmrDownloadConflictPolicy.skip,
+            status: AsmrDownloadTaskStatus.paused,
+            totalFiles: 1,
+            completedFiles: 1,
+            skippedFiles: 0,
+            failedFiles: 0,
+            totalBytes: 5,
+            downloadedBytes: 5,
+            startedAt: DateTime.now(),
+            selectedRoots: [track],
+            fileTotalBytes: {'Track.mp3': 5},
+            fileDownloadedBytes: {'Track.mp3': 5},
+            completedFilePaths: {'Track.mp3'},
+            saveMetadata: false,
+          ),
+        );
+        await manager.resumeTask(_key(1));
+        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+        expect(
+          saf ? gateway.documents[target] : await File(target).readAsBytes(),
+          [9, 8, 7],
+        );
+      },
+    );
+  }
+
+  for (final saf in [false, true]) {
+    for (final truncated in [false, true]) {
+      test(
+        'skip recovers ${truncated ? "truncation" : "empty reservation"} saf=$saf',
+        () async {
+          final root = await Directory.systemTemp.createTemp('recover_');
+          final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+          var requests = 0;
+          server.listen((request) async {
+            requests++;
+            request.response.add([1, 2, 3]);
+            await request.response.close();
+          });
+          final gateway = _StatefulSafGateway();
+          final manager = AsmrDownloadManager(
+            persistTasks: false,
+            fileCacheGateway: gateway,
+            stagingDirectoryProvider: () async => root,
+          );
+          _disposeDownload(manager, root, server);
+          final destination = saf ? 'content://downloads/tree/root' : root.path;
+          final target = saf
+              ? '$destination::Work/Track.mp3'
+              : path.join(root.path, 'Work', 'Track.mp3');
+          final bytes = Uint8List.fromList(truncated ? [1] : []);
+          final marker = File('$target.doujin.reserve');
+          if (saf) {
+            gateway.existingPaths.add(target);
+            gateway.documents[target] = bytes;
+          } else {
+            await File(target).create(recursive: true);
+            await File(target).writeAsBytes(bytes);
+            if (!truncated) await marker.create();
+          }
+          final track = _file(downloadUrl: _url(server, 'track'), size: 3);
+          if (truncated) {
+            await manager.initialize();
+            manager.debugSetCurrentTaskForTesting(
+              AsmrDownloadTaskSnapshot(
+                work: _work(),
+                destinationRoot: destination,
+                workFolderName: 'Work',
+                conflictPolicy: AsmrDownloadConflictPolicy.skip,
+                status: AsmrDownloadTaskStatus.paused,
+                totalFiles: 1,
+                completedFiles: 1,
+                skippedFiles: 0,
+                failedFiles: 0,
+                totalBytes: 3,
+                downloadedBytes: 3,
+                startedAt: DateTime.now(),
+                selectedRoots: [track],
+                fileTotalBytes: {'Track.mp3': 3},
+                fileDownloadedBytes: {'Track.mp3': 3},
+                completedFilePaths: {'Track.mp3'},
+                saveMetadata: false,
+              ),
+            );
+            if (!saf) {
+              expect(
+                await manager.completedAudioPath(_key(1), 'Track.mp3'),
+                isNull,
+              );
+            }
+            await manager.resumeTask(_key(1));
+          } else {
+            await manager.startDownload(
+              work: _work(),
+              selectedRoots: [track],
+              destinationRoot: destination,
+              customWorkFolderName: 'Work',
+              conflictPolicy: AsmrDownloadConflictPolicy.skip,
+              saveMetadata: false,
+              saveCover: false,
+            );
+          }
+          await _waitForTaskStatus(
+            manager,
+            1,
+            AsmrDownloadTaskStatus.completed,
+          );
+          expect(requests, 1);
+          expect(manager.getTask(_key(1))!.skippedFiles, 0);
+          expect(
+            saf ? gateway.documents[target] : await File(target).readAsBytes(),
+            [1, 2, 3],
+          );
+          if (!saf) {
+            expect(await marker.exists(), isFalse);
+            expect(
+              await manager.completedAudioPath(_key(1), 'Track.mp3'),
+              target,
+            );
+          } else {
+            if (truncated) {
+              gateway.documents[target] = Uint8List.fromList([3, 2, 1]);
+              await manager.deleteTask(_key(1));
+              expect(gateway.deletedPaths, isEmpty);
+            } else {
+              // Unreadable SAF output must preserve ownership and fail retryably.
+              gateway.documents.remove(target);
+              await expectLater(
+                manager.deleteTask(_key(1)),
+                throwsA(isA<FileSystemException>()),
+              );
+              expect(gateway.deletedPaths, isEmpty);
+              expect(manager.getTask(_key(1)), isNotNull);
+
+              // Once readable again, retry succeeds and deletes the owned file.
+              gateway.documents[target] = Uint8List.fromList([1, 2, 3]);
+              await manager.deleteTask(_key(1));
+              expect(gateway.deletedPaths, contains(target));
+            }
+          }
+        },
+      );
+    }
+  }
+
+  test(
+    'playback checks legacy metadata and the actual HLS output length',
+    () async {
+      final root = await createTempTestDir('legacy_size_');
+      final manager = _manager();
+      addTearDown(manager.shutdown);
+      final task = _failedTaskSnapshot(root.path).copyWith(
+        selectedRoots: [
+          _file(downloadUrl: 'https://example.invalid/audio', size: 3),
+        ],
+      );
+      manager.debugSetCurrentTaskForTesting(task);
+      final original = File(path.join(task.workRootPath, 'Track.mp3'));
+      await original.create(recursive: true);
+      await original.writeAsBytes([1]);
+      Future<String?> lookup() =>
+          manager.completedAudioPath(_key(1), 'Track.mp3');
+      expect(await lookup(), isNull);
+      await original.writeAsBytes([1, 2, 3]);
+      expect(await lookup(), original.path);
+      manager.debugSetCurrentTaskForTesting(
+        task.copyWith(
+          actualOutputPaths: {'Track.mp3': 'Track.m4a'},
+          fileDownloadedBytes: {'Track.mp3': 2},
+        ),
+      );
+      final actual = File(path.join(task.workRootPath, 'Track.m4a'));
+      expect(await lookup(), isNull);
+      await actual.writeAsBytes([1]);
+      expect(await lookup(), isNull);
+      await actual.writeAsBytes([1, 2]);
+      expect(await lookup(), actual.path);
+    },
+  );
+
+  test('legacy empty reservation without a marker is recoverable', () async {
+    final root = await createTempTestDir('legacy_reservation_');
+    final target = await File(path.join(root.path, 'audio.mp3')).create();
+    final staging = await File('${target.path}.doujin.part').writeAsBytes([4]);
+    expect(
+      await commitLocalDownloadedFile(
+        staging: staging,
+        target: target,
+        conflictPolicy: AsmrDownloadConflictPolicy.skip,
+      ),
+      isTrue,
+    );
+    expect(await target.readAsBytes(), [4]);
+    expect(await staging.exists(), isFalse);
+    expect(await File('${target.path}.doujin.reserve').exists(), isFalse);
+  });
+
+  test('skip rollback removes reservation and retains staging', () async {
+    final root = await createTempTestDir('skip_rollback_');
+    final target = File(path.join(root.path, 'audio.mp3'));
+    final staging = await File('${target.path}.doujin.part').writeAsBytes([4]);
+    await expectLater(
+      commitLocalDownloadedFile(
+        staging: staging,
+        target: target,
+        conflictPolicy: AsmrDownloadConflictPolicy.skip,
+        rename: (_, _) async =>
+            throw const FileSystemException('rename failed'),
+      ),
+      throwsA(isA<FileSystemException>()),
+    );
+    expect(await target.exists(), isFalse);
+    expect(await File('${target.path}.doujin.reserve').exists(), isFalse);
+    expect(await staging.readAsBytes(), [4]);
+  });
+
   test(
     'SAF subtitle write failure can resume after audio completion',
     () async {
@@ -882,6 +1202,7 @@ void main() {
         await releaseDeletion.future;
       },
     )..existingPaths.add(oldOutput);
+    gateway.documents[oldOutput] = Uint8List.fromList([1, 2, 3]);
     final manager = AsmrDownloadManager(
       fileCacheGateway: gateway,
       stagingDirectoryProvider: () async => temp,
@@ -898,7 +1219,7 @@ void main() {
     );
     await manager.initialize();
     manager.debugSetCurrentTaskForTesting(failedTask);
-    manager.debugRecordCreatedOutputPathForTesting(_key(1), oldOutput);
+    manager.debugRecordCommittedOutput(_key(1), oldOutput, [1, 2, 3]);
 
     final cancellation = manager.cancelTask(_key(1));
     await deletionStarted.future.timeout(const Duration(seconds: 5));
@@ -942,6 +1263,7 @@ void main() {
       )..rejectDelete = deletionFails;
       const output = 'content://downloads/tree/root::Work/Track.mp3';
       gateway.existingPaths.add(output);
+      gateway.documents[output] = Uint8List.fromList([1, 2, 3]);
       String? persisted;
       final manager = AsmrDownloadManager(
         fileCacheGateway: gateway,
@@ -955,7 +1277,7 @@ void main() {
             selectedRoots: [_file(downloadUrl: 'https://example.invalid/track.mp3')],
           ),
         );
-        manager.debugRecordCreatedOutputPathForTesting(_key(1), output);
+        manager.debugRecordCommittedOutput(_key(1), output, [1, 2, 3]);
         final deletion = manager.deleteTask(_key(1));
         final checkedDeletion = deletionFails
             ? expectLater(deletion, throwsA(isA<FileSystemException>()))
@@ -1515,7 +1837,8 @@ void main() {
     );
     expect(completions, isEmpty);
     expect(manager.taskIds, [_key(1)]);
-    expect(manager.buttonViewState.visible, isFalse);
+    expect(manager.buttonViewState.visible, isTrue);
+    expect(manager.buttonViewState.progress, isNull);
     expect(manager.taskShellViewState.hasTask, isTrue);
     manager.dispose();
   });
@@ -3507,7 +3830,7 @@ void main() {
     await downloadedFile.writeAsBytes(const <int>[1, 2, 3]);
     final manager = _manager();
     manager.debugSetCurrentTaskForTesting(_failedTaskSnapshot(tempDir.path));
-    manager.debugRecordCreatedOutputPathForTesting(_key(1), downloadedFile.path);
+    manager.debugRecordCommittedOutput(_key(1), downloadedFile.path, [1, 2, 3]);
 
     _disposeDownload(manager, tempDir);
     await manager.deleteTask(_key(1));
@@ -3531,6 +3854,7 @@ void main() {
     const root = 'content://downloads/tree/root';
     final gateway = _StatefulSafGateway()
       ..existingPaths.add('$root::Work/Existing.mp3')
+      ..documents['$root::Work/Existing.mp3'] = Uint8List.fromList([1])
       ..rejectCopy = true;
     final manager = AsmrDownloadManager(
       fileCacheGateway: gateway,
@@ -3636,7 +3960,7 @@ void main() {
   },
   );
 
-  test('restored task deletes only files it created before restart', () async {
+  test('legacy path-only ownership preserves files after restart', () async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     await AppPreferences.init();
     final tempDir = await Directory.systemTemp.createTemp('asmr_download_restored_delete_');
@@ -3671,7 +3995,7 @@ void main() {
       );
       await restoredManager.deleteTask(_key(1));
 
-      expect(await createdFile.exists(), isFalse);
+      expect(await createdFile.readAsBytes(), [1, 2, 3]);
       expect(await skippedFile.readAsBytes(), const <int>[4, 5, 6]);
     } finally {
       await restoredManager?.shutdown();
@@ -3696,12 +4020,13 @@ void main() {
     await unrelatedSubFile.create(recursive: true);
     await unrelatedSubFile.writeAsString('keep sub');
 
-    final manager = _manager();
-    manager.debugSetCurrentTaskForTesting(
-      _failedTaskSnapshot(tempDir.path));
-    manager.debugRecordCreatedOutputPathForTesting(
-        _key(1), downloadedTrack.path,
-      );
+      final manager = _manager();
+      manager.debugSetCurrentTaskForTesting(_failedTaskSnapshot(tempDir.path));
+      manager.debugRecordCommittedOutput(_key(1), downloadedTrack.path, [
+        1,
+        2,
+        3,
+      ]);
 
     _disposeDownload(manager, tempDir);
     await manager.deleteTask(_key(1));
@@ -3730,11 +4055,14 @@ void main() {
     await userFile.writeAsString('user content');
     await unrelatedEmptyDir.create();
 
-    final manager = _manager();
-    manager.debugSetCurrentTaskForTesting(
-      _failedTaskSnapshot(tempDir.path, completedFilePaths: const {'Disc1/Nested/Track.mp3'}),
-    );
-    manager.debugRecordCreatedOutputPathForTesting(_key(1), trackFile.path);
+      final manager = _manager();
+      manager.debugSetCurrentTaskForTesting(
+        _failedTaskSnapshot(
+          tempDir.path,
+          completedFilePaths: const {'Disc1/Nested/Track.mp3'},
+        ),
+      );
+      manager.debugRecordCommittedOutput(_key(1), trackFile.path, [1, 2, 3]);
 
     addTearDown(() async { await manager.shutdown(); await tempDir.delete(recursive: true); });
     await manager.deleteTask(_key(1));
@@ -4864,18 +5192,20 @@ void main() {
     expect(task.progress, lessThan(1));
   });
 
-  test('v0.18 accepts an unknown-size empty audio response', () async {
-    final result = await _downloadUnknownSizeResponse(
-      responseBytes: const [],
-      expectedStatus: AsmrDownloadTaskStatus.completed,
-    );
+  test(
+    'unknown-size empty audio exhausts retries without publication',
+    () async {
+      final result = await _downloadUnknownSizeResponse(
+        responseBytes: const [],
+        expectedStatus: AsmrDownloadTaskStatus.failed,
+      );
 
-    expect(result.requests, 1);
-    expect(result.failedFiles, 0);
-    expect(result.outputExists, isTrue);
-    expect(result.outputBytes, isEmpty);
-    expect(result.stagingExists, isFalse);
-  });
+      expect(result.requests, 1 + kDefaultAsmrDownloadRetryCount);
+      expect(result.failedFiles, 1);
+      expect(result.outputExists, isFalse);
+      expect(result.stagingExists, isFalse);
+    },
+  );
 
   test('unknown-size non-empty chunked audio completes', () async {
     const bytes = <int>[1, 2, 3, 4];
@@ -5599,7 +5929,8 @@ final class _CompletionMetadataStore implements JsonDocumentStore {
         );
 }
 
-final class _ExistingJsonSafGateway extends FileCachePlatformGateway {
+final class _ExistingJsonSafGateway extends FileCachePlatformGateway
+    with _ReadableSaf {
   _ExistingJsonSafGateway() : super(isAndroid: () => true);
 
   int copyCount = 0;
@@ -5607,7 +5938,10 @@ final class _ExistingJsonSafGateway extends FileCachePlatformGateway {
   final List<String> ensuredRelativePaths = <String>[];
 
   @override
-  Future<bool> documentPathExists(String path) async => true;
+  Future<bool> documentPathExists(String path) async {
+    documents[path] = Uint8List.fromList([1]);
+    return true;
+  }
 
   @override
   Future<bool?> documentPathExistence(String path) async => true;
@@ -5635,7 +5969,25 @@ final class _ExistingJsonSafGateway extends FileCachePlatformGateway {
   }
 }
 
-final class _RecordingSafGateway extends FileCachePlatformGateway {
+mixin _ReadableSaf on FileCachePlatformGateway {
+  final documents = <String, Uint8List>{};
+
+  @override
+  Future<void> withLanDocument(
+    String uri,
+    Future<void> Function(int, Stream<Uint8List> Function(int, int)) serve,
+  ) async {
+    final bytes = documents[uri];
+    if (bytes == null) throw const FileSystemException('Unreadable');
+    await serve(
+      bytes.length,
+      (start, end) => Stream.value(bytes.sublist(start, end)),
+    );
+  }
+}
+
+final class _RecordingSafGateway extends FileCachePlatformGateway
+    with _ReadableSaf {
   _RecordingSafGateway() : super(isAndroid: () => true);
 
   final List<String> ensuredRelativePaths = <String>[];
@@ -5662,6 +6014,7 @@ final class _RecordingSafGateway extends FileCachePlatformGateway {
     required String relativePath,
     required bool overwrite,
   }) async {
+    documents['$folder/$relativePath'] = await File(sourcePath).readAsBytes();
     copiedRelativePaths.add(relativePath);
     return true;
   }
@@ -5673,7 +6026,8 @@ final class _RecordingSafGateway extends FileCachePlatformGateway {
   }
 }
 
-final class _StatefulSafGateway extends FileCachePlatformGateway {
+final class _StatefulSafGateway extends FileCachePlatformGateway
+    with _ReadableSaf {
   _StatefulSafGateway({
     this.beforeCopy,
     this.beforeDelete,
@@ -5722,6 +6076,7 @@ final class _StatefulSafGateway extends FileCachePlatformGateway {
     final targetPath = folder.contains('::')
         ? '${folder.replaceAll(RegExp(r'/+$'), '')}/$relativePath'
         : '${folder.replaceAll(RegExp(r'/+$'), '')}::$relativePath';
+    documents[targetPath] = await File(sourcePath).readAsBytes();
     existingPaths.add(targetPath);
     return true;
   }

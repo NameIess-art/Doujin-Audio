@@ -40,6 +40,7 @@ import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../../core/widgets/glass_refresh_indicator.dart';
 import '../../../core/widgets/library_edit_icon.dart';
 import 'dlsite_metadata_batch_page.dart';
+import 'library_archive_import_dialog.dart';
 import 'library_removal_feedback.dart';
 import 'library_scan_feedback.dart';
 
@@ -51,7 +52,7 @@ import 'library_search_page.dart';
 import 'remote_source_sheets.dart';
 export 'library_tab_tree_widgets.dart' show LibraryTreeItem;
 
-enum _LibraryAddAction { importFolder, importFiles, addLibrary }
+enum _LibraryAddAction { importFolder, importFiles, importArchive, addLibrary }
 
 class LibraryTab extends ConsumerStatefulWidget {
   const LibraryTab({
@@ -641,6 +642,15 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
       logEvent: 'library_import_files_failed',
       action: _scanCoordinator.importFiles,
       retry: _addFiles,
+    );
+  }
+
+  Future<void> _importArchive() async {
+    if (!ref.read(coreRuntimeReadyProvider)) return;
+    await runLibraryArchiveImportFlow(
+      context: context,
+      ref: ref,
+      scanCoordinator: _scanCoordinator,
     );
   }
 
@@ -1601,6 +1611,11 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
               label: i18n.tr('import_file'),
             ),
             UnifiedMenuEntry<_LibraryAddAction>.action(
+              value: _LibraryAddAction.importArchive,
+              icon: Icons.folder_zip_rounded,
+              label: i18n.tr('import_archive'),
+            ),
+            UnifiedMenuEntry<_LibraryAddAction>.action(
               value: _LibraryAddAction.addLibrary,
               icon: Icons.library_add_rounded,
               label: i18n.tr('choose_library'),
@@ -1613,6 +1628,9 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                 break;
               case _LibraryAddAction.importFiles:
                 _addFiles();
+                break;
+              case _LibraryAddAction.importArchive:
+                unawaited(_importArchive());
                 break;
               case _LibraryAddAction.addLibrary:
                 _addLibrary();

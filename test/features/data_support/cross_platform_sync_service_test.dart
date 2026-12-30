@@ -731,6 +731,91 @@ void main() {
   );
 
   test(
+    'independent legacy backups without import batches sum listening time and remain idempotent',
+    () async {
+      Future<({String device, int total})> exportLegacyWithoutBatch(
+        String label, {
+        required String fingerprint,
+        required int totalMs,
+      }) async {
+        final file = '${tempDir.path}/$label.db';
+        final raw = await SqliteDatabase.open(file);
+        await AppDatabase.createSchemaForTest(raw);
+        // Even identical session/track paths on independent installs must NOT
+        // conflate their legacy listening ledgers.
+        await raw.insert('sessions', <String, Object?>{
+          'id': 'shared-default-session',
+          'track_path': '/shared/track.mp3',
+          'is_temporary': 0,
+          'loop_mode': 0,
+          'created_at_ms': 1700000000000,
+        });
+        await raw.insert('listening_days', <String, Object?>{
+          'date': '2026-11-26',
+          'milliseconds': totalMs,
+        });
+        await raw.close();
+        final helper = await makeDatabase('helper-$label');
+        final portable = await helper.extractPortableBackupData(
+          candidatePath: file,
+          fallbackDeviceId: 'legacy-backup:windows',
+          interestSettingKeys: const [],
+          legacySourceFingerprint: fingerprint,
+        );
+        final snapshot = portable.syncSnapshot;
+        return (
+          device: snapshot.deviceId,
+          total: snapshot.deviceDayLedger[snapshot.deviceId]!['2026-11-26']!,
+        );
+      }
+
+      final installA = await exportLegacyWithoutBatch(
+        'install-a',
+        fingerprint: 'sha256-archive-a',
+        totalMs: 30000,
+      );
+      final installARepeat = await exportLegacyWithoutBatch(
+        'install-a-repeat',
+        fingerprint: 'sha256-archive-a',
+        totalMs: 30000,
+      );
+      final installB = await exportLegacyWithoutBatch(
+        'install-b',
+        fingerprint: 'sha256-archive-b',
+        totalMs: 25000,
+      );
+
+      expect(installA.device, installARepeat.device);
+      expect(installA.device, isNot(installB.device));
+
+      final receiver = await makeDatabase('legacy-nobatch-receiver');
+      final sync = syncService(receiver);
+      for (final data in [installA, installB, installARepeat, installB]) {
+        await sync.applySyncBundle(
+          CrossPlatformSyncBundle(
+            formatVersion: CrossPlatformSyncBundle.currentFormatVersion,
+            deviceId: data.device,
+            deviceName: 'Windows',
+            platform: 'windows',
+            exportedAt: DateTime.now(),
+            tracks: [],
+            deviceDayLedger: {
+              data.device: {'2026-11-26': data.total},
+            },
+            deviceWorkDayLedger: {},
+            history: [],
+            timeSegments: [],
+            deletedTimeSegments: {},
+            interests: {},
+          ),
+        );
+      }
+      // Install A (30000) + Install B (25000) = 55000 (not max=30000, idempotent on repeat).
+      expect(_daysMap(await receiver.loadListeningDays())['2026-11-26'], 55000);
+    },
+  );
+
+  test(
     'CrossPlatformMediaIdentity matches Windows filesystem paths and Android SAF content URIs',
     () {
       final windowsTrack = MusicTrack(

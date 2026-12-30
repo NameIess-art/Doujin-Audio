@@ -660,6 +660,7 @@ class AppElementChip extends StatelessWidget {
     required this.onPressed,
     this.muted = false,
     this.mutedHint,
+    this.labelBuilder,
   }) : _resolvedStyle = null,
        _fixedHeight = null;
 
@@ -674,7 +675,8 @@ class AppElementChip extends StatelessWidget {
     this.mutedHint,
     required _ElementChipStyle resolvedStyle,
     required double fixedHeight,
-  }) : _resolvedStyle = resolvedStyle,
+  }) : labelBuilder = null,
+       _resolvedStyle = resolvedStyle,
        _fixedHeight = fixedHeight;
 
   static const _paddingWidth = 24.0;
@@ -688,6 +690,7 @@ class AppElementChip extends StatelessWidget {
   final VoidCallback? onPressed;
   final bool muted;
   final String? mutedHint;
+  final Widget Function(Text label)? labelBuilder;
   final _ElementChipStyle? _resolvedStyle;
   final double? _fixedHeight;
 
@@ -711,6 +714,12 @@ class AppElementChip extends StatelessWidget {
         : muted
         ? style.mutedTextStyle
         : style.unselectedTextStyle;
+    final text = Text(
+      label,
+      style: textStyle,
+      maxLines: 1,
+      overflow: TextOverflow.ellipsis,
+    );
     final chip = _ElementChipSurface(
       fillColor: fillColor,
       borderColor: borderColor,
@@ -726,12 +735,7 @@ class AppElementChip extends StatelessWidget {
         child: _ElementChipContent(
           maxWidth: maxWidth,
           fixedHeight: _fixedHeight,
-          child: Text(
-            label,
-            style: textStyle,
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-          ),
+          child: labelBuilder?.call(text) ?? text,
         ),
       ),
     );
@@ -751,6 +755,7 @@ class AppElementChip extends StatelessWidget {
     required double width,
     required double spacing,
     required int rows,
+    double leadingWidth = 0,
   }) {
     final style = _labelStyle(context);
     final painter = TextPainter(
@@ -765,7 +770,7 @@ class AppElementChip extends StatelessWidget {
       for (final label in labels) {
         painter.text = TextSpan(text: label, style: style);
         painter.layout();
-        final size = math.min(width, painter.width + _paddingWidth);
+        final size = math.min(width, painter.width + _paddingWidth + leadingWidth);
         if (used > 0 && used + spacing + size > width) {
           if (--rows == 0) break;
           used = 0;

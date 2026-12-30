@@ -29,6 +29,7 @@ import '../domain/remote_media_source.dart';
 import 'cover_artwork_source_resolver.dart' show folderCoverImageExtensions;
 import 'lan_discovery_service.dart';
 import 'lan_pairing.dart';
+import 'lan_upload_transfer.dart';
 import 'library_facade.dart';
 
 const String _lanServerSettingsPrefKey = 'windows_lan_server_settings_v1';
@@ -55,6 +56,9 @@ class LanMediaServerService extends ChangeNotifier {
     SyncSecretRead? readSecret,
     SyncSecretWrite? writeSecret,
     InternetAddress? bindAddress,
+    Future<HttpServer> Function(InternetAddress, int)? bindServer,
+    this.uploadIdleTimeout = const Duration(seconds: 30),
+    this.uploadDeadline = const Duration(minutes: 30),
     bool enableDiscovery = true,
     bool allowNonWindowsForTest = false,
     String? serverName,
@@ -69,6 +73,7 @@ class LanMediaServerService extends ChangeNotifier {
        _onPathRenamed = onPathRenamed,
        _readSecret = readSecret ?? _defaultSecretRead,
        _writeSecret = writeSecret ?? _defaultSecretWrite,
+       _bindServer = bindServer ?? HttpServer.bind,
        _bindAddress = bindAddress ?? InternetAddress.anyIPv4,
        _enableDiscovery = enableDiscovery,
        _allowNonWindowsForTest = allowNonWindowsForTest,
@@ -93,6 +98,12 @@ class LanMediaServerService extends ChangeNotifier {
   final SyncSecretRead _readSecret;
   final SyncSecretWrite _writeSecret;
   final InternetAddress _bindAddress;
+  final Future<HttpServer> Function(InternetAddress, int) _bindServer;
+  final Duration uploadIdleTimeout;
+  final Duration uploadDeadline;
+  final _uploads = <LanUploadTransfer, Future<void>>{};
+  Future<void> _transitionTail = Future.value();
+  int _generation = 0;
   final bool _enableDiscovery;
   final bool _allowNonWindowsForTest;
   final String _serverName;
@@ -142,13 +153,18 @@ class LanMediaServerService extends ChangeNotifier {
       _allowNonWindowsForTest ||
       (!kIsWeb && (Platform.isWindows || Platform.isAndroid));
 
-  Future<void>? _initialization;
-  Future<void> initialize() =>
-      _initialization ??= _initialize().whenComplete(() {
-        _initialization = null;
-      });
+  Future<void> _transition(Future<void> Function() action) {
+    final result = _transitionTail.then((_) => action());
+    _transitionTail = result.then<void>((_) {}, onError: (Object _) {});
+    return result;
+  }
 
-  Future<void> _initialize() async {
+  Future<void> initialize() {
+    final generation = _generation;
+    return _transition(() => _initialize(generation));
+  }
+
+  Future<void> _initialize(int generation) async {
     if (_initialized || _disposed) return;
     if (!isSupportedPlatform) {
       _initialized = true;
@@ -189,7 +205,7 @@ class LanMediaServerService extends ChangeNotifier {
     if (_disposed) return;
     if (_settings.enabled) {
       try {
-        await _startServer();
+        await _startServer(generation);
       } on Object {
         // A busy port or blocked foreground start must not prevent app startup.
         _settings = _settings.copyWith(enabled: false);
@@ -216,10 +232,17 @@ class LanMediaServerService extends ChangeNotifier {
 
   Future<void> updateSettings(LanServerSettings next) async {
     if (!isSupportedPlatform || _disposed) return;
-    await initialize();
     if (next.port < 1024 && next.port != 0 || next.port > 65535) {
       throw const FormatException('invalid_lan_port');
     }
+    final generation = ++_generation;
+    await _transition(() async {
+      await _initialize(generation);
+      if (!_disposed) await _applySettings(next, generation);
+    });
+  }
+
+  Future<void> _applySettings(LanServerSettings next, int generation) async {
     final previousSettings = _settings;
     final portChanged = next.port != _settings.port;
     final enabledChanged = next.enabled != _settings.enabled;
@@ -239,7 +262,7 @@ class LanMediaServerService extends ChangeNotifier {
     } else if (enabledChanged || portChanged || _httpServer == null) {
       await _stopServer(force: false);
       try {
-        await _startServer();
+        await _startServer(generation);
       } on Object {
         if (previousSettings.enabled && portChanged) {
           _settings = previousSettings;
@@ -248,7 +271,7 @@ class LanMediaServerService extends ChangeNotifier {
             jsonEncode(_settings.toJson()),
           );
           try {
-            await _startServer();
+            await _startServer(generation);
           } on Object {
             _settings = previousSettings.copyWith(enabled: false);
             await AppPreferences.setString(
@@ -272,22 +295,24 @@ class LanMediaServerService extends ChangeNotifier {
 
   Future<void> stopForShutdown({bool fastShutdown = false}) async {
     _disposed = true;
-    await _stopServer(force: fastShutdown);
+    ++_generation;
+    await _transition(() => _stopServer(force: fastShutdown));
   }
 
   @override
   void dispose() {
-    _disposed = true;
-    unawaited(_stopServer(force: true));
+    unawaited(stopForShutdown(fastShutdown: true));
     super.dispose();
   }
 
-  Future<void> _startServer() async {
-    if (_disposed || _httpServer != null) return;
+  Future<void> _startServer(int generation) async {
+    if (_disposed || generation != _generation || _httpServer != null) return;
     try {
       _localAddresses = await LanDiscoveryClient.listLocalLanIpv4Addresses();
-      final server = await HttpServer.bind(_bindAddress, _settings.port);
-      if (_disposed || !_settings.enabled) {
+      await _recoverPendingReplacement();
+      if (_disposed || generation != _generation) return;
+      final server = await _bindServer(_bindAddress, _settings.port);
+      if (_disposed || generation != _generation || !_settings.enabled) {
         await server.close(force: true);
         return;
       }
@@ -350,7 +375,7 @@ class LanMediaServerService extends ChangeNotifier {
   }
 
   Future<void> _stopServer({required bool force}) async {
-    unawaited(_collectionChanges?.cancel());
+    await _collectionChanges?.cancel();
     _collectionChanges = null;
     _discoveryResponder?.stop();
     _discoveryResponder = null;
@@ -366,7 +391,14 @@ class LanMediaServerService extends ChangeNotifier {
     _workCatalog = null;
     if (server != null) {
       try {
-        await server.close(force: force || Platform.isAndroid);
+        final pending = Map.of(_uploads);
+        for (final upload in pending.keys) {
+          upload.cancel();
+        }
+        await Future.wait([
+          server.close(force: force || Platform.isAndroid),
+          ...pending.values,
+        ]);
       } on Object {
         // Ignore socket teardown races during shutdown.
       }
@@ -464,7 +496,31 @@ class LanMediaServerService extends ChangeNotifier {
               return;
             }
             if (segments[3] == 'upload') {
-              await _handleUploadWorkFile(request);
+              if (_disposed || _httpServer == null) {
+                _writeError(
+                  response,
+                  HttpStatus.serviceUnavailable,
+                  'server_stopping',
+                );
+                return;
+              }
+              response.deadline = uploadDeadline + const Duration(seconds: 2);
+              final upload = LanUploadTransfer(
+                idleTimeout: uploadIdleTimeout,
+                deadline: uploadDeadline,
+              );
+              final done = Completer<void>();
+              _uploads[upload] = done.future;
+              try {
+                await _handleUploadWorkFile(request, upload);
+              } finally {
+                try {
+                  await upload.dispose();
+                } finally {
+                  unawaited(_uploads.remove(upload));
+                  done.complete();
+                }
+              }
               return;
             }
           }
@@ -1159,7 +1215,164 @@ class LanMediaServerService extends ChangeNotifier {
     });
   }
 
-  Future<void> _handleUploadWorkFile(HttpRequest request) async {
+  static const _backupSuffix = '.doujin.replace.bak';
+  static const _replacementKey = 'lan_pending_replacement_v1';
+  Future<void> _replacementTail = Future.value();
+
+  // Only the short rename transaction owns the durable recovery pointer.
+  // Transfers to different destinations still stream concurrently.
+  Future<void> _commitUpload(
+    File part,
+    File destination,
+    LanUploadTransfer upload,
+  ) async {
+    final previous = _replacementTail;
+    final done = Completer<void>();
+    _replacementTail = done.future;
+    try {
+      await previous;
+      upload.checkActive();
+      final exists = await destination.exists();
+      upload.checkActive();
+      if (!exists) {
+        await part.rename(destination.path);
+        return;
+      }
+      await _recoverPendingReplacement();
+      final backup = await _allocateUniqueReplacementBackup(destination);
+      final journal = jsonEncode(<String, String>{
+        'destination': destination.path,
+        'backup': backup.path,
+        'part': part.path,
+      });
+      if (!await AppPreferences.setString(_replacementKey, journal)) {
+        throw FileSystemException(
+          'Cannot record LAN replacement',
+          destination.path,
+        );
+      }
+      try {
+        upload.checkActive();
+        await destination.rename(backup.path);
+        await part.rename(destination.path);
+      } finally {
+        await _recoverReplacementTransaction(
+          destination: destination,
+          backup: backup,
+          part: part,
+        );
+        await AppPreferences.remove(_replacementKey);
+      }
+    } finally {
+      done.complete();
+    }
+  }
+
+  Future<File> _allocateUniqueReplacementBackup(File destination) async {
+    for (var attempt = 0; attempt < 8; attempt++) {
+      final candidate = File(
+        '${destination.path}.${_generateRandomHex(12)}$_backupSuffix',
+      );
+      if (await FileSystemEntity.type(candidate.path, followLinks: false) ==
+          FileSystemEntityType.notFound) {
+        return candidate;
+      }
+    }
+    throw FileSystemException(
+      'Unable to allocate unique LAN replacement backup path',
+      destination.path,
+    );
+  }
+
+  Future<void> _recoverPendingReplacement() async {
+    final pending = await AppPreferences.getString(
+      _replacementKey,
+      throwOnError: true,
+    );
+    if (pending == null || pending.isEmpty) return;
+    late final File destination;
+    late final File backup;
+    File? part;
+    if (pending.startsWith('{')) {
+      final decoded = jsonDecode(pending);
+      if (decoded is! Map<String, dynamic>) {
+        throw FileSystemException('Invalid LAN replacement journal', pending);
+      }
+      final destPath = decoded['destination'];
+      final backupPath = decoded['backup'];
+      final partPath = decoded['part'];
+      if (destPath is! String ||
+          backupPath is! String ||
+          (partPath != null && partPath is! String)) {
+        throw FileSystemException('Invalid LAN replacement journal', pending);
+      }
+      destination = File(destPath);
+      backup = File(backupPath);
+      if (partPath is String && partPath.isNotEmpty) {
+        part = File(partPath);
+      }
+    } else {
+      // Legacy plain-path journal compatibility.
+      destination = File(pending);
+      backup = File('${destination.path}$_backupSuffix');
+    }
+    Future<void> verifySameCanonicalParent(File candidate) async {
+      if (!path.isAbsolute(candidate.path) ||
+          !path.equals(
+            await candidate.parent.resolveSymbolicLinks(),
+            destination.parent.path,
+          )) {
+        throw FileSystemException(
+          'Invalid LAN replacement path',
+          candidate.path,
+        );
+      }
+    }
+
+    await verifySameCanonicalParent(destination);
+    await verifySameCanonicalParent(backup);
+    if (part != null) await verifySameCanonicalParent(part);
+    await _recoverReplacementTransaction(
+      destination: destination,
+      backup: backup,
+      part: part,
+    );
+    await AppPreferences.remove(_replacementKey);
+  }
+
+  static Future<void> _recoverReplacementTransaction({
+    required File destination,
+    required File backup,
+    File? part,
+  }) async {
+    if (await FileSystemEntity.type(backup.path, followLinks: false) ==
+        FileSystemEntityType.file) {
+      final type = await FileSystemEntity.type(
+        destination.path,
+        followLinks: false,
+      );
+      if (type == FileSystemEntityType.notFound) {
+        await backup.rename(destination.path);
+      } else if (type == FileSystemEntityType.file) {
+        await backup.delete();
+      } else {
+        throw FileSystemException(
+          'Unexpected LAN replacement target',
+          destination.path,
+        );
+      }
+    }
+    if (part != null &&
+        await FileSystemEntity.type(part.path, followLinks: false) ==
+            FileSystemEntityType.file) {
+      await part.delete();
+    }
+  }
+
+  Future<void> _handleUploadWorkFile(
+    HttpRequest request,
+    LanUploadTransfer upload,
+  ) async {
     final response = request.response;
     if (!_settings.allowRemoteEdit) {
       _writeError(response, HttpStatus.forbidden, 'remote_edit_disabled');
@@ -1208,7 +1421,12 @@ class LanMediaServerService extends ChangeNotifier {
         .toList(growable: false);
     if (relSegments.isEmpty ||
         relSegments.any(
-          (s) => s == '.' || s == '..' || invalidChars.hasMatch(s),
+          (s) =>
+              s == '.' ||
+              s == '..' ||
+              invalidChars.hasMatch(s) ||
+              s.toLowerCase().endsWith(_backupSuffix) ||
+              (Platform.isWindows && (s.endsWith('.') || s.endsWith(' '))),
         )) {
       _writeError(response, HttpStatus.badRequest, 'invalid_relative_path');
       return;
@@ -1247,8 +1465,7 @@ class LanMediaServerService extends ChangeNotifier {
       probe = path.dirname(probe);
     }
 
-    const maxUploadBytes = 512 * 1024 * 1024;
-    if (request.contentLength > maxUploadBytes) {
+    if (request.contentLength > LanUploadTransfer.maxBytes) {
       _writeError(
         response,
         HttpStatus.requestEntityTooLarge,
@@ -1263,6 +1480,7 @@ class LanMediaServerService extends ChangeNotifier {
     _inFlightUploads[lockKey] = releaseLock.future;
     try {
       if (previousLock != null) await previousLock;
+      upload.checkActive();
       final destFile = File(destination);
       await destFile.parent.create(recursive: true);
       final resolvedParent = await destFile.parent.resolveSymbolicLinks();
@@ -1270,70 +1488,51 @@ class LanMediaServerService extends ChangeNotifier {
         _writeError(response, HttpStatus.badRequest, 'path_escape');
         return;
       }
-      final nonce = DateTime.now().microsecondsSinceEpoch;
-      final partFile = File('$destination.$nonce.part');
-      final backupFile = File('$destination.$nonce.bak');
-      var received = 0;
-      var committed = false;
-      var sinkClosed = false;
-      final sink = partFile.openWrite();
-      try {
-        await for (final chunk in request) {
-          received += chunk.length;
-          if (received > maxUploadBytes) {
-            throw const HttpException('upload_too_large');
-          }
-          sink.add(chunk);
-        }
-        await sink.flush();
-        await sink.close();
-        sinkClosed = true;
-        final hadExisting = await destFile.exists();
-        if (hadExisting) {
-          await destFile.rename(backupFile.path);
-        }
-        try {
-          await partFile.rename(destFile.path);
-          committed = true;
-          if (hadExisting && await backupFile.exists()) {
-            await backupFile.delete();
-          }
-        } catch (_) {
-          if (hadExisting &&
-              !await destFile.exists() &&
-              await backupFile.exists()) {
-            try {
-              await backupFile.rename(destFile.path);
-            } catch (_) {}
-          }
-          rethrow;
-        }
-      } on HttpException catch (error) {
-        _writeError(
-          response,
-          HttpStatus.requestEntityTooLarge,
-          error.message,
-        );
+      await _replacementTail;
+      await _recoverPendingReplacement();
+      if (await FileSystemEntity.type(destination, followLinks: false) ==
+          FileSystemEntityType.link) {
+        _writeError(response, HttpStatus.badRequest, 'path_escape');
         return;
+      }
+      upload.checkActive();
+      final partFile = File('$destination.${_generateRandomHex(12)}.part');
+      try {
+        final sink = partFile.openWrite();
+        try {
+          await sink.addStream(upload.bind(request));
+        } finally {
+          await sink.close();
+        }
+        upload.checkActive();
+        if (request.contentLength >= 0 &&
+            upload.received != request.contentLength) {
+          throw const HttpException('incomplete_upload');
+        }
+        await _commitUpload(partFile, destFile, upload);
       } finally {
-        if (!sinkClosed) {
-          try {
-            await sink.close();
-          } catch (_) {}
-        }
-        if (!committed && await partFile.exists()) {
-          try {
-            await partFile.delete();
-          } catch (_) {}
-        }
+        if (await partFile.exists()) await partFile.delete();
       }
       _workCatalog = null;
       _writeJson(response, HttpStatus.ok, <String, Object?>{
         'ok': true,
         'workFolder': workFolder,
         'relativePath': relSegments.join('/'),
-        'bytes': received,
+        'bytes': upload.received,
       });
+    } on TimeoutException {
+      response.deadline = const Duration(seconds: 2);
+      response.persistentConnection = false;
+      _writeError(response, HttpStatus.requestTimeout, 'upload_timeout');
+      await response.done;
+    } on HttpException catch (error) {
+      response.deadline = const Duration(seconds: 2);
+      response.persistentConnection = false;
+      final status = error.message == 'upload_too_large'
+          ? HttpStatus.requestEntityTooLarge
+          : HttpStatus.badRequest;
+      _writeError(response, status, error.message);
+      await response.done;
     } finally {
       if (identical(_inFlightUploads[lockKey], releaseLock.future)) {
         unawaited(_inFlightUploads.remove(lockKey));
@@ -1603,6 +1802,12 @@ class LanMediaServerService extends ChangeNotifier {
     String filePath,
   ) async {
     final file = File(filePath);
+    if (_library.watchedFolders.any((root) => path.isWithin(root, filePath))) {
+      await _replacementTail;
+      if (!_inFlightUploads.containsKey(PathMatcher.equivalenceKey(filePath))) {
+        await _recoverPendingReplacement();
+      }
+    }
     if (!await file.exists()) {
       await _writeNotFound(request.response);
       return;

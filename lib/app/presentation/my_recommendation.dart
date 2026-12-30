@@ -347,6 +347,7 @@ class _RecommendationState extends ConsumerState<_Recommendation>
 }
 
 const _recommendationIconSize = 32.0;
+const _recommendationActionIconSize = 24.0;
 
 ({double primary, double secondary, bool padded}) _recommendationButtonSizes(
   BuildContext context,
@@ -439,9 +440,9 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
         Icon(Icons.skip_previous_rounded),
         Icon(Icons.play_circle_fill_rounded),
         Icon(Icons.skip_next_rounded),
-        Icon(Icons.not_interested_rounded),
-        PlaylistIcon.add(),
-        Icon(Icons.star_border_rounded),
+        Icon(Icons.not_interested_rounded, size: _recommendationActionIconSize),
+        PlaylistIcon.add(size: _recommendationActionIconSize),
+        Icon(Icons.star_border_rounded, size: _recommendationActionIconSize),
       ]),
     );
 
@@ -801,10 +802,11 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         IconData icon,
         VoidCallback? action, {
         bool primary = false,
+        double iconSize = _recommendationIconSize,
       }) => IconButton(
         style: appCompactIconButtonStyle(
           size: primary ? sizes.primary : sizes.secondary,
-          iconSize: _recommendationIconSize,
+          iconSize: iconSize,
           tapTargetSize: sizes.padded
               ? MaterialTapTargetSize.padded
               : MaterialTapTargetSize.shrinkWrap,
@@ -812,10 +814,10 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         tooltip: i18n.tr(label),
         onPressed: action,
         icon: icon == Icons.playlist_add_rounded
-            ? const PlaylistIcon.add(size: _recommendationIconSize)
+            ? PlaylistIcon.add(size: iconSize)
             : Icon(
                 icon,
-                size: _recommendationIconSize,
+                size: iconSize,
                 color: (primary || icon == Icons.star_rounded) && action != null
                     ? Theme.of(context).colorScheme.primary
                     : null,
@@ -849,6 +851,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         'my_skip_pick',
         Icons.not_interested_rounded,
         _busy ? null : widget.onSkip,
+        iconSize: _recommendationActionIconSize,
       );
       final add = button(
         'collection_add_playlist',
@@ -858,6 +861,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
             : () => _run(
                 () => addCollectionWorksToPlaylist(context, ref, [work]),
               ),
+        iconSize: _recommendationActionIconSize,
       );
       final collect = button(
         collected ? 'collection_collected' : 'collection_collect',
@@ -865,6 +869,7 @@ class _BannerWorkState extends ConsumerState<_BannerWork> {
         canCollectWorks(ref, watch: true)
             ? () => chooseWorkGroups(context, ref, [work])
             : null,
+        iconSize: _recommendationActionIconSize,
       );
       return _recommendationControls(context, maxWidth, [
         prev, play, next, skip, add, collect,

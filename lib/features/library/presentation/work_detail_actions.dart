@@ -110,8 +110,8 @@ class WorkDetailActionBar extends StatelessWidget {
       maxLines: 1,
     );
     final horizontalPadding = item.dropdown
-        ? AppSpacing.xs + AppSpacing.xxs
-        : AppSpacing.xs * 2;
+        ? AppSpacing.tight + AppSpacing.xxs
+        : AppSpacing.tight * 2;
     return horizontalPadding +
         17.0 +
         AppSpacing.xxs +
@@ -127,7 +127,7 @@ class WorkDetailActionBar extends StatelessWidget {
     final isDark = theme.brightness == Brightness.dark;
     final borderColor = appOverlayBorderColor(cs, tokens);
 
-    Widget wrapSurface(Widget child, {bool expandWidth = false}) => Material(
+    Widget wrapSurface(Widget child) => Material(
       clipBehavior: Clip.antiAlias,
       color: isDark ? cs.surfaceContainerHigh : cs.surfaceContainerLow,
       elevation: 1,
@@ -137,7 +137,7 @@ class WorkDetailActionBar extends StatelessWidget {
         borderRadius: BorderRadius.circular(tokens.radiusControl),
         side: BorderSide(color: borderColor),
       ),
-      child: expandWidth ? SizedBox(width: double.infinity, child: child) : child,
+      child: SizedBox(width: double.infinity, child: child),
     );
 
     if (items.isEmpty) {
@@ -146,42 +146,38 @@ class WorkDetailActionBar extends StatelessWidget {
         _buildActionRow(
           context,
           borderColor: borderColor,
-          shrinkWrap: false,
           entries: [
             for (final action in actions)
               (widget: action, flex: 1.0, fixedWidth: null),
           ],
         ),
-        expandWidth: true,
       );
     }
 
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        final maxWidth = constraints.hasBoundedWidth
-            ? constraints.maxWidth
-            : double.infinity;
-        final canShrinkWrap = !constraints.hasTightWidth;
-        final fullWidths = [
-          for (final item in items)
-            _measureActionWidth(context, item, showLabel: true),
-        ];
-        final iconWidths = [
-          for (final item in items)
-            _measureActionWidth(context, item, showLabel: false),
-        ];
+    return wrapSurface(
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final maxWidth = constraints.hasBoundedWidth
+              ? constraints.maxWidth
+              : double.infinity;
+          final fullWidths = [
+            for (final item in items)
+              _measureActionWidth(context, item, showLabel: true),
+          ];
+          final iconWidths = [
+            for (final item in items)
+              _measureActionWidth(context, item, showLabel: false),
+          ];
 
-        double sumWidths(List<double> widths) =>
-            widths.fold(0.0, (sum, value) => sum + value) +
-            math.max(0, widths.length - 1);
+          double sumWidths(List<double> widths) =>
+              widths.fold(0.0, (sum, value) => sum + value) +
+              math.max(0, widths.length - 1);
 
-        // Tier 1: All labels fit at uniform font size.
-        if (sumWidths(fullWidths) <= maxWidth) {
-          return wrapSurface(
-            _buildActionRow(
+          // Tier 1: All labels fit at uniform font size.
+          if (sumWidths(fullWidths) <= maxWidth) {
+            return _buildActionRow(
               context,
               borderColor: borderColor,
-              shrinkWrap: canShrinkWrap,
               entries: [
                 for (var i = 0; i < items.length; i++)
                   (
@@ -190,22 +186,18 @@ class WorkDetailActionBar extends StatelessWidget {
                     fixedWidth: null,
                   ),
               ],
-            ),
-            expandWidth: !canShrinkWrap,
-          );
-        }
+            );
+          }
 
-        // Tier 2: Hide secondary labels first, keep primary labels visible.
-        final tier2Widths = [
-          for (var i = 0; i < items.length; i++)
-            items[i].secondary ? iconWidths[i] : fullWidths[i],
-        ];
-        if (sumWidths(tier2Widths) <= maxWidth) {
-          return wrapSurface(
-            _buildActionRow(
+          // Tier 2: Hide secondary labels first, keep primary labels visible.
+          final tier2Widths = [
+            for (var i = 0; i < items.length; i++)
+              items[i].secondary ? iconWidths[i] : fullWidths[i],
+          ];
+          if (sumWidths(tier2Widths) <= maxWidth) {
+            return _buildActionRow(
               context,
               borderColor: borderColor,
-              shrinkWrap: canShrinkWrap,
               entries: [
                 for (var i = 0; i < items.length; i++)
                   (
@@ -217,103 +209,91 @@ class WorkDetailActionBar extends StatelessWidget {
                     fixedWidth: items[i].secondary ? iconWidths[i] : null,
                   ),
               ],
-            ),
-            expandWidth: !canShrinkWrap,
-          );
-        }
+            );
+          }
 
-        // Keep each mobile action directly reachable when all icons fit.
-        if (theme.platform != TargetPlatform.windows &&
-            sumWidths(iconWidths) <= maxWidth) {
-          return wrapSurface(
-            _buildActionRow(
+          // Keep each mobile action directly reachable when all icons fit.
+          if (theme.platform != TargetPlatform.windows &&
+              sumWidths(iconWidths) <= maxWidth) {
+            return _buildActionRow(
               context,
               borderColor: borderColor,
-              shrinkWrap: canShrinkWrap,
               entries: [
                 for (var i = 0; i < items.length; i++)
                   (
                     widget: items[i].builder(context, showLabel: false),
                     flex: iconWidths[i],
-                    fixedWidth: canShrinkWrap ? iconWidths[i] : null,
+                    fixedWidth: null,
                   ),
               ],
-            ),
-            expandWidth: !canShrinkWrap,
-          );
-        }
-
-        // Overflow secondary items into a More menu from right to left.
-        final visibleIndices = <int>[
-          for (var i = 0; i < items.length; i++) i,
-        ];
-        final overflowIndices = <int>[];
-        bool primaryLabelsVisible = true;
-
-        double currentRequiredWidth() {
-          var total = overflowIndices.isNotEmpty ? _moreWidth : 0.0;
-          for (final idx in visibleIndices) {
-            final showLabel = !items[idx].secondary && primaryLabelsVisible;
-            total += showLabel ? fullWidths[idx] : iconWidths[idx];
+            );
           }
-          final cellCount =
-              visibleIndices.length + (overflowIndices.isNotEmpty ? 1 : 0);
-          return total + math.max(0, cellCount - 1);
-        }
 
-        for (var i = items.length - 1; i >= 0; i--) {
-          if (currentRequiredWidth() <= maxWidth) break;
-          if (!items[i].secondary) continue;
-          visibleIndices.remove(i);
-          overflowIndices.insert(0, i);
-        }
-        if (currentRequiredWidth() > maxWidth) {
-          primaryLabelsVisible = false;
-        }
-        for (var i = visibleIndices.length - 1; i >= 0; i--) {
-          if (currentRequiredWidth() <= maxWidth) break;
-          final removed = visibleIndices.removeAt(i);
-          overflowIndices.insert(0, removed);
-        }
+          // Overflow secondary items into a More menu from right to left.
+          final visibleIndices = <int>[
+            for (var i = 0; i < items.length; i++) i,
+          ];
+          final overflowIndices = <int>[];
+          bool primaryLabelsVisible = true;
 
-        final fitsMaxWidth = currentRequiredWidth() <= maxWidth;
-        final useShrinkWrap = canShrinkWrap && fitsMaxWidth;
-        final entries = <({Widget widget, double flex, double? fixedWidth})>[
-          for (final idx in visibleIndices)
-            () {
+          double currentRequiredWidth() {
+            var total = overflowIndices.isNotEmpty ? _moreWidth : 0.0;
+            for (final idx in visibleIndices) {
               final showLabel = !items[idx].secondary && primaryLabelsVisible;
-              return (
-                widget: items[idx].builder(context, showLabel: showLabel),
-                flex: showLabel ? fullWidths[idx] : iconWidths[idx],
-                fixedWidth: showLabel ? null : iconWidths[idx],
-              );
-            }(),
-          if (overflowIndices.isNotEmpty)
-            (
-              widget: _WorkDetailOverflowMenuButton(
-                items: [for (final idx in overflowIndices) items[idx]],
+              total += showLabel ? fullWidths[idx] : iconWidths[idx];
+            }
+            final cellCount =
+                visibleIndices.length + (overflowIndices.isNotEmpty ? 1 : 0);
+            return total + math.max(0, cellCount - 1);
+          }
+
+          for (var i = items.length - 1; i >= 0; i--) {
+            if (currentRequiredWidth() <= maxWidth) break;
+            if (!items[i].secondary) continue;
+            visibleIndices.remove(i);
+            overflowIndices.insert(0, i);
+          }
+          if (currentRequiredWidth() > maxWidth) {
+            primaryLabelsVisible = false;
+          }
+          for (var i = visibleIndices.length - 1; i >= 0; i--) {
+            if (currentRequiredWidth() <= maxWidth) break;
+            final removed = visibleIndices.removeAt(i);
+            overflowIndices.insert(0, removed);
+          }
+
+          final entries = <({Widget widget, double flex, double? fixedWidth})>[
+            for (final idx in visibleIndices)
+              () {
+                final showLabel = !items[idx].secondary && primaryLabelsVisible;
+                return (
+                  widget: items[idx].builder(context, showLabel: showLabel),
+                  flex: showLabel ? fullWidths[idx] : iconWidths[idx],
+                  fixedWidth: showLabel ? null : iconWidths[idx],
+                );
+              }(),
+            if (overflowIndices.isNotEmpty)
+              (
+                widget: _WorkDetailOverflowMenuButton(
+                  items: [for (final idx in overflowIndices) items[idx]],
+                ),
+                flex: _moreWidth,
+                fixedWidth: _moreWidth,
               ),
-              flex: _moreWidth,
-              fixedWidth: _moreWidth,
-            ),
-        ];
-        return wrapSurface(
-          _buildActionRow(
+          ];
+          return _buildActionRow(
             context,
             borderColor: borderColor,
-            shrinkWrap: useShrinkWrap,
             entries: entries,
-          ),
-          expandWidth: !useShrinkWrap,
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
   Widget _buildActionRow(
     BuildContext context, {
     required Color borderColor,
-    required bool shrinkWrap,
     required List<({Widget widget, double flex, double? fixedWidth})> entries,
   }) {
     final hasFlex = entries.any((e) => e.fixedWidth == null);
@@ -324,7 +304,6 @@ class WorkDetailActionBar extends StatelessWidget {
     return SizedBox(
       height: rowHeight,
       child: Row(
-        mainAxisSize: shrinkWrap ? MainAxisSize.min : MainAxisSize.max,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           for (var index = 0; index < entries.length; index++) ...[
@@ -336,13 +315,11 @@ class WorkDetailActionBar extends StatelessWidget {
                 endIndent: 8,
                 color: borderColor,
               ),
-            if (entries[index].fixedWidth != null && (shrinkWrap || hasFlex))
+            if (entries[index].fixedWidth != null && hasFlex)
               SizedBox(
                 width: entries[index].fixedWidth,
                 child: entries[index].widget,
               )
-            else if (shrinkWrap)
-              entries[index].widget
             else
               Expanded(
                 flex: math.max(1, (entries[index].flex * 10).round()),
@@ -459,13 +436,13 @@ class WorkDetailActionButton extends StatelessWidget {
       minHeight: AppControlMetrics.expandedButtonHeight,
       padding: dropdown
           ? const EdgeInsets.fromLTRB(
-              AppSpacing.xs,
+              AppSpacing.tight,
               AppSpacing.xs,
               AppSpacing.xxs,
               AppSpacing.xs,
             )
           : const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
+              horizontal: AppSpacing.tight,
               vertical: AppSpacing.xs,
             ),
       foregroundColor: foreground,

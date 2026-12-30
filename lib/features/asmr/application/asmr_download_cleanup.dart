@@ -9,12 +9,18 @@ import 'package:path/path.dart' as path;
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/media/remote_media_file.dart';
 import '../../../core/persistence/json_document_store.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
 import 'asmr_download_io.dart';
+import 'asmr_download_serialization.dart';
 import 'asmr_download_models.dart';
 import 'asmr_download_internal_models.dart';
 import 'asmr_download_planner.dart';
+
+typedef DownloadOutputInfo = ({String path, int length, bool valid});
+
+enum _FingerprintCheckResult { matched, mismatched, missing, unreadable }
 
 class AsmrDownloadOutputStore {
   AsmrDownloadOutputStore({
@@ -27,6 +33,14 @@ class AsmrDownloadOutputStore {
   final FileCachePlatformGateway _fileCacheGateway;
   final JsonDocumentStore _jsonDocumentStore;
   final Future<Directory> Function() _stagingDirectoryProvider;
+  final Map<String, Map<String, OutputFingerprint>> fingerprints = {};
+
+  void forgetTask(String workId) {
+    createdOutputPaths.remove(workId);
+    createdJsonDocuments.remove(workId);
+    fingerprints.remove(workId);
+  }
+
   final Map<String, Set<String>> createdOutputPaths = {};
   final Map<String, Map<String, CreatedDownloadJsonDocument>>
   createdJsonDocuments = {};
@@ -37,7 +51,8 @@ class AsmrDownloadOutputStore {
 
   PersistedDownloadTask capturePersistenceSnapshot(
     AsmrDownloadTaskSnapshot task,
-  ) => PersistedDownloadTask(
+  ) => FingerprintedDownloadTask(
+    fingerprints: Map.unmodifiable(fingerprints[task.work.workKey] ?? const {}),
     task: task,
     // Transfers can mutate ownership while this snapshot waits for an older
     // write. Freeze ownership now; the task and its tree are already immutable.
@@ -159,9 +174,34 @@ class AsmrDownloadOutputStore {
       ownedJson?.remove(entry.key);
     }
 
-    // Legacy tasks may lack a revision token for their JSON documents.
+    // Path-only legacy records cannot prove ownership. Only private staging
+    // artifacts have a lifecycle independent of committed file contents.
     for (final targetPath in filesToDelete) {
       if (targetPath.toLowerCase().endsWith('.json')) continue;
+      final fingerprint = fingerprints[workId]?[targetPath];
+      final staging =
+          fingerprint == null &&
+          !PathMatcher.isContentUri(targetPath) &&
+          targetPath.endsWith('.doujin.part');
+      if (!staging) {
+        if (fingerprint == null) {
+          ownedPaths?.remove(targetPath);
+          fingerprints[workId]?.remove(targetPath);
+          continue;
+        }
+        final check = await _verifyFingerprint(targetPath, fingerprint);
+        if (check == _FingerprintCheckResult.unreadable) {
+          throw FileSystemException(
+            'Unable to verify downloaded file before deletion.',
+            targetPath,
+          );
+        }
+        if (check != _FingerprintCheckResult.matched) {
+          ownedPaths?.remove(targetPath);
+          fingerprints[workId]?.remove(targetPath);
+          continue;
+        }
+      }
       if (PathMatcher.isContentUri(targetPath)) {
         final deleted = await _fileCacheGateway.deleteDocumentPath(targetPath);
         if (!deleted &&
@@ -173,7 +213,7 @@ class AsmrDownloadOutputStore {
           );
         }
       } else {
-        if (targetPath.endsWith('.doujin.part')) {
+        if (staging) {
           await deleteFileIfPresent(localDownloadFile('$targetPath.etag'));
         }
         await deleteFileIfPresent(localDownloadFile(targetPath));
@@ -181,6 +221,7 @@ class AsmrDownloadOutputStore {
       }
       // A retry must not delete a new file placed at a path already cleaned.
       ownedPaths?.remove(targetPath);
+      fingerprints[workId]?.remove(targetPath);
     }
 
     if (!pruneEmptyDirectories || localFilesRemoved.isEmpty) return;
@@ -242,6 +283,162 @@ class AsmrDownloadOutputStore {
     } on FileSystemException {
       if (await file.exists()) rethrow;
     }
+  }
+
+  void recordCommit(
+    String id,
+    String target,
+    OutputFingerprint fingerprint, {
+    required bool created,
+  }) {
+    (fingerprints[id] ??= {})[target] = fingerprint;
+    if (created) (createdOutputPaths[id] ??= {}).add(target);
+  }
+
+  void recordCreatedBytes(String workId, String target, List<int> bytes) {
+    recordCommit(workId, target, (
+      sizeBytes: bytes.length,
+      sha256: sha256.convert(bytes).toString(),
+    ), created: true);
+  }
+
+  static Future<OutputFingerprint> fingerprintFile(File file) async => (
+    sizeBytes: await file.length(),
+    sha256: (await sha256.bind(file.openRead()).first).toString(),
+  );
+
+  Future<_FingerprintCheckResult> _verifyFingerprint(
+    String target,
+    OutputFingerprint expected,
+  ) async {
+    try {
+      if (!PathMatcher.isContentUri(target)) {
+        final file = localDownloadFile(target);
+        final type = await FileSystemEntity.type(file.path, followLinks: false);
+        if (type == FileSystemEntityType.notFound) {
+          return _FingerprintCheckResult.missing;
+        }
+        if (type != FileSystemEntityType.file ||
+            await file.length() != expected.sizeBytes) {
+          return _FingerprintCheckResult.mismatched;
+        }
+        return await fingerprintFile(file) == expected
+            ? _FingerprintCheckResult.matched
+            : _FingerprintCheckResult.mismatched;
+      }
+      _FingerprintCheckResult? result;
+      await gateway.withLanDocument(target, (length, read) async {
+        if (length != expected.sizeBytes) {
+          result = _FingerprintCheckResult.mismatched;
+          return;
+        }
+        final actual = (await sha256.bind(read(0, length)).first).toString();
+        result = actual == expected.sha256
+            ? _FingerprintCheckResult.matched
+            : _FingerprintCheckResult.mismatched;
+      });
+      if (result != null) return result!;
+      final existence = await gateway.documentPathExistence(target);
+      return existence == false
+          ? _FingerprintCheckResult.missing
+          : _FingerprintCheckResult.unreadable;
+    } on Exception {
+      // A revoked grant or unreadable file must preserve ownership for retry
+      // rather than deleting or discarding ownership permanently.
+      return _FingerprintCheckResult.unreadable;
+    }
+  }
+
+  Future<bool> isTruncatedPrefixOfFile(
+    String target,
+    File staging,
+    int targetLength,
+  ) async {
+    if (targetLength <= 0) return false;
+    try {
+      final stagingLength = await staging.length();
+      if (targetLength >= stagingLength) return false;
+      final expectedPrefixHash = (await sha256
+              .bind(staging.openRead(0, targetLength))
+              .first)
+          .toString();
+      if (!PathMatcher.isContentUri(target)) {
+        final file = localDownloadFile(target);
+        if (await FileSystemEntity.type(file.path, followLinks: false) !=
+                FileSystemEntityType.file ||
+            await file.length() != targetLength) {
+          return false;
+        }
+        final actualHash = (await sha256.bind(file.openRead()).first)
+            .toString();
+        return actualHash == expectedPrefixHash;
+      }
+      var matches = false;
+      await gateway.withLanDocument(target, (length, read) async {
+        if (length != targetLength) return;
+        final actualHash = (await sha256.bind(read(0, length)).first)
+            .toString();
+        matches = actualHash == expectedPrefixHash;
+      });
+      return matches;
+    } on Exception {
+      return false;
+    }
+  }
+
+  Future<int?> _outputLength(String target) async {
+    if (!PathMatcher.isContentUri(target)) {
+      final stat = await localDownloadFile(target).stat();
+      return stat.type == FileSystemEntityType.file ? stat.size : null;
+    }
+    if (!await gateway.documentPathExists(target)) return null;
+    int? size;
+    await gateway.withLanDocument(target, (length, _) async => size = length);
+    return size;
+  }
+
+  // HLS output can have a different extension and length from the original.
+  // A committed length always takes precedence over remote metadata.
+  Future<DownloadOutputInfo?> inspectOutput(
+    String target,
+    String relativePath, {
+    AsmrDownloadTaskSnapshot? task,
+    bool requireLocal = false,
+    int? plannedSize,
+  }) async {
+    final committed = fingerprints[task?.work.workKey]?[target]?.sizeBytes;
+    final total = task?.fileTotalBytes[relativePath] ?? 0;
+    final recorded = task?.fileDownloadedBytes[relativePath] ?? 0;
+    int? expected = committed;
+    if (expected == null && total > 0) expected = total;
+    if (expected == null && recorded > 0) expected = recorded;
+    if (expected == null && task?.actualOutputPaths[relativePath] == null) {
+      // Older snapshots may have only the selected track tree.
+      final planned =
+          plannedSize ??
+          (task == null
+              ? null
+              : _planner.findPlannedFile(task, relativePath)?.size);
+      if (planned != null && planned > 0) expected = planned;
+    }
+    final local = requireLocal && PathMatcher.isContentUri(target)
+        ? await gateway.resolveDocumentFileSystemPath(target)
+        : target;
+    if (local == null) return null;
+    final length = await _outputLength(local);
+    if (length == null) return null;
+    final allowEmpty =
+        !requireLocal &&
+        remoteMediaTextExtensions.contains(
+          path.extension(target).toLowerCase(),
+        );
+    return (
+      path: local,
+      length: length,
+      valid:
+          (length > 0 || allowEmpty) &&
+          (expected == null || length == expected),
+    );
   }
 
   Future<bool> outputPathExists(String outputPath) async {
@@ -355,35 +552,55 @@ class AsmrDownloadOutputStore {
   Future<bool> targetFileExists(
     String workRootPath,
     PlannedDownloadFile item, {
+    AsmrDownloadTaskSnapshot? task,
     String? coverOutputPath,
     String? actualOutputPath,
   }) async {
+    Future<bool> valid(String target) async {
+      if (target.toLowerCase().endsWith('.json')) {
+        return outputPathExists(target);
+      }
+      final output = await inspectOutput(
+        target,
+        item.relativePath,
+        task: task,
+        plannedSize: item.size,
+      );
+      return output?.valid == true;
+    }
+
     if (item.isCover) {
-      if (coverOutputPath != null && await outputPathExists(coverOutputPath)) {
-        return true;
-      }
-      final knownExtension = _planner.coverUrlExtension(item.url);
-      if (knownExtension != null) {
-        final targetPath = _planner.joinFolderPath(
-          workRootPath,
-          'cover/${item.coverFileStem!}$knownExtension',
-        );
-        if (await outputPathExists(targetPath)) return true;
-      }
-      for (final ext in const ['.jpg', '.png', '.webp', '.jpeg', '.gif']) {
-        final targetPath = _planner.joinFolderPath(
-          workRootPath,
-          'cover/${item.coverFileStem!}$ext',
-        );
-        if (await outputPathExists(targetPath)) return true;
+      final cover = task?.coverOutputPath ?? coverOutputPath;
+      if (cover != null) return valid(cover);
+      for (final ext in {
+        ?_planner.coverUrlExtension(item.url),
+        '.jpg',
+        '.png',
+        '.webp',
+        '.jpeg',
+        '.gif',
+      }) {
+        if (await valid(
+          _planner.joinFolderPath(
+            workRootPath,
+            'cover/${item.coverFileStem!}$ext',
+          ),
+        )) {
+          return true;
+        }
       }
       return false;
     }
-    final normalized = _planner.validatedDownloadRelativePath(
-      actualOutputPath ?? item.relativePath,
+    return valid(
+      _planner.joinFolderPath(
+        workRootPath,
+        _planner.validatedDownloadRelativePath(
+          task?.actualOutputPaths[item.relativePath] ??
+              actualOutputPath ??
+              item.relativePath,
+        ),
+      ),
     );
-    final targetPath = _planner.joinFolderPath(workRootPath, normalized);
-    return outputPathExists(targetPath);
   }
 
   JsonDocumentLocation jsonDownloadLocation(

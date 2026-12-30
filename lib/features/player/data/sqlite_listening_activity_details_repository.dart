@@ -18,6 +18,21 @@ final class SqliteListeningActivityDetailsRepository
   ];
 
   @override
+  Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
+    DateTime? start,
+    DateTime? endExclusive,
+  }) async => [
+    for (final row in await _database.loadWorkDurationsInRange(
+      start: start,
+      endExclusive: endExclusive,
+    ))
+      (
+        entry: ListeningHistoryEntry(workKey: row.workKey, track: row.track),
+        duration: Duration(milliseconds: row.milliseconds),
+      ),
+  ];
+
+  @override
   Future<List<ListeningHistoryEntry>> searchHistory(
     String keyword, {
     HistoryRange? range,

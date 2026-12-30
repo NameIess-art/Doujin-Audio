@@ -359,6 +359,7 @@ AppRuntimeGraph createAppRuntimeGraph({
       sessions: () => playback.sessions.values,
       pauseSession: playbackCommands.pauseSession,
       activateAudioSession: keepAlive.activateAudioSession,
+      hasCompletedAutoResume: playback.nativeRepository.hasCompletedAutoResume,
       resumeSession: (session) => playbackCommands.startSession(
         session,
         shouldStartTriggerCountdown: false,

@@ -36,6 +36,7 @@ import '../../../core/widgets/top_page_header.dart';
 import '../../../core/widgets/unified_popup_menu.dart';
 import '../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../library/application/library_facade.dart';
+import '../../library/application/remote_library_controller.dart';
 import '../../library/presentation/library_card_artwork.dart'
     show LibraryCardRenderScope;
 import '../../library/presentation/library_providers.dart';
@@ -279,6 +280,7 @@ class CollectionPage extends ConsumerStatefulWidget {
 }
 
 class _CollectionPageState extends ConsumerState<CollectionPage> {
+  RemoteLibraryController? _remoteController;
   Timer? _lanProbe;
   Timer? _queryDebounce;
   final _selectedGroups = <String>{};
@@ -302,6 +304,31 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       ref.read(collectionControllerProvider)!;
   AppLanguageProvider get lang => ref.read(appLanguageProviderInstanceProvider);
 
+  void _syncLanProbe() {
+    final remote = _remoteController;
+    if (!mounted || remote == null) return;
+    final hasLan = remote.sources.any((s) => s.isLan);
+    if (!hasLan) {
+      _lanProbe?.cancel();
+      _lanProbe = null;
+      return;
+    }
+    if (_lanProbe != null) return;
+    unawaited(remote.checkLanCatalogs(refresh: true));
+    _lanProbe = Timer.periodic(const Duration(seconds: 8), (_) {
+      if (!mounted) return;
+      if (!remote.sources.any((s) => s.isLan)) {
+        _lanProbe?.cancel();
+        _lanProbe = null;
+        return;
+      }
+      if (ModalRoute.of(context)?.isCurrent == true &&
+          WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed) {
+        unawaited(remote.checkLanCatalogs());
+      }
+    });
+  }
+
   @override
   void initState() {
     super.initState();
@@ -309,25 +336,22 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final remote = ref.read(remoteLibraryControllerProvider);
+      _remoteController = remote;
+      remote.addListener(_syncLanProbe);
       if (widget.groupId == null &&
           (remote.sources.isNotEmpty || remote.webDavSyncEnabled)) {
         unawaited(remote.syncAllConfiguredInBackground());
       }
-      if (!remote.sources.any((s) => s.isLan)) return;
-      unawaited(remote.checkLanCatalogs(refresh: true));
-      _lanProbe = Timer.periodic(const Duration(seconds: 8), (_) {
-        if (ModalRoute.of(context)?.isCurrent == true &&
-            WidgetsBinding.instance.lifecycleState ==
-                AppLifecycleState.resumed) {
-          unawaited(remote.checkLanCatalogs());
-        }
-      });
+      _syncLanProbe();
     });
   }
 
   @override
   void dispose() {
+    _remoteController?.removeListener(_syncLanProbe);
+    _remoteController = null;
     _lanProbe?.cancel();
+    _lanProbe = null;
     _queryDebounce?.cancel();
     HardwareKeyboard.instance.removeHandler(_handleHardwareKey);
     _groupsScroll.dispose();

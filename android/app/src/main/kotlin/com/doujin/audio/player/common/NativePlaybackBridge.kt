@@ -112,7 +112,8 @@ class NativePlaybackBridge(
             canStartService = command.canStartService,
             requireForegroundBootstrap = command.requireForegroundBootstrap,
             dispatchAsync = command.dispatchAsync,
-            dispatch = command.dispatch
+            dispatch = command.dispatch,
+            onComplete = command.onComplete
         )
         pendingCalls += pendingCall
         pendingCall.run()
@@ -233,7 +234,8 @@ class NativePlaybackBridge(
         private val canStartService: Boolean,
         private val requireForegroundBootstrap: Boolean,
         private val dispatchAsync: ((NativePlaybackService, (Map<String, Any?>) -> Unit) -> Unit)?,
-        private val dispatch: ((NativePlaybackService) -> Map<String, Any?>)?
+        private val dispatch: ((NativePlaybackService) -> Map<String, Any?>)?,
+        private val onComplete: (() -> Unit)?
     ) : Runnable {
         private val startedAtMs = SystemClock.elapsedRealtime()
         private var completed = false
@@ -333,7 +335,11 @@ class NativePlaybackBridge(
             try {
                 result.success(response)
             } finally {
-                NativePlaybackService.endCommandDelivery()
+                try {
+                    onComplete?.invoke()
+                } finally {
+                    NativePlaybackService.endCommandDelivery()
+                }
             }
         }
     }
@@ -358,7 +364,10 @@ internal inline fun dispatchStoredPlayback(
     )
 }
 
+private const val HAS_COMPLETED_AUTO_RESUME = "hasCompletedAutoResume"
+
 internal fun isSupportedNativePlaybackMethod(method: String): Boolean = method in setOf(
+    HAS_COMPLETED_AUTO_RESUME,
     NativePlaybackMethods.READ_USAGE,
     NativePlaybackMethods.ACKNOWLEDGE_USAGE,
     NativePlaybackMethods.RESET_USAGE,
@@ -377,6 +386,7 @@ internal fun isSupportedNativePlaybackMethod(method: String): Boolean = method i
     NativePlaybackMethods.UPDATE_ARTWORK,
     NativePlaybackMethods.UPDATE_PLAYBACK_SUBTITLE,
     NativePlaybackMethods.SET_AUDIO_EFFECTS,
+    NativePlaybackMethods.SET_AB_LOOP,
     NativePlaybackMethods.REMOVE_SESSION,
     NativePlaybackMethods.PAUSE_ALL,
     NativePlaybackMethods.CLEAR_ALL,
@@ -392,6 +402,7 @@ internal class ParsedPlaybackCommand(
     val requireForegroundBootstrap: Boolean = false,
     val prepareBackground: (() -> Unit)? = null,
     val prepareForLive: (() -> Unit)? = null,
+    val onComplete: (() -> Unit)? = null,
     val dispatchBackground: ((Context) -> Map<String, Any?>)? = null,
     val dispatchInactive: ((Context) -> Map<String, Any?>)? = null,
     val dispatchAsync: ((NativePlaybackService, (Map<String, Any?>) -> Unit) -> Unit)? = null,
@@ -446,6 +457,15 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             channelSuccess(null)
         }) { service -> service.resetUsage() }
 
+        HAS_COMPLETED_AUTO_RESUME -> {
+            val generation = arguments.requiredLong("generation")
+            require(generation in 0L..Int.MAX_VALUE.toLong()) { "Invalid timer generation." }
+            val deadline = arguments.requiredLong("deadlineMs")
+            fun read(context: Context) = channelSuccess(
+                NativePlaybackStateStore.hasCompletedAutoResume(context, generation.toInt(), deadline)
+            )
+            ParsedPlaybackCommand(dispatchBackground = ::read, dispatch = ::read)
+        }
         NativePlaybackMethods.PREPARE_SESSION -> {
             val prepared = NativePlaybackCommandPayloads.parsePrepareSession(call.argumentsMap())
             if (prepared.reuseExistingQueue) {
@@ -464,11 +484,11 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                     service.prepareSession(prepared)
                 }
             }
-            var liveRevision: Long? = null
-            fun versionedForLive(): NativePrepareSessionArguments {
-                val revision = liveRevision ?: NativePlaybackStateStore.invalidateSession(prepared.sessionId)
-                    .also { liveRevision = it }
-                return prepared.copy(definitionRevision = revision)
+            var liveGeneration: Long? = null
+            fun forLive(): NativePrepareSessionArguments {
+                val generation = liveGeneration ?: NativePlaybackStateStore.beginPreparation(prepared.sessionId)
+                    .also { liveGeneration = it }
+                return prepared.copy(preparationGeneration = generation)
             }
             if (prepared.deferPlayerCreation && !prepared.autoPlay) {
                 val stored = prepared.storedDefinition()
@@ -485,7 +505,12 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                         )
                     },
                     prepareForLive = {
-                        liveRevision = NativePlaybackStateStore.invalidateSession(prepared.sessionId)
+                        liveGeneration = NativePlaybackStateStore.beginPreparation(prepared.sessionId)
+                    },
+                    onComplete = {
+                        liveGeneration?.let { generation ->
+                            NativePlaybackStateStore.finishPreparation(prepared.sessionId, generation)
+                        }
                     },
                     dispatchBackground = { context ->
                         val revision = stagedRevision
@@ -501,10 +526,10 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                         channelSuccess(null)
                     },
                     dispatchAsync = { service, complete ->
-                        service.commandPreparation.prepareSessionAsync(versionedForLive(), complete)
+                        service.commandPreparation.prepareSessionAsync(forLive(), complete)
                     }
                 ) { service ->
-                    service.prepareSession(versionedForLive())
+                    service.prepareSession(forLive())
                 }
             }
             ParsedPlaybackCommand(
@@ -512,13 +537,18 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                 canStartService = prepared.autoPlay || !prepared.deferPlayerCreation,
                 requireForegroundBootstrap = prepared.autoPlay,
                 prepareForLive = {
-                    liveRevision = NativePlaybackStateStore.invalidateSession(prepared.sessionId)
+                    liveGeneration = NativePlaybackStateStore.beginPreparation(prepared.sessionId)
+                },
+                onComplete = {
+                    liveGeneration?.let { generation ->
+                        NativePlaybackStateStore.finishPreparation(prepared.sessionId, generation)
+                    }
                 },
                 dispatchAsync = { service, complete ->
-                    service.commandPreparation.prepareSessionAsync(versionedForLive(), complete)
+                    service.commandPreparation.prepareSessionAsync(forLive(), complete)
                 }
             ) { service ->
-                service.prepareSession(versionedForLive())
+                service.prepareSession(forLive())
             }
         }
         NativePlaybackMethods.PLAY -> {
@@ -528,11 +558,16 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
                 "transportCommandId must not be negative."
             }
             val exclusive = arguments.requiredBoolean("exclusive")
+            val initialFade = if (arguments.hasKey("initialFadeMultiplier")) {
+                finiteFloatInRange("initialFadeMultiplier", 0.0..1.0)
+            } else 1f
             ParsedPlaybackCommand(sessionId = sessionId,
                 canStartService = true, requireForegroundBootstrap = true,
-                dispatchAsync = { service, complete -> service.commandPreparation.playAsync(sessionId, transportCommandId, exclusive, complete) }
+                dispatchAsync = { service, complete ->
+                    service.commandPreparation.playAsync(sessionId, transportCommandId, exclusive, initialFade, complete)
+                }
             ) { service ->
-                service.play(sessionId, transportCommandId, exclusive)
+                service.play(sessionId, transportCommandId, exclusive, initialFade)
             }
         }
         NativePlaybackMethods.PAUSE -> {
@@ -629,6 +664,10 @@ internal fun parsePlaybackCommand(call: MethodCall): ParsedPlaybackCommand {
             val sessionId = arguments.requiredString("sessionId")
             val startMs = arguments.optionalLong("startMs")
             val endMs = arguments.optionalLong("endMs")
+            require((startMs == null && endMs == null) ||
+                (startMs != null && endMs != null && startMs >= 0 && endMs > startMs)) {
+                "Provide both loop endpoints with 0 <= startMs < endMs, or clear both."
+            }
             ParsedPlaybackCommand(
                 sessionId = sessionId,
                 dispatchInactive = { channelSuccess(false) }

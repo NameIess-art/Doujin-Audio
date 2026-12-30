@@ -223,6 +223,35 @@ class NativePlaybackRecoveryControllerTest {
     }
 
     @Test
+    fun `seek replaces an in-flight candidate retry and ignores its obsolete completion`() {
+        val environment = FakeRecoveryEnvironment()
+        val session = candidateSession(environment)
+        val host = FakeRecoveryHost(session).apply { deferPreparation = true }
+        val controller = NativePlaybackRecoveryController(host, environment)
+        startCandidateRetry(controller)
+        controller.seek(session, 31000L)
+        host.completePreparation()
+        assertEquals("https://one/0.mp3", session.uri)
+        assertTrue(controller.isPending("player"))
+        environment.runFirst(environment.delays.min())
+        host.completePreparation()
+        assertEquals("https://two/0.mp3", session.uri)
+        assertEquals(31000L, session.lastPositionMs)
+    }
+
+    @Test
+    fun `immediate recovery clears soft attenuation and preserves the timer mute`() {
+        val environment = FakeRecoveryEnvironment()
+        val session = candidateSession(environment)
+        session.applyPlayMultipliers(1f, softTransition = true, immediateRecovery = false)
+        assertEquals(0.15f, session.softTransitionMultiplier, 0f)
+        session.applyPlayMultipliers(0f, softTransition = true, immediateRecovery = true)
+        startCandidateRetry(NativePlaybackRecoveryController(FakeRecoveryHost(session), environment))
+        assertEquals(1f, session.softTransitionMultiplier, 0f)
+        assertEquals(0f, session.fadeMultiplier, 0f)
+    }
+
+    @Test
     fun `candidate preparation defers long queue mutation and keeps current position`() {
         val environment = FakeRecoveryEnvironment()
         val session = candidateSession(environment, count = 5_000)

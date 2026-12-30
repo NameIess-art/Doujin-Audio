@@ -69,6 +69,7 @@ class SubtitleGenerationJob {
   String? _errorMessage;
   String? _errorMessageKey;
   bool _cancelRequested = false;
+  bool _commitLocked = false;
   final Completer<void> _cancellation = Completer<void>();
 
   SubtitleGenerationStatus get status => _status;
@@ -142,6 +143,9 @@ class PlaybackSubtitleService extends ChangeNotifier {
   }
 
   bool _localOffsetsDirty = false;
+  int _localOffsetsRevision = 0;
+  Future<void>? _offsetPersistInFlight;
+  final Map<String, int> _offsetRevisions = <String, int>{};
   final _pendingOnlineOffsets = <String, Duration>{};
   final _onlineWrites = <String>{};
   final _onlineKeys = Expando<String>('online_subtitle_identity');
@@ -568,9 +572,14 @@ class PlaybackSubtitleService extends ChangeNotifier {
           job.trackPath,
           draft,
           isCancelled: () => _disposed || job._cancelRequested,
+          onCommitStarted: () => job._commitLocked = true,
           expectedPrimary: expectedPrimary,
         );
-        if (_disposed || job._cancelRequested) {
+        if (_disposed) {
+          job._status = SubtitleGenerationStatus.cancelled;
+          return;
+        }
+        if (job._cancelRequested && !job._commitLocked) {
           job._status = SubtitleGenerationStatus.cancelled;
           return;
         }
@@ -638,6 +647,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     final job = _generationJob;
     if (job == null ||
         job.status != SubtitleGenerationStatus.running ||
+        job._commitLocked ||
         (job.progress?.stage == 'saving' &&
             job.kind != SubtitleDraftKind.translation)) {
       return;
@@ -980,6 +990,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
     String trackPath,
     SubtitleDraft draft, {
     bool Function()? isCancelled,
+    VoidCallback? onCommitStarted,
     PrimarySubtitleRevision? expectedPrimary,
   }) async {
     await _settingsReady;
@@ -1009,8 +1020,11 @@ class PlaybackSubtitleService extends ChangeNotifier {
             '${draft.kind.name}${targetLanguage == null ? '' : '.$targetLanguage'}$extension',
         kind: draft.kind.name,
         isCancelled: isCancelled,
+        onCommitStarted: onCommitStarted,
       );
     }
+    if (isCancelled?.call() == true) throw const SubtitleTaskCancelled();
+    onCommitStarted?.call();
     String? savedPath;
     if (draft.kind == SubtitleDraftKind.transcription) {
       if (expectedPrimary == null || _isRemote(trackPath)) {
@@ -1228,6 +1242,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
 
   Future<void> setTrackOffset(String trackPath, Duration offset) async {
     final key = _trackKey(trackPath);
+    _offsetRevisions[key] = (_offsetRevisions[key] ?? 0) + 1;
     if (offset == Duration.zero) {
       _offsets.remove(key);
       _offsetRawPaths.remove(key);
@@ -1240,6 +1255,7 @@ class PlaybackSubtitleService extends ChangeNotifier {
       _offsetRawPaths.remove(key);
     } else {
       _localOffsetsDirty = true;
+      _localOffsetsRevision++;
     }
     _schedulePersistOffsets();
     final currentTrack = trackSync(trackPath);
@@ -2149,37 +2165,78 @@ class PlaybackSubtitleService extends ChangeNotifier {
 
   Future<void> _flushPendingOffsets() async {
     final timer = _persistOffsetsTimer;
-    if (timer == null) return;
-    timer.cancel();
-    _persistOffsetsTimer = null;
-    await _persistOffsets();
+    if (timer != null) {
+      timer.cancel();
+      _persistOffsetsTimer = null;
+    }
+    if (_offsetPersistInFlight != null) {
+      await _offsetPersistInFlight;
+    }
+    if (_pendingOnlineOffsets.isNotEmpty || _localOffsetsDirty) {
+      await _persistOffsets();
+    }
   }
 
-  Future<void> _persistOffsets() async {
-    final pending = Map.of(_pendingOnlineOffsets);
-    for (final entry in pending.entries) {
-      try {
-        await _onlineStore!.setOffset(entry.key, entry.value);
-        if (_pendingOnlineOffsets[entry.key] == entry.value) {
-          _pendingOnlineOffsets.remove(entry.key);
+  Future<void> _persistOffsets() {
+    final active = _offsetPersistInFlight;
+    if (active != null) {
+      return active.then((_) {
+        if (_pendingOnlineOffsets.isNotEmpty || _localOffsetsDirty) {
+          return _persistOffsets();
         }
-      } catch (error, stack) {
-        AppLogService.warning(
-          'online_subtitle_offset_failed',
-          error: error,
-          stackTrace: stack,
+      });
+    }
+    final run = _drainOffsetPersistence();
+    _offsetPersistInFlight = run;
+    return run.whenComplete(() {
+      if (identical(_offsetPersistInFlight, run)) {
+        _offsetPersistInFlight = null;
+      }
+    });
+  }
+
+  Future<void> _drainOffsetPersistence() async {
+    while (_pendingOnlineOffsets.isNotEmpty || _localOffsetsDirty) {
+      final pending = Map.of(_pendingOnlineOffsets);
+      var onlineFailed = false;
+      for (final entry in pending.entries) {
+        try {
+          await _onlineStore!.setOffset(entry.key, entry.value);
+          if (_pendingOnlineOffsets[entry.key] == entry.value) {
+            _pendingOnlineOffsets.remove(entry.key);
+          }
+        } catch (error, stack) {
+          onlineFailed = true;
+          AppLogService.warning(
+            'online_subtitle_offset_failed',
+            error: error,
+            stackTrace: stack,
+          );
+        }
+      }
+      if (_localOffsetsDirty) {
+        final revision = _localOffsetsRevision;
+        final list = _offsets.entries
+            .where((e) => !e.key.startsWith('online:'))
+            .map(
+              (e) =>
+                  '${_offsetRawPaths[e.key] ?? e.key}|${e.value.inMilliseconds}',
+            )
+            .toList(growable: false);
+        final saved = await AppPreferences.setStringList(
+          'subtitle_track_offsets',
+          list,
         );
+        if (saved && _localOffsetsRevision == revision) {
+          _localOffsetsDirty = false;
+        } else if (!saved) {
+          break;
+        }
+      }
+      if (onlineFailed && !_localOffsetsDirty) {
+        break;
       }
     }
-    if (pending.isNotEmpty && !_localOffsetsDirty) return;
-    _localOffsetsDirty = false;
-    final list = _offsets.entries
-        .where((e) => !e.key.startsWith('online:'))
-        .map(
-          (e) => '${_offsetRawPaths[e.key] ?? e.key}|${e.value.inMilliseconds}',
-        )
-        .toList(growable: false);
-    await AppPreferences.setStringList('subtitle_track_offsets', list);
   }
 
   Future<void> _persistCustomPaths({bool throwOnFailure = false}) async {
@@ -2541,8 +2598,10 @@ class PlaybackSubtitleService extends ChangeNotifier {
     final key = _trackKey(trackPath);
     final customPath = _customPaths[key];
     if (customPath != null) {
-      loaded = await _loadFromFile(customPath);
+      final result = await _loadCustomFromFile(customPath);
+      loaded = result.track;
       if (loaded == null &&
+          result.confirmedMissing &&
           !managesOnline(trackPath) &&
           !_editingDocumentPaths.contains(customPath) &&
           _customPaths[key] == customPath) {
@@ -2574,25 +2633,52 @@ class PlaybackSubtitleService extends ChangeNotifier {
     return loaded;
   }
 
-  Future<SubtitleTrack?> _loadFromFile(String filePath) async {
+  Future<({SubtitleTrack? track, bool confirmedMissing})> _loadCustomFromFile(
+    String filePath,
+  ) async {
     try {
       final bytes = await _fileCacheGateway.readDocumentBytes(filePath);
-      if (bytes == null) return null;
-      return await _parseSubtitleBytes(
+      if (bytes == null) {
+        final confirmedMissing = await _isConfirmedMissingSubtitlePath(
+          filePath,
+        );
+        return (track: null, confirmedMissing: confirmedMissing);
+      }
+      final parsed = await _parseSubtitleBytes(
         sourcePath: filePath,
         bytes: bytes,
         extension: path.extension(filePath).toLowerCase(),
         allowEmpty: true,
       );
+      return (track: parsed, confirmedMissing: false);
     } catch (error, stackTrace) {
       AppLogService.warning(
         'custom_subtitle_file_load_failed',
         error: error,
         stackTrace: stackTrace,
       );
-      return null;
+      return (track: null, confirmedMissing: false);
     }
   }
+
+  Future<bool> _isConfirmedMissingSubtitlePath(String filePath) async {
+    if (PathMatcher.isContentUri(filePath)) {
+      try {
+        return await _fileCacheGateway.documentPathExistence(filePath) == false;
+      } catch (_) {
+        return false;
+      }
+    }
+    try {
+      return await FileSystemEntity.type(filePath) ==
+          FileSystemEntityType.notFound;
+    } on FileSystemException {
+      return false;
+    }
+  }
+
+  Future<SubtitleTrack?> _loadFromFile(String filePath) async =>
+      (await _loadCustomFromFile(filePath)).track;
 
   static Future<SubtitleTrack?> _parseSubtitleBytes({
     required String sourcePath,

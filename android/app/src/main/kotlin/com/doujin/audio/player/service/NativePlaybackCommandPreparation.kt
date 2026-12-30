@@ -22,10 +22,15 @@ internal class NativePlaybackCommandPreparation(
         args: NativePrepareSessionArguments,
         complete: (Map<String, Any?>) -> Unit
     ) {
+        if (!NativePlaybackStateStore.isCurrentPreparation(args.sessionId, args.preparationGeneration)) {
+            complete(errorResult("Playback queue preparation was superseded."))
+            return
+        }
         playbackRecovery.resetHealth(args.sessionId, "prepare_session", cancelRecovery = true)
         queuePreparation.prepareSession(args, sessionManager, {
-            isCurrent() && NativePlaybackStateStore.sessionRevision(args.sessionId) == args.definitionRevision
+            isCurrent() && NativePlaybackStateStore.isCurrentPreparation(args.sessionId, args.preparationGeneration)
         }) { prepared ->
+            NativePlaybackStateStore.finishPreparation(args.sessionId, args.preparationGeneration)
             complete(prepared.fold(service::prepareSession,
                 { error ->
                     if (error === PlaybackPreparationCancelledException) {
@@ -39,7 +44,7 @@ internal class NativePlaybackCommandPreparation(
     }
 
     fun playAsync(
-        sessionId: String, transportCommandId: Long, exclusive: Boolean,
+        sessionId: String, transportCommandId: Long, exclusive: Boolean, initialFade: Float,
         complete: (Map<String, Any?>) -> Unit
     ) {
         restoreCoordinator.restoreMissingSessions(
@@ -54,7 +59,7 @@ internal class NativePlaybackCommandPreparation(
                 } else errorResult(error.message ?: "Playback service is no longer available."))
             }
         ) { valid ->
-            complete(if (valid && isCurrent()) service.play(sessionId, transportCommandId, exclusive)
+            complete(if (valid && isCurrent()) service.play(sessionId, transportCommandId, exclusive, initialFade)
                 else errorResult("Playback service is no longer available."))
         }
     }

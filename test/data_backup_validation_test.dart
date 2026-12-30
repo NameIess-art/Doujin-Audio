@@ -5,6 +5,7 @@ import 'package:archive/archive.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/persistence/app_database.dart';
+import 'package:doujin_audio/core/persistence/persistence_records.dart';
 import 'package:doujin_audio/features/data_support/application/data_backup_service.dart';
 
 void main() {
@@ -226,6 +227,127 @@ void main() {
           ),
         ),
       );
+    },
+  );
+
+  test(
+    'restore validation rebuilds an incompatible library_search_fts table from work index',
+    () async {
+      final dbFile = File('${temporaryDirectory.path}/incompatible_fts.db');
+      final created = await SqliteDatabase.open(
+        dbFile.path,
+        version: AppDatabase.schemaVersion,
+        onCreate: (db, _) => AppDatabase.createSchemaForTest(db),
+      );
+      final appDb = AppDatabase.test(created);
+      await appDb.replaceLibraryWorkIndex([
+        LibraryWorkIndexRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/works/RJ998877',
+          sourceRoot: '/works',
+          title: 'Whispering Rain',
+          trackCount: 1,
+          durationMs: 1000,
+          hasSubtitle: false,
+          sourceFingerprint: 'fp1',
+        ),
+      ]);
+      // Replace the FTS5 virtual table with an incompatible regular table.
+      await created.execute('DROP TABLE library_search_fts');
+      await created.execute(
+        'CREATE TABLE library_search_fts (unrelated TEXT)',
+      );
+      await created.close();
+
+      final verifier = AppDatabase.test(
+        await SqliteDatabase.open(inMemoryDatabasePath),
+      );
+      addTearDown(verifier.close);
+      final sourceVersion = await verifier.validateAndMigrateRestoreCandidate(
+        dbFile.path,
+      );
+      expect(sourceVersion, AppDatabase.schemaVersion);
+
+      final reopened = await SqliteDatabase.open(dbFile.path, readOnly: true);
+      addTearDown(reopened.close);
+      final matches = await reopened.rawQuery(
+        "SELECT target_path FROM library_search_fts "
+        "WHERE library_search_fts MATCH ?",
+        const ['"Whispering"'],
+      );
+      expect(
+        (matches.single['target_path'] as String).replaceAll('\\', '/'),
+        '/works/RJ998877',
+      );
+    },
+  );
+
+  test(
+    'restore validation rebuilds empty FTS and keys tables when work index is populated',
+    () async {
+      final dbFile = File('${temporaryDirectory.path}/empty_fts_with_works.db');
+      final created = await SqliteDatabase.open(
+        dbFile.path,
+        version: AppDatabase.schemaVersion,
+        onCreate: (db, _) => AppDatabase.createSchemaForTest(db),
+      );
+      final appDb = AppDatabase.test(created);
+      await appDb.replaceLibraryWorkIndex([
+        LibraryWorkIndexRecord(
+          targetType: 'library_root_folder',
+          targetPath: '/works/RJ112233',
+          sourceRoot: '/works',
+          title: 'Starlight Lullaby',
+          trackCount: 1,
+          durationMs: 1000,
+          hasSubtitle: false,
+          sourceFingerprint: 'fp2',
+        ),
+      ]);
+      // Wipe both derived FTS tables while keeping library_work_index intact.
+      await created.delete('library_search_fts');
+      await created.delete('library_search_fts_keys');
+      await created.close();
+
+      final verifier = AppDatabase.test(
+        await SqliteDatabase.open(inMemoryDatabasePath),
+      );
+      addTearDown(verifier.close);
+      await verifier.validateAndMigrateRestoreCandidate(dbFile.path);
+
+      final reopened = await SqliteDatabase.open(dbFile.path, readOnly: true);
+      addTearDown(reopened.close);
+      final matches = await reopened.rawQuery(
+        "SELECT target_path FROM library_search_fts "
+        "WHERE library_search_fts MATCH ?",
+        const ['"Starlight"'],
+      );
+      expect(
+        (matches.single['target_path'] as String).replaceAll('\\', '/'),
+        '/works/RJ112233',
+      );
+    },
+  );
+
+  test(
+    'startup restore cleans abandoned plaintext candidate directories when no pending restore exists',
+    () async {
+      final restoreDir = Directory('${temporaryDirectory.path}/backup_restore');
+      final abandoned = Directory('${restoreDir.path}/candidate_abandoned_1');
+      await abandoned.create(recursive: true);
+      await File('${abandoned.path}/account.json').writeAsString('{"secret":1}');
+      final strayPart = File(
+        '${restoreDir.path}/pending.dabackup.candidate_abandoned_1.part',
+      );
+      await strayPart.writeAsString('partial');
+
+      final service = DataBackupService(
+        supportDirectoryProvider: () async => temporaryDirectory,
+        platformName: 'test-platform',
+      );
+      expect(await service.applyAtStartup(), isNull);
+      expect(await abandoned.exists(), isFalse);
+      expect(await strayPart.exists(), isFalse);
     },
   );
 }

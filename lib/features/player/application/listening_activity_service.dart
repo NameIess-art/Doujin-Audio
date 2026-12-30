@@ -69,6 +69,20 @@ final class ListeningActivityService {
     return details.loadWorkDurationsForDate(date);
   }
 
+  Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
+    DateTime? start,
+    DateTime? endExclusive,
+  }) async {
+    final details = _details;
+    if (details == null) {
+      throw UnsupportedError('Listening report details unavailable');
+    }
+    return details.loadWorkDurationsInRange(
+      start: start,
+      endExclusive: endExclusive,
+    );
+  }
+
   Future<double?> loadOtherDeviceShare() async =>
       _details?.loadOtherDeviceShare();
 

@@ -849,6 +849,7 @@ class NativePlaybackService : MediaSessionService() {
         }
         focusRecovery.removePending(sessionId)
         return try {
+            timerResumeFade.remove(sessionId, restore = true)
             if (args.reuseExistingQueue) {
                 nativeSession.jumpInExistingQueue(args)
             } else {
@@ -954,7 +955,8 @@ class NativePlaybackService : MediaSessionService() {
     fun play(
         sessionId: String,
         transportCommandId: Long = 0L,
-        exclusive: Boolean = false
+        exclusive: Boolean = false,
+        initialFade: Float = 1f
     ): Map<String, Any?> {
         ensurePlaybackBehaviorReady()
         if (!isPlaybackOutputAllowed()) return rejectSpeakerPlayback(sessionId)
@@ -982,14 +984,9 @@ class NativePlaybackService : MediaSessionService() {
         val needsImmediateRecovery = playerBeforePlay != null &&
             playerBeforePlay.playerError != null
         markPlaybackIntended(sessionId)
-        timerResumeFade.cancel()
+        timerResumeFade.remove(sessionId)
         cancelSoftFade(sessionId)
-        if (playbackBehavior.softTransitionFade) {
-            session.applySoftTransitionMultiplier(0.15f)
-        } else {
-            session.applySoftTransitionMultiplier(1f)
-        }
-        session.applyFadeMultiplier(1f)
+        session.applyPlayMultipliers(initialFade, playbackBehavior.softTransitionFade, needsImmediateRecovery)
         focusSession(sessionId)
         explicitPlaybackError(sessionId)?.let { return errorResult(it) }
         notificationHost.pausedSession = null
@@ -1002,6 +999,7 @@ class NativePlaybackService : MediaSessionService() {
             focusRecovery.removePending(pausedSessionId)
             clearPlaybackIntent(pausedSessionId)
             pausedSession.playerOrNull()?.pause()
+            timerResumeFade.remove(pausedSessionId, restore = true)
         }
         if (needsImmediateRecovery) {
             playbackRecovery.retryNow(sessionId, "user_retry")
@@ -1055,7 +1053,7 @@ class NativePlaybackService : MediaSessionService() {
         }
         queuePreparation.cancel(sessionId)
         restoreCoordinator.excludeSessionFromRestartRestore(sessionId)
-        timerResumeFade.cancel()
+        timerResumeFade.remove(sessionId, restore = true)
         cancelSoftFade(sessionId)
         val session = sessionManager.get(sessionId) ?: return okResult(null)
         if (transportCommandId > 0L) session.transportCommandId = transportCommandId
@@ -1085,7 +1083,7 @@ class NativePlaybackService : MediaSessionService() {
         clearTrackStopForManualCommand(sessionId)
         queuePreparation.cancel(sessionId)
         restoreCoordinator.excludeSessionFromRestartRestore(sessionId)
-        timerResumeFade.cancel()
+        timerResumeFade.remove(sessionId, restore = true)
         val session = sessionManager.get(sessionId) ?: return errorResult("Unknown session.")
         if (notificationHost.pausedSession?.sessionId == sessionId) {
             notificationHost.pausedSession = null
@@ -1107,8 +1105,7 @@ class NativePlaybackService : MediaSessionService() {
 
     fun seek(sessionId: String, positionMs: Long): Map<String, Any?> {
         val session = sessionManager.get(sessionId) ?: return errorResult("Unknown session.")
-        playbackRecovery.resetHealth(sessionId, "seek", cancelRecovery = true)
-        session.seekTo(positionMs)
+        playbackRecovery.seek(session, positionMs)
         return publishAndPersist(sessionId, includePositionChange = true)
     }
 
@@ -1128,7 +1125,7 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     fun setFadeMultiplier(sessionId: String, multiplier: Float): Map<String, Any?> {
-        timerResumeFade.cancel()
+        timerResumeFade.remove(sessionId)
         val session = sessionManager.get(sessionId) ?: return errorResult("Unknown session.")
         session.applyFadeMultiplier(multiplier)
         return okResult(session.snapshot())
@@ -1278,6 +1275,7 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     fun removeSession(sessionId: String): Map<String, Any?> {
+        timerResumeFade.remove(sessionId)
         clearTrackStopForManualCommand(sessionId)
         queuePreparation.cancel(sessionId)
         restoreCoordinator.excludeSessionFromRestartRestore(sessionId)
@@ -1324,6 +1322,7 @@ class NativePlaybackService : MediaSessionService() {
         } else {
             null
         }
+        timerResumeFade.cancel()
         queuePreparation.cancelAll()
         restoreCoordinator.cancelRestartRestore()
         focusRecovery.clearInterruptionState()
@@ -1351,6 +1350,7 @@ class NativePlaybackService : MediaSessionService() {
     }
 
     fun clearAll(): Map<String, Any?> {
+        timerResumeFade.cancel()
         queuePreparation.cancelAll()
         restoreCoordinator.cancelRestartRestore()
         focusRecovery.clearInterruptionState()

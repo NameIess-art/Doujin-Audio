@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:doujin_audio/core/errors/native_result.dart';
 import 'package:doujin_audio/core/media/music_track.dart';
 import 'package:doujin_audio/core/platform/power_platform_service.dart';
+import 'package:doujin_audio/core/platform/windows_desktop_service.dart';
 import 'package:doujin_audio/features/player/application/native_playback_bridge.dart';
 import 'package:doujin_audio/features/player/application/native_playback_repository.dart';
 import 'package:doujin_audio/features/player/application/windows_playback_bridge.dart';
@@ -27,6 +28,78 @@ import 'support/test_persistence_repository.dart';
 
 typedef _Player = FakePlatformPlayer;
 
+class _OutputPlayer implements NativePlayer {
+  final player = FakePlatformPlayer();
+
+  @override
+  PlayerState get state => player.state;
+  @override
+  PlayerStream get stream => player.stream;
+  @override
+  Future<void> open(Playable playable, {bool play = true, bool synchronized = true}) =>
+      player.open(playable, play: play);
+  @override
+  Future<void> play({bool synchronized = true}) => player.play();
+  @override
+  Future<void> pause({bool synchronized = true}) => player.pause();
+  @override
+  Future<void> dispose({bool synchronized = true}) => player.dispose();
+  @override
+  Future<void> setRate(double rate, {bool synchronized = true}) => player.setRate(rate);
+  @override
+  Future<void> setVolume(double volume, {bool synchronized = true}) => player.setVolume(volume);
+  @override
+  Future<void> setPlaylistMode(PlaylistMode mode, {bool synchronized = true}) =>
+      player.setPlaylistMode(mode);
+  @override
+  Future<void> setShuffle(bool shuffle, {bool synchronized = true}) => player.setShuffle(shuffle);
+
+  final loopProperties = <String, String>{};
+  @override
+  List<Media> current = [];
+  @override
+  set state(PlayerState value) => player.state = value;
+
+  @override
+  Future<void> command(
+    List<String> command, {
+    bool waitForInitialization = true,
+  }) async {
+    expect(command, ['playlist-clear']);
+  }
+
+  final outputs = <String>[];
+  String device = 'auto';
+  bool rejectAuto = false;
+
+  @override
+  final onLoadHooks = <Future<void> Function()>[];
+
+  @override
+  Future<void> setProperty(String property, String value, {
+    bool waitForInitialization = true,
+  }) async {
+    if (property.startsWith('ab-loop-')) loopProperties[property] = value;
+    if (property != 'audio-device') return;
+    outputs.add(value);
+    if (rejectAuto && value == 'auto') return;
+    if (value != 'wasapi/missing') device = value;
+  }
+
+  @override
+  Future<String> getProperty(String property, {
+    bool waitForInitialization = true,
+  }) async => switch (property) {
+    'audio-device' => device,
+    'playlist-playing-pos' || 'playlist-pos' => '0',
+    'playlist-count' || 'playlist/0/id' => '1',
+    _ => '',
+  };
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 void main() {
   AppRuntimeTestFixture.initialize();
   late WindowsPlaybackBridge bridge;
@@ -34,6 +107,14 @@ void main() {
   late Duration elapsed;
   late int playlistReads;
   String? headphoneOutput;
+  const headset = WindowsAudioOutputDevice(
+    id: 'wasapi/usb', name: 'USB', isHeadphone: true, isDefault: false,
+  );
+  const speakers = WindowsAudioOutputDevice(
+    id: 'wasapi/speakers', name: 'Speakers', isHeadphone: false, isDefault: true,
+  );
+  List<WindowsAudioOutputDevice>? outputs;
+  _OutputPlayer? nativeOutput;
   Future<String> Function(Player)? playlistGetter;
   void Function(_Player)? configureNextPlayer;
   (Completer<void>, Completer<void>) blockNextOpen() {
@@ -52,12 +133,16 @@ void main() {
   setUp(() {
     players = [];
     headphoneOutput = null;
+    outputs = [];
+    nativeOutput = null;
     configureNextPlayer = null;
     playlistGetter = null;
     playlistReads = 0;
     elapsed = Duration.zero;
     bridge = WindowsPlaybackBridge(
       headphoneOutput: () async => headphoneOutput,
+      listAudioOutputs: () async => outputs,
+      clock: () => DateTime.utc(2026).add(elapsed),
       monotonicElapsed: () => elapsed,
       idleReleaseDelay: Duration.zero,
       readNativePlaylist: (player) async {
@@ -65,6 +150,7 @@ void main() {
         return playlistGetter?.call(player) ?? _playlistJson(player);
       },
       createPlayer: () {
+        if (nativeOutput != null) return Player(platformPlayer: nativeOutput);
         final platform = _Player();
         configureNextPlayer?.call(platform);
         configureNextPlayer = null;
@@ -675,6 +761,41 @@ void main() {
     player.seekError = null;
     expect((await bridge.seek('one', const Duration(seconds: 30))).isOk, true);
   });
+
+  for (final pause in [true, false]) {
+    test('queued reuse respects a newer ${pause ? "pause" : "full prepare"}', () async {
+      await prepare('one');
+      expect((await queueNext()).isOk, isTrue);
+      final player = players.single;
+      final plays = player.plays;
+      final gate = player.seekGate = Completer<void>();
+      final started = player.seekStarted = Completer<void>();
+      final seek = bridge.seek('one', const Duration(seconds: 3));
+      await started.future;
+      final reuse = bridge.prepareSession(
+        sessionId: 'one',
+        uri: Uri.parse('https://example.com/next.wav'),
+        title: 'next',
+        queueStartIndex: 1,
+        reuseExistingQueue: true,
+        autoPlay: true,
+      );
+      final latest = pause
+          ? bridge.pause('one')
+          : prepareOne('https://example.com/new.wav', 'new');
+      gate.complete();
+      expect((await seek).isOk, isTrue);
+      expect((await reuse).isOk, pause);
+      final result = await latest;
+      expect(result.isOk, isTrue, reason: result.errorOrNull);
+      final snapshot = _singleSession(await bridge.snapshot());
+      expect(snapshot.playWhenReady, !pause);
+      expect(snapshot.playing, !pause);
+      expect(snapshot.title, pause ? 'next' : 'new');
+      expect(player.jumps, 0);
+      if (pause) expect(player.plays, plays);
+    });
+  }
 
   test('a live seek publishes its target only after the player succeeds', () async {
     await prepare('one');
@@ -2645,15 +2766,277 @@ void main() {
     expect(players.single.state.playlist.medias.single.uri, 'https://example.com/one.wav');
   });
 
-  Future<NativeResult<void>> headphonesOnly(bool enabled) =>
-      bridge.setPlaybackBehavior(
+  Future<NativeResult<void>> headphonesOnly(
+    bool enabled, {
+    String? preferred,
+    bool pause = false,
+    bool resume = false,
+  }) =>
+      NativePlaybackRepository(bridge: bridge).setPlaybackBehavior(
         headphonesOnly: enabled,
+        audioOutputDeviceId: preferred,
+        resumeOnHeadphoneReconnect: resume,
         privatePlayback: false,
-        pauseOnAudioDeviceDisconnect: false,
+        pauseOnAudioDeviceDisconnect: pause,
         requestAudioFocus: false,
         pauseOnTransientAudioFocusLoss: false,
         resumeAfterTransientAudioFocusGain: false,
       );
+
+  test('desktop output list normalizes IDs and rejects malformed responses', () async {
+    const channel = MethodChannel('test/windows/audioOutputs');
+    final messenger = TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+    final service = WindowsDesktopService(channel: channel);
+    final entries = [
+      for (final device in [speakers, headset])
+        {
+          'id': device.isDefault ? 'speakers' : device.id,
+          'name': device.name,
+          'isHeadphone': device.isHeadphone,
+          'isDefault': device.isDefault,
+        },
+    ];
+    messenger.setMockMethodCallHandler(channel, (call) async {
+      expect(call.method, 'listAudioOutputs');
+      return {'ok': true, 'value': entries};
+    });
+    addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+    expect(await service.listAudioOutputs(), [speakers, headset]);
+    entries.first.remove('isHeadphone');
+    await expectLater(service.listAudioOutputs(), throwsStateError);
+  });
+
+  Future<_OutputPlayer> startOutputPlayer() async {
+    nativeOutput = _OutputPlayer();
+    final result = await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.file(r'C:\audio.wav', windows: true),
+      title: 'one',
+      autoPlay: true,
+    );
+    expect(result.isOk, isTrue, reason: result.errorOrNull);
+    return nativeOutput!;
+  }
+
+  for (final outcome in ['cancel', 'switch', 'complete']) {
+    test('mpv track stop suspends A-B until matching cancellation ($outcome)', () async {
+      playlistGetter = (_) async => '[{"id":1}]';
+      final output = await startOutputPlayer();
+      final loop = await bridge.setAbLoop(
+        'one',
+        start: const Duration(seconds: 2),
+        end: const Duration(seconds: 5),
+      );
+      expect(loop.valueOrNull, isTrue);
+      final active = {'ab-loop-a': '2.0', 'ab-loop-b': '5.0'};
+      final disabled = {'ab-loop-a': 'no', 'ab-loop-b': 'no'};
+      expect(output.loopProperties, active);
+      final armed = await bridge.setStopAfterCurrentTrack('one', true);
+      expect(armed.isOk, isTrue, reason: armed.errorOrNull);
+      expect(output.loopProperties, disabled);
+      if (outcome == 'switch') {
+        expect((await prepareOne('file:///C:/other.wav', 'other')).isOk, isTrue);
+      } else if (outcome == 'complete') {
+        output.player.emitCompleted();
+        await Future<void>.delayed(Duration.zero);
+        expect(_singleSession(await bridge.snapshot()).processingState, 'completed');
+      }
+      final cleared = await bridge.setStopAfterCurrentTrack('one', false);
+      expect(cleared.isOk, isTrue, reason: cleared.errorOrNull);
+      expect(output.loopProperties, outcome == 'cancel' ? active : disabled);
+    });
+  }
+
+  test('pins, switches and clears mpv output without restarting playback', () async {
+    outputs = [headset, speakers];
+    await headphonesOnly(false, preferred: '  ${headset.id} ');
+    final player = await startOutputPlayer();
+    expect(player.device, headset.id);
+    await headphonesOnly(false, preferred: speakers.id);
+    expect(player.device, speakers.id);
+    await headphonesOnly(false, preferred: '  ');
+    expect(player.device, 'auto');
+    await headphonesOnly(false, preferred: 'wasapi/missing');
+    expect(player.outputs, [headset.id, speakers.id, 'auto', 'wasapi/missing', 'auto']);
+    expect(player.state.playing, isTrue);
+    expect(player.player.opens, 1);
+  });
+
+  test('headphones only validates the preferred endpoint before pinning', () async {
+    outputs = [headset, speakers];
+    await headphonesOnly(true, preferred: headset.id);
+    final player = await startOutputPlayer();
+    expect(player.device, headset.id);
+    headphoneOutput = 'wasapi/default';
+    await headphonesOnly(true, preferred: speakers.id);
+    expect(player.device, headphoneOutput);
+    expect(player.state.playing, isTrue);
+    headphoneOutput = null;
+    await headphonesOnly(true, preferred: headset.id);
+    await headphonesOnly(true, preferred: speakers.id);
+    expect(player.state.playing, isFalse);
+    expect(player.outputs, isNot(contains(speakers.id)));
+    expect(_singleSession(await bridge.snapshot()).error, headphonesRequired);
+  });
+
+  test('default device loss spares an available independent output', () async {
+    outputs = [headset];
+    await headphonesOnly(false, preferred: headset.id, pause: true);
+    await prepare('one');
+    expect(await bridge.handleDeviceDisconnected(), isFalse);
+    expect(players.single.state.playing, isTrue);
+    outputs = [];
+    expect(await bridge.handleDeviceDisconnected(), isTrue);
+    expect(players.single.state.playing, isFalse);
+  });
+
+  test('play revalidates the pin and restores auto when it disappears', () async {
+    outputs = [headset];
+    await headphonesOnly(false, preferred: headset.id);
+    final player = await startOutputPlayer();
+    outputs = [speakers];
+    expect((await bridge.play('one')).isOk, isTrue);
+    expect(player.device, 'auto');
+    outputs = [headset];
+    expect((await bridge.play('one')).isOk, isTrue);
+    expect(player.outputs, [headset.id, 'auto', headset.id]);
+  });
+
+  test('reconnecting preferred speakers never resumes headphone-only recovery', () async {
+    outputs = [speakers, headset];
+    await headphonesOnly(false, preferred: speakers.id, pause: true, resume: true);
+    final player = await startOutputPlayer();
+    expect(player.device, speakers.id);
+    outputs = [headset];
+    headphoneOutput = headset.id;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    outputs = [speakers, headset];
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    expect(player.state.playing, isFalse);
+    expect(_singleSession(await bridge.snapshot()).playWhenReady, isFalse);
+  });
+
+  test('headphones only reconnects via headphones despite preferred speakers', () async {
+    outputs = [speakers, headset];
+    headphoneOutput = headset.id;
+    await headphonesOnly(true, preferred: speakers.id, resume: true);
+    final player = await startOutputPlayer();
+    expect(player.device, headset.id);
+    expect(await bridge.handleDeviceDisconnected(), isFalse);
+    expect(player.state.playing, isTrue);
+    outputs = [speakers];
+    headphoneOutput = null;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    expect(player.player.disposed, isTrue);
+    final reconnected = nativeOutput = _OutputPlayer();
+    outputs = [speakers, headset];
+    headphoneOutput = headset.id;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    expect(reconnected.state.playing, isTrue);
+    expect(reconnected.device, headset.id);
+  });
+
+  test('reconnect leaves replacement content paused under the same ID', () async {
+    await headphonesOnly(false, pause: true, resume: true);
+    await prepare('one');
+    expect(await bridge.handleDeviceDisconnected(), isTrue);
+    final replacement = await bridge.prepareSession(
+      sessionId: 'one',
+      uri: Uri.parse('https://example.com/replacement.wav'),
+      title: 'replacement',
+    );
+    expect(replacement.isOk, isTrue);
+    headphoneOutput = headset.id;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    expect(_singleSession(await bridge.snapshot()).playWhenReady, isFalse);
+  });
+
+  test('failed enumeration neither pauses nor unpins an active output', () async {
+    outputs = [headset];
+    await headphonesOnly(false, preferred: headset.id, pause: true);
+    final player = await startOutputPlayer();
+    outputs = null;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    expect(await bridge.handleDeviceDisconnected(), isFalse);
+    expect(player.state.playing, isTrue);
+    expect((await bridge.play('one')).isOk, isTrue);
+    expect(player.outputs, [headset.id]);
+  });
+
+  test('identical behavior retries a failed output change', () async {
+    outputs = [headset];
+    await headphonesOnly(false, preferred: headset.id);
+    final player = await startOutputPlayer();
+    player.rejectAuto = true;
+    expect((await headphonesOnly(false)).isFailure, isTrue);
+    expect((await headphonesOnly(false)).isFailure, isTrue);
+    player.rejectAuto = false;
+    expect((await headphonesOnly(false)).isOk, isTrue);
+    expect(player.outputs, [headset.id, 'auto', 'auto', 'auto']);
+    expect(player.device, 'auto');
+  });
+
+  test('custom route loss pauses only until the preferred output returns', () async {
+    outputs = [headset, speakers];
+    await headphonesOnly(false, preferred: headset.id, pause: true, resume: true);
+    await prepare('one');
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    outputs = [speakers];
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    expect(players.last.state.playing, isFalse);
+    headphoneOutput = 'wasapi/other';
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    outputs = [headset];
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    expect(players.last.state.playing, isTrue);
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+  });
+
+  test('only disconnect-paused sessions resume at the ten minute boundary', () async {
+    await headphonesOnly(false, pause: true, resume: true);
+    await prepare('one');
+    await prepare('two');
+    await prepare('idle', deferred: true);
+    expect(await bridge.handleDeviceDisconnected(), isTrue);
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+    await bridge.pause('two');
+    elapsed = const Duration(minutes: 10);
+    headphoneOutput = headset.id;
+    expect(await bridge.handleDeviceDisconnected(routeChanged: true), isTrue);
+    final sessions = (await bridge.snapshot()).valueOrNull!.sessions;
+    expect(sessions.where((s) => s.playWhenReady).map((s) => s.sessionId), ['one']);
+  });
+
+  for (final action in ['expire', 'disable', 'pauseAll', 'stop', 'remove', 'clear', 'play']) {
+    test('reconnect cannot override $action', () async {
+      await headphonesOnly(false, pause: true, resume: true);
+      await prepare('one');
+      expect(await bridge.handleDeviceDisconnected(), isTrue);
+      switch (action) {
+        case 'expire':
+          elapsed = const Duration(minutes: 10, milliseconds: 1);
+        case 'disable':
+          await headphonesOnly(false, pause: true);
+          await headphonesOnly(false, pause: true, resume: true);
+        case 'pauseAll':
+          await bridge.pauseAll();
+        case 'stop':
+          await bridge.stop('one');
+        case 'remove':
+          await bridge.removeSession('one');
+          await prepare('one', deferred: true);
+        case 'clear':
+          await bridge.clearAll();
+          await prepare('one', deferred: true);
+        case 'play':
+          await bridge.play('one');
+      }
+      headphoneOutput = headset.id;
+      expect(await bridge.handleDeviceDisconnected(routeChanged: true), isFalse);
+      expect(_singleSession(await bridge.snapshot()).playWhenReady, action == 'play');
+    });
+  }
 
   test('headphones only blocks speakers, resumes manually and overrides continue', () async {
     await prepare('one', deferred: true);
@@ -3057,6 +3440,162 @@ void main() {
         await Future<void>.delayed(const Duration(milliseconds: 110));
         expect(session.currentTrackPath, tracks[1].path);
         expect(session.currentQueueIndex, 1);
+      },
+    );
+
+    test(
+      'rejected queue reuse on paused session does not mutate playWhenReady or cancel idle release',
+      () async {
+        final delayedPlayers = <_Player>[];
+        final delayedBridge = WindowsPlaybackBridge(
+          idleReleaseDelay: const Duration(milliseconds: 90),
+          readNativePlaylist: (player) async => _playlistJson(player),
+          createPlayer: () {
+            final platform = _Player();
+            delayedPlayers.add(platform);
+            return Player(platformPlayer: platform);
+          },
+        )..startListening();
+        addTearDown(delayedBridge.dispose);
+
+        await delayedBridge.prepareSession(
+          sessionId: 'reuse-reject',
+          uri: Uri.parse('https://example.com/a.wav'),
+          path: 'a',
+          title: 'A',
+          queue: const [
+            {'uri': 'https://example.com/a.wav', 'path': 'a', 'title': 'A'},
+            {'uri': 'https://example.com/b.wav', 'path': 'b', 'title': 'B'},
+          ],
+          queueStartIndex: 0,
+          autoPlay: true,
+        );
+        final player = delayedPlayers.single;
+        player.loaded();
+        expect((await delayedBridge.pause('reuse-reject')).isOk, isTrue);
+
+        // Request an invalid reuse (mismatched track URI) with autoPlay: true.
+        final rejected = await delayedBridge.prepareSession(
+          sessionId: 'reuse-reject',
+          uri: Uri.parse('https://example.com/wrong.wav'),
+          path: 'wrong',
+          title: 'Wrong',
+          queueStartIndex: 1,
+          autoPlay: true,
+          reuseExistingQueue: true,
+        );
+        expect(rejected.isFailure, isTrue);
+        expect(
+          (rejected as NativeFailure<NativePlaybackSnapshot>).code,
+          nativePlaybackQueueResyncRequiredCode,
+        );
+
+        // Paused session must remain paused with playWhenReady=false and keep
+        // its idle release timer active.
+        final snap = _singleSession(await delayedBridge.snapshot());
+        expect(snap.playing, isFalse);
+        expect(snap.playWhenReady, isFalse);
+        await Future<void>.delayed(const Duration(milliseconds: 140));
+        expect(player.disposed, isTrue);
+      },
+    );
+
+    test(
+      'queued autoPlay=false queue reuse preserves a newer play() command',
+      () async {
+        final queue = [
+          for (final name in ['a', 'b'])
+            <String, Object?>{
+              'uri': 'https://example.com/$name.wav',
+              'path': name,
+              'title': name,
+            },
+        ];
+        expect(
+          (await bridge.prepareSession(
+            sessionId: 'reuse-play',
+            uri: Uri.parse(queue[0]['uri'] as String),
+            path: 'a',
+            title: 'a',
+            queue: queue,
+            queueStartIndex: 0,
+            autoPlay: true,
+          )).isOk,
+          isTrue,
+        );
+        final player = players.single;
+        player.loaded();
+        final (pauseGate, pauseStarted) = _blockPause(player);
+        final pauseFuture = bridge.pause('reuse-play');
+        await pauseStarted.future;
+
+        // Queue an autoPlay=false reuse behind the blocked pause, then issue a newer play().
+        final reuseFuture = bridge.prepareSession(
+          sessionId: 'reuse-play',
+          uri: Uri.parse(queue[1]['uri'] as String),
+          path: 'b',
+          title: 'b',
+          queueStartIndex: 1,
+          reuseExistingQueue: true,
+        );
+        final playFuture = bridge.play('reuse-play');
+
+        pauseGate.complete();
+        await Future.wait([pauseFuture, reuseFuture, playFuture]);
+
+        final snap = _singleSession(await bridge.snapshot());
+        expect(snap.uri, queue[1]['uri']);
+        expect(snap.playing, isTrue);
+        expect(snap.playWhenReady, isTrue);
+      },
+    );
+
+    test(
+      'queued autoPlay=true queue reuse does not override a newer stop() command',
+      () async {
+        final queue = [
+          for (final name in ['a', 'b'])
+            <String, Object?>{
+              'uri': 'https://example.com/$name.wav',
+              'path': name,
+              'title': name,
+            },
+        ];
+        expect(
+          (await bridge.prepareSession(
+            sessionId: 'reuse-stop',
+            uri: Uri.parse(queue[0]['uri'] as String),
+            path: 'a',
+            title: 'a',
+            queue: queue,
+            queueStartIndex: 0,
+            autoPlay: true,
+          )).isOk,
+          isTrue,
+        );
+        final player = players.single;
+        player.loaded();
+        final (pauseGate, pauseStarted) = _blockPause(player);
+        final pauseFuture = bridge.pause('reuse-stop');
+        await pauseStarted.future;
+
+        final reuseFuture = bridge.prepareSession(
+          sessionId: 'reuse-stop',
+          uri: Uri.parse(queue[1]['uri'] as String),
+          path: 'b',
+          title: 'b',
+          queueStartIndex: 1,
+          autoPlay: true,
+          reuseExistingQueue: true,
+        );
+        final stopFuture = bridge.stop('reuse-stop');
+
+        pauseGate.complete();
+        await Future.wait([pauseFuture, reuseFuture, stopFuture]);
+
+        final snap = _singleSession(await bridge.snapshot());
+        expect(snap.playing, isFalse);
+        expect(snap.playWhenReady, isFalse);
       },
     );
   });

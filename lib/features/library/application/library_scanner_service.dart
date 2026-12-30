@@ -455,6 +455,15 @@ class LibraryScannerService {
     return _addFolderFromPath(folderPath, provider, labels);
   }
 
+  Future<LibraryScanOutcome> addFolderAtPath(
+    String folderPath, {
+    required LibraryCatalog provider,
+    required LibraryScanLabels labels,
+  }) async {
+    final resolved = await _resolvePickedFolderSource(folderPath);
+    return _addFolderFromPath(resolved, provider, labels);
+  }
+
   Future<String> _resolvePickedFolderSource(String source) async {
     final resolved = await _dataSource.resolveRestorablePath(source);
     if (resolved.isEmpty ||

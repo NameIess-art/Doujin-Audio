@@ -10,6 +10,7 @@ import com.doujin.audio.player.common.parsePlaybackCommand
 import com.doujin.audio.player.notification.PlaybackTimerAlarmScheduler
 import com.doujin.audio.player.service.NativePlaybackService
 import com.doujin.audio.player.session.NativeMediaItemDescriptor
+import com.doujin.audio.player.session.NativePlaybackQueuePreparation
 import com.doujin.audio.player.session.NativePlaybackSessionManager
 import com.doujin.audio.player.session.NativePlaybackStatePersistenceCoordinator
 import com.doujin.audio.player.session.NativePlaybackStateStore
@@ -52,6 +53,29 @@ class NativePlaybackBridgeTest {
         NativePlaybackStateStore.clearTimerRuntimeState(context)
         NativePlaybackStateStore.clearPausedSessionIds(context)
         NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
+    }
+
+    @Test
+    fun `channel accepts paired AB endpoints and rejects malformed loops`() {
+        val bridge = NativePlaybackBridge(context, Executor { it.run() })
+        fun dispatch(start: Long?, end: Long?): Map<*, *> {
+            var response: Any? = null
+            bridge.onMethodCall(MethodCall(NativePlaybackMethods.SET_AB_LOOP,
+                mapOf("sessionId" to "loop", "startMs" to start, "endMs" to end)),
+                object : MethodChannel.Result {
+                    override fun success(value: Any?) { response = value }
+                    override fun error(code: String, message: String?, details: Any?) = error("Envelope expected")
+                    override fun notImplemented() = error("Loop must be registered")
+                })
+            shadowOf(Looper.getMainLooper()).idle()
+            return response as Map<*, *>
+        }
+        assertEquals(true, dispatch(0, 100)["ok"])
+        assertEquals(true, dispatch(null, null)["ok"])
+        for ((start, end) in listOf(null to 1L, 1L to null, -1L to 2L, 1L to 1L, 2L to 1L)) {
+            assertEquals(ChannelErrorCodes.INVALID_ARGUMENT, dispatch(start, end)["errorCode"])
+        }
+        bridge.dispose()
     }
 
     @Test
@@ -105,7 +129,8 @@ class NativePlaybackBridgeTest {
                     false,
                     false,
                     dispatchAsync,
-                    dispatch
+                    dispatch,
+                    null
                 ) as Runnable
                 assertTrue(NativePlaybackService.hasPendingCommandDelivery())
                 pending.run()
@@ -310,6 +335,20 @@ class NativePlaybackBridgeTest {
         )
 
         try {
+            val committed = existing.definitionRevision
+            val pending = parsePlaybackCommand(MethodCall(
+                NativePlaybackMethods.PREPARE_SESSION, preparePayload("active-session", "Cancelled")
+            ))
+            pending.prepareForLive!!.invoke()
+            var cancelled: Map<String, Any?>? = null
+            pending.dispatchAsync!!.invoke(service) { cancelled = it }
+            ReflectionHelpers.callInstanceMethod<NativePlaybackQueuePreparation>(
+                service, "getQueuePreparation"
+            ).cancel(existing.sessionId)
+            assertEquals(false, cancelled?.get("ok"))
+            assertEquals(committed, NativePlaybackStateStore.sessionRevision(existing.sessionId))
+            assertEquals("/old.mp3", existing.path)
+
             // 1) Same sessionId held by live service -> routes to live service, NOT cold-only offMainRuns.
             var liveResp: Any? = null
             val liveLatch = CountDownLatch(1)
@@ -334,6 +373,8 @@ class NativePlaybackBridgeTest {
             assertEquals("active-session", liveSnapshot["sessionId"])
             assertEquals(5_000L, (liveSnapshot["positionMs"] as Number).toLong())
             assertEquals("/new.mp3", liveSnapshot["path"])
+            assertTrue(existing.definitionRevision > committed)
+            assertEquals(existing.definitionRevision, NativePlaybackStateStore.sessionRevision(existing.sessionId))
 
             // 2) Different sessionId NOT held by live service -> uses cold storage path without touching live service.
             var coldResp: Any? = null

@@ -105,8 +105,7 @@ class NativePlaybackScreenOffSoakTest {
                     repeatAll = false,
                     shuffle = false,
                     candidateUris = emptyList(),
-                    deferPlayerCreation = false,
-                    definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                    deferPlayerCreation = false
                 )
             )
             assertEquals(true, result["ok"])
@@ -237,8 +236,7 @@ class NativePlaybackScreenOffSoakTest {
                     repeatAll = true,
                     shuffle = false,
                     candidateUris = emptyList(),
-                    deferPlayerCreation = false,
-                    definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                    deferPlayerCreation = false
                 )
             )
             assertEquals(result.toString(), true, result["ok"])

@@ -561,4 +561,62 @@ void main() {
       expect((rows.single.values.single as num).toInt(), newerVersion);
     },
   );
+
+  test(
+    'unexpected SQLite worker termination fails in-flight queries and unblocks close',
+    () async {
+      final dir = await createTempTestDir('sqlite_worker_crash_');
+      final dbPath = p.join(dir.path, 'crash.db');
+      final db = await SqliteDatabase.open(
+        dbPath,
+        version: 1,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE items (id INTEGER PRIMARY KEY)');
+        },
+      );
+
+      // Warm up worker and trigger an immediate termination.
+      await db.insert('items', {'id': 1});
+      db.terminateWorkersForTest();
+
+      await expectLater(
+        db.rawQuery('SELECT * FROM items'),
+        throwsA(isA<DatabaseException>()),
+      );
+
+      // Subsequent close() must complete promptly without hanging.
+      await db.close().timeout(const Duration(seconds: 5));
+    },
+  );
+
+  test(
+    'unhandled worker isolate error fails pending work and does not deadlock close',
+    () async {
+      final dir = await createTempTestDir('sqlite_worker_error_');
+      final dbPath = p.join(dir.path, 'error.db');
+      final db = await SqliteDatabase.open(
+        dbPath,
+        version: 1,
+        onCreate: (db, _) async {
+          await db.execute('CREATE TABLE items (id INTEGER PRIMARY KEY)');
+        },
+      );
+
+      await db.insert('items', {'id': 1});
+      // Schedule an unhandled asynchronous error inside the worker isolate so
+      // errorPort fires before isolate exit.
+      await db.runWriteSync(_scheduleUnhandledWorkerError);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+
+      await expectLater(
+        db.rawQuery('SELECT * FROM items'),
+        throwsA(isA<DatabaseException>()),
+      );
+      await db.close().timeout(const Duration(seconds: 5));
+    },
+  );
+}
+
+void _scheduleUnhandledWorkerError(SyncSqliteDatabase _) {
+  Timer.run(() => throw StateError('simulated unhandled worker error'));
 }

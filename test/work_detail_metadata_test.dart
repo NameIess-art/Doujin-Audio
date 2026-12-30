@@ -18,6 +18,7 @@ import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_preferences.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
+import 'package:doujin_audio/features/asmr/presentation/voice_actor_label.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_metadata.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/core/widgets/horizontal_edge_fade_scroll.dart';
@@ -527,7 +528,16 @@ void main() {
         ),
       );
       final isWindows = defaultTargetPlatform == TargetPlatform.windows;
-      await tester.tap(find.text('Voice'));
+      final label = find.byType(VoiceActorLabel);
+      expect(tester.widget<VoiceActorLabel>(label).name, 'Voice');
+      final avatar = find.descendant(of: label, matching: find.byType(ClipOval));
+      expect(tester.getSize(avatar), const Size.square(18));
+      expect(
+        tester.getRect(find.text('Voice')).left - tester.getRect(avatar).right,
+        closeTo(VoiceActorLabel.gap, 0.01),
+      );
+      expect(find.byIcon(Icons.person_rounded), findsNothing);
+      await tester.tap(avatar);
       expect(copied, isWindows ? isEmpty : ['Voice']);
       await tester.tap(find.text('#Tag'));
       expect(copied, isWindows ? isEmpty : ['Voice', 'Tag']);

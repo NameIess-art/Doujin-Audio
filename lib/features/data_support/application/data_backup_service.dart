@@ -80,6 +80,7 @@ const _portablePlaybackSettingKeys = <String>{
   'headphonesOnly',
   'timerFadeOutDurationSeconds',
   'softTransitionFadeEnabled',
+  'resumeOnHeadphoneReconnect',
   'rememberWorkEffectsEnabled',
 };
 
@@ -476,6 +477,8 @@ class DataBackupService {
         candidatePath: decoded.databaseFile.path,
         fallbackDeviceId: fallbackDeviceId,
         interestSettingKeys: interestSettingKeys,
+        legacySourceFingerprint:
+            decoded.manifest.files[AppDatabase.fileName]?.sha256,
       );
       final rawSync = extracted.syncSnapshot;
       final syncWorkSize =
@@ -687,6 +690,10 @@ class DataBackupService {
               stackTrace: stackTrace,
             );
           }
+          await _cleanupSupersededRestoreCandidates(
+            restoreDirectory,
+            preserveCandidateId: candidateId,
+          );
         } finally {
           if (await temporary.exists()) await temporary.delete();
           if (moved && !published) await _deleteDirectory(candidate);
@@ -756,7 +763,10 @@ class DataBackupService {
         return const StartupRestoreOutcome.rollbackFailed();
       }
       if (!await pending.exists()) {
-        if (!resumeCommit) return null;
+        if (!resumeCommit) {
+          await _cleanupSupersededRestoreCandidates(restoreDirectory);
+          return null;
+        }
         AppLogService.error('backup_restore_pending_missing');
         return const StartupRestoreOutcome.rollbackFailed();
       }
@@ -769,6 +779,12 @@ class DataBackupService {
           return const StartupRestoreOutcome.rollbackFailed();
         }
         activeJournal = null;
+      }
+      if (candidateId != null) {
+        await _cleanupSupersededRestoreCandidates(
+          restoreDirectory,
+          preserveCandidateId: candidateId,
+        );
       }
       if (activeJournal?.phase == 'committed') {
         await _cleanupCommittedRestoreDirectory(restoreDirectory);
@@ -1070,6 +1086,40 @@ class DataBackupService {
     } catch (error, stackTrace) {
       AppLogService.warning(
         'backup_restore_committed_cleanup_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  Future<void> _cleanupSupersededRestoreCandidates(
+    Directory restoreDirectory, {
+    String? preserveCandidateId,
+  }) async {
+    try {
+      if (await FileSystemEntity.type(
+            restoreDirectory.path,
+            followLinks: false,
+          ) !=
+          FileSystemEntityType.directory) {
+        return;
+      }
+      await for (final entity in restoreDirectory.list(followLinks: false)) {
+        final name = path.basename(entity.path);
+        if (entity is Directory && name.startsWith('candidate_')) {
+          if (preserveCandidateId != null && name == preserveCandidateId) {
+            continue;
+          }
+          await _deleteDirectory(entity);
+        } else if (entity is File &&
+            name.startsWith('pending.dabackup.') &&
+            name.endsWith('.part')) {
+          await entity.delete();
+        }
+      }
+    } on FileSystemException catch (error, stackTrace) {
+      AppLogService.warning(
+        'backup_restore_candidate_reconciliation_failed',
         error: error,
         stackTrace: stackTrace,
       );

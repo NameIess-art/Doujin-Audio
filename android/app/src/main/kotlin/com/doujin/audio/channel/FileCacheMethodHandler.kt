@@ -368,7 +368,7 @@ internal class FileCacheMethodHandler(
             FileCacheMethods.DOCUMENT_PATH_EXISTS -> {
                 val targetPath = arguments.requiredString("path")
                 runAsync(result, errorCode = { "document_path_exists_failed" }) {
-                    operations.documentStorage.documentPathExists(targetPath)
+                    operations.documentStorage.documentPathExistence(targetPath)
                 }
             }
             FileCacheMethods.RESOLVE_DOCUMENT_FILE_SYSTEM_PATH -> {

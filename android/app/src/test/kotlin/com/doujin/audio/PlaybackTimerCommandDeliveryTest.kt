@@ -42,6 +42,17 @@ class PlaybackTimerCommandDeliveryTest {
     }
 
     @Test
+    fun `an overdue replacement deadline cannot inherit the previous delivery`() {
+        val fixture = TimerDeliveryFixture()
+        fixture.execute()
+        fixture.runtime = fixture.runtime!!.copy(autoResumeAtMs = 1_700_000_010_000L)
+        fixture.action = { _, _, _, _, _ -> error("Unexpected replay") }
+        fixture.delayed.removeFirst().invoke()
+        assertEquals(listOf(PlaybackTimerAlarmProtocol.resultStale), fixture.outcomes)
+        assertEquals(1, fixture.ends)
+    }
+
+    @Test
     fun `a generation change during service startup prevents the queued action`() {
         val fixture = TimerDeliveryFixture()
         fixture.action = null

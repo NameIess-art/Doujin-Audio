@@ -4,6 +4,8 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show MethodChannel;
+import 'package:doujin_audio/core/platform/platform_channels.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -36,6 +38,8 @@ import 'package:doujin_audio/features/library/application/remote_library_control
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
+import 'package:doujin_audio/core/platform/windows_desktop_service.dart';
+import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:doujin_audio/core/network/webdav_client.dart';
 import 'package:doujin_audio/features/settings/presentation/about_page.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
@@ -339,6 +343,126 @@ void main() {
         Navigator.of(tester.element(find.byType(TopPageHeader))).pop();
         await tester.pumpAndSettle();
       }
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Windows output enumeration failure preserves the selection and allows refresh',
+    (tester) async {
+      const channel = MethodChannel(WindowsDesktopChannel.name);
+      final messenger = tester.binding.defaultBinaryMessenger;
+      var failed = true;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method != 'listAudioOutputs') return null;
+        return failed
+            ? {'ok': false, 'code': 'platform_error', 'message': 'CoreAudio'}
+            : {'ok': true, 'value': <Object>[]};
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      final harness = _settingsFixture();
+      await harness.settingsRepository.setWindowsAudioOutputDeviceId('wasapi/dac');
+      await tester.pumpWidget(harness.build(const SettingsTab(), overrides: [_windowsStorage]));
+      await tester.pumpAndSettle();
+      final i18n = harness.languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_playback')));
+      final tile = _byKey('windows_audio_output_device_tile');
+      await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(find.text(i18n.tr('windows_audio_output_error')), findsOneWidget);
+      await _tapAndSettle(tester, tile);
+      expect(find.text(i18n.tr('windows_audio_output_error')), findsWidgets);
+      expect(find.text(i18n.tr('windows_audio_output_empty')), findsNothing);
+      expect(find.text(i18n.tr('windows_audio_output_unavailable')), findsNothing);
+      failed = false;
+      await _tapAndSettle(tester, find.text(i18n.tr('windows_audio_output_refresh')));
+      expect(find.text(i18n.tr('windows_audio_output_empty')), findsOneWidget);
+      expect(find.text(i18n.tr('windows_audio_output_error')), findsNothing);
+      expect(harness.settingsRepository.windowsAudioOutputDeviceId, 'wasapi/dac');
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'closing Windows playback settings cancels a pending device deadline',
+    (tester) async {
+      final harness = _settingsFixture();
+      final pending = Completer<List<WindowsAudioOutputDevice>>();
+      await tester.pumpWidget(harness.build(const SettingsTab(), overrides: [
+        _windowsStorage,
+        windowsAudioOutputsProvider.overrideWith((_) => pending.future),
+      ]));
+      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, find.text(harness.languageProvider.tr('section_playback')));
+      expect(_byKey('windows_audio_output_device_tile'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+    },
+    variant: kWindowsPlatform,
+  );
+
+  testWidgets(
+    'Windows playback settings expose audio output picker, cache, and reconnect',
+    (tester) async {
+      const devices = [
+        WindowsAudioOutputDevice(
+          id: 'wasapi/{dac-1}',
+          name: 'USB DAC Headphones',
+          isHeadphone: true,
+          isDefault: true,
+        ),
+        WindowsAudioOutputDevice(
+          id: 'wasapi/{spk-2}',
+          name: 'Studio Monitors',
+          isHeadphone: false,
+          isDefault: false,
+        ),
+      ];
+      final harness = _settingsFixture();
+      await tester.pumpWidget(
+        harness.build(
+          const SettingsTab(),
+          overrides: [
+            _windowsStorage,
+            windowsAudioOutputsProvider.overrideWith((_) async => devices),
+          ],
+        ),
+      );
+      await tester.pumpAndSettle();
+      final i18n = harness.languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_playback')));
+
+      // Online playback cache toggle is visible on Windows.
+      expect(find.text(i18n.tr('asmr_playback_cache')), findsOneWidget);
+
+      // Headphone reconnect toggle is visible and saves on Windows.
+      final reconnect = _byKey('resume_on_headphone_reconnect_switch');
+      await Scrollable.ensureVisible(tester.element(reconnect), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(tester.widget<SwitchListTile>(reconnect).value, isFalse);
+      await _tapAndSettle(tester, reconnect);
+      expect(harness.settingsRepository.resumeOnHeadphoneReconnect, isTrue);
+
+      // Audio output device picker lists devices and persists selection.
+      final outputTile = _byKey('windows_audio_output_device_tile');
+      await Scrollable.ensureVisible(tester.element(outputTile), alignment: 0.5);
+      await tester.pumpAndSettle();
+      expect(
+        find.text(i18n.tr('windows_audio_output_system_default')),
+        findsOneWidget,
+      );
+      await _tapAndSettle(tester, outputTile);
+      expect(find.text('USB DAC Headphones'), findsOneWidget);
+      expect(find.text('Studio Monitors'), findsOneWidget);
+      await _tapAndSettle(
+        tester,
+        _byKey('windows_audio_output_wasapi/{dac-1}'),
+      );
+      expect(
+        harness.settingsRepository.windowsAudioOutputDeviceId,
+        'wasapi/{dac-1}',
+      );
+      expect(find.text('USB DAC Headphones'), findsOneWidget);
     },
     variant: kWindowsPlatform,
   );

@@ -567,6 +567,7 @@ final class _CapturingPlaybackBehaviorRepository
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   }) async {
     focusHistory.add(requestAudioFocus);
     if (focusHistory.length == 1) {

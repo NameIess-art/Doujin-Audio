@@ -115,30 +115,40 @@ ButtonStyle appTonalButtonStyle(
   double minWidth = AppControlMetrics.buttonMinWidth,
   double iconSize = AppControlMetrics.buttonIconSize,
   EdgeInsetsGeometry padding = AppControlMetrics.pillPadding,
+  Color? backgroundColor,
+  Color? foregroundColor,
+  TextStyle? textStyle,
   MaterialTapTargetSize? tapTargetSize,
 }) {
   final theme = Theme.of(context);
   final cs = theme.colorScheme;
+  final effectiveBackground = backgroundColor ?? cs.secondaryContainer;
   return appSurfaceButtonStyle(
     style: FilledButton.styleFrom(
       alignment: Alignment.center,
+      elevation: 0,
       minimumSize: Size(minWidth, minHeight),
       padding: padding,
       iconSize: iconSize,
+      visualDensity: VisualDensity.standard,
       tapTargetSize:
           tapTargetSize ?? AppControlMetrics.compactTapTargetSize(theme.platform),
       shape: const StadiumBorder(),
-      backgroundColor: cs.secondaryContainer,
-      foregroundColor: cs.onSecondaryContainer,
-      textStyle: theme.textTheme.labelLarge?.copyWith(
-        fontWeight: theme.platform == TargetPlatform.windows
-            ? FontWeight.w600
-            : FontWeight.w700,
-      ),
+      backgroundColor: effectiveBackground,
+      foregroundColor: foregroundColor ?? cs.onSecondaryContainer,
+      textStyle:
+          textStyle ??
+          theme.textTheme.labelLarge?.copyWith(
+            fontWeight: theme.platform == TargetPlatform.windows
+                ? FontWeight.w600
+                : FontWeight.w700,
+          ),
     ),
     colorScheme: cs,
     platform: theme.platform,
-    defaultBackgroundColor: cs.secondaryContainer,
+    defaultBackgroundColor: backgroundColor != null
+        ? cs.secondaryContainer
+        : effectiveBackground,
   );
 }
 

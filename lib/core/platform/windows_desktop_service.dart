@@ -7,6 +7,32 @@ import 'platform_channels.dart';
 import 'platform_method_client.dart';
 import 'windows_floating_player_geometry.dart';
 
+@immutable
+class WindowsAudioOutputDevice {
+  const WindowsAudioOutputDevice({
+    required this.id,
+    required this.name,
+    required this.isHeadphone,
+    required this.isDefault,
+  });
+
+  final String id;
+  final String name;
+  final bool isHeadphone;
+  final bool isDefault;
+
+  @override
+  bool operator ==(Object other) =>
+      other is WindowsAudioOutputDevice &&
+      other.id == id &&
+      other.name == name &&
+      other.isHeadphone == isHeadphone &&
+      other.isDefault == isDefault;
+
+  @override
+  int get hashCode => Object.hash(id, name, isHeadphone, isDefault);
+}
+
 /// Windows shell events enter the existing application runtime through this gateway.
 class WindowsDesktopService {
   WindowsDesktopService({MethodChannel? channel})
@@ -117,6 +143,38 @@ class WindowsDesktopService {
 
   Future<void> runWindowCommand(WindowsWindowCommand command) =>
       _channel.invokeMethod<void>('windowCommand', {'command': command.name});
+
+  static const audioOutputTimeout = Duration(seconds: 3);
+
+  Future<List<WindowsAudioOutputDevice>> listAudioOutputs() async {
+    final devices = await _readAudioOutputs();
+    if (devices == null) throw StateError('Audio output enumeration failed');
+    return devices;
+  }
+
+  Future<List<WindowsAudioOutputDevice>?> tryListAudioOutputs() =>
+      _readAudioOutputs().timeout(audioOutputTimeout, onTimeout: () => null);
+
+  Future<List<WindowsAudioOutputDevice>?> _readAudioOutputs() {
+    return PlatformMethodClient(_channel)
+        .invoke<List<WindowsAudioOutputDevice>>(
+          'listAudioOutputs',
+          decode: (value) => (value as List).map((entry) {
+            final map = entry as Map;
+            final id = (map['id'] as String).trim();
+            if (id.isEmpty || id == 'wasapi/') {
+              throw const FormatException('Missing audio device ID');
+            }
+            return WindowsAudioOutputDevice(
+              id: id.startsWith('wasapi/') ? id : 'wasapi/$id',
+              name: map['name'] as String,
+              isHeadphone: map['isHeadphone'] as bool,
+              isDefault: map['isDefault'] as bool,
+            );
+          }).toList(growable: false),
+        )
+        .then((result) => result.valueOrNull);
+  }
 
   Future<String?> headphoneOutput() async {
     final id = await PlatformMethodClient(_channel)

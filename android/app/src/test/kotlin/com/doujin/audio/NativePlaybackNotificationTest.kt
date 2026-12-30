@@ -537,8 +537,7 @@ class NativePlaybackNotificationTest {
                     repeatAll = true,
                     shuffle = false,
                     candidateUris = emptyList(),
-                    deferPlayerCreation = false,
-                    definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                    deferPlayerCreation = false
                 )
             )
             assertEquals(true, prepared["ok"])
@@ -768,8 +767,7 @@ class NativePlaybackNotificationTest {
                     shuffle = false,
                     candidateUris = emptyList(),
                     deferPlayerCreation = true,
-                    isTemporary = true,
-                    definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                    isTemporary = true
                 )
             )
             assertEquals(true, prepared["ok"])
@@ -928,8 +926,7 @@ class NativePlaybackNotificationTest {
                         repeatAll = false,
                         shuffle = false,
                         candidateUris = emptyList(),
-                        deferPlayerCreation = false,
-                        definitionRevision = NativePlaybackStateStore.sessionRevision(sessionId)
+                        deferPlayerCreation = false
                     )
                 )["ok"]
             )

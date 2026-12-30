@@ -21,6 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
 
+import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'support/runtime_test_models.dart';
 import 'package:doujin_audio/features/library/presentation/audio_detail_sheet.dart';
@@ -699,7 +700,6 @@ void main() {
     await tester.pumpAndSettle();
     final track = find.text('track.mp3');
     expect(track, findsOneWidget);
-    await _tapAndSettle(tester, track);
     await tester.tap(_byKey('asmr_download_start_button'));
     await tester.pump();
     expect(operations.started.isCompleted, isTrue);
@@ -2009,6 +2009,175 @@ void main() {
       await tester.pump();
       expect(find.text(i18n.tr('metadata_invalid_name')), findsOneWidget);
       expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'metadata comparison only exposes expandable ink control when truncated',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture = _detailFixture();
+      final longPreviousTitle = List<String>.filled(
+        18,
+        'VeryLongPreviousTitleSegment',
+      ).join(' ');
+      final existing =
+          AudioDetail.empty(
+            AudioDetailTarget.libraryRootFolder('/library/work'),
+          ).copyWith(
+            workTitle: longPreviousTitle,
+            circleName: 'Short Circle',
+          );
+      await tester.pumpWidget(
+        fixture.build(
+          DlsiteMetadataReviewPage(
+            detail: existing,
+            initialCandidates: [
+              DlsiteMetadata(
+                rjCode: 'RJ123456',
+                workTitle: 'Incoming Title',
+                circleName: 'Incoming Circle',
+                voiceActors: const [],
+                tags: const [],
+                releaseDate: DateTime(2024, 2, 29),
+                duration: const Duration(minutes: 2),
+                rating: 4,
+              ),
+            ],
+            onCompleted: (_) {},
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      final i18n = fixture.languageProvider;
+      final shortStatus = find.text(
+        i18n.tr('metadata_field_previous', {'value': 'Short Circle'}),
+      );
+      final longStatus = find.text(
+        i18n.tr('metadata_field_previous', {'value': longPreviousTitle}),
+      );
+      expect(shortStatus, findsOneWidget);
+      expect(longStatus, findsOneWidget);
+
+      // Non-truncated status stays plain text without an interactive button.
+      expect(
+        find.ancestor(of: shortStatus, matching: find.byType(AppEntryInkWell)),
+        findsNothing,
+      );
+
+      // Truncated status uses AppEntryInkWell with expand indicator and toggles.
+      final longControl = find.ancestor(
+        of: longStatus,
+        matching: find.byType(AppEntryInkWell),
+      );
+      expect(longControl, findsOneWidget);
+      expect(
+        find.descendant(
+          of: longControl,
+          matching: find.byIcon(Icons.expand_more_rounded),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.widget<Text>(longStatus).maxLines, 2);
+
+      await tester.ensureVisible(longControl);
+      expect(
+        tester.getSize(longControl).height,
+        greaterThanOrEqualTo(
+          AppControlMetrics.modalTileMinHeight(defaultTargetPlatform),
+        ),
+      );
+      await tester.tap(longControl);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(longStatus).maxLines, isNull);
+      expect(
+        find.descendant(
+          of: longControl,
+          matching: find.byIcon(Icons.expand_less_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      // Editing the current field must keep the expanded comparison open.
+      final titleField = find.byWidgetPredicate(
+        (widget) =>
+            widget is TextField &&
+            widget.decoration?.labelText == i18n.tr('audio_detail_work_title'),
+      );
+      await tester.enterText(titleField, 'Incoming Title Edited');
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(longStatus).maxLines, isNull);
+
+      await tester.tap(longControl);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(longStatus).maxLines, 2);
+      expect(tester.takeException(), isNull);
+    },
+  );
+
+  testWidgets(
+    'metadata comparison responds to accessibility text-scale truncation boundary',
+    (WidgetTester tester) async {
+      await tester.binding.setSurfaceSize(const Size(360, 1200));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      final fixture = _detailFixture();
+      // Fits within two lines at 1.0x text scale, overflows at 1.6x text scale.
+      const boundaryTitle = 'BoundaryTitle1234567890123456';
+      final existing = AudioDetail.empty(
+        AudioDetailTarget.libraryRootFolder('/library/work'),
+      ).copyWith(workTitle: boundaryTitle);
+      Widget buildAtScale(double scale, {bool boldText = false}) => MediaQuery(
+        data: MediaQueryData(
+          size: const Size(360, 1200),
+          textScaler: TextScaler.linear(scale),
+          boldText: boldText,
+        ),
+        child: fixture.build(
+          DlsiteMetadataReviewPage(
+            detail: existing,
+            initialCandidates: [
+              DlsiteMetadata(
+                rjCode: 'RJ123456',
+                workTitle: 'Incoming',
+                circleName: '',
+                voiceActors: const [],
+                tags: const [],
+                releaseDate: DateTime(2024, 2, 29),
+                duration: const Duration(minutes: 2),
+                rating: 4,
+              ),
+            ],
+            onCompleted: (_) {},
+          ),
+        ),
+      );
+
+      final i18n = fixture.languageProvider;
+      final statusText = find.text(
+        i18n.tr('metadata_field_previous', {'value': boundaryTitle}),
+      );
+
+      await tester.pumpWidget(buildAtScale(1.0));
+      await tester.pumpAndSettle();
+      expect(statusText, findsOneWidget);
+      expect(
+        find.ancestor(of: statusText, matching: find.byType(AppEntryInkWell)),
+        findsNothing,
+      );
+
+      await tester.pumpWidget(buildAtScale(1.6, boldText: true));
+      await tester.pumpAndSettle();
+      expect(statusText, findsOneWidget);
+      final control = find.ancestor(
+        of: statusText,
+        matching: find.byType(AppEntryInkWell),
+      );
+      expect(control, findsOneWidget);
+      await tester.tap(control);
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(statusText).maxLines, isNull);
     },
   );
 }

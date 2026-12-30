@@ -35,9 +35,13 @@ import 'package:doujin_audio/features/player/presentation/playlist/playlist_shar
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_panel.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_transport_controls.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_video_widgets.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_route.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_scaffold.dart';
 import 'package:doujin_audio/features/player/presentation/session_video_surface.dart';
 import 'package:doujin_audio/features/settings/application/settings_command_controller.dart';
 import 'package:doujin_audio/features/player/presentation/timer_tab.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -67,6 +71,241 @@ void main() {
   setUp(() {
     SharedPreferences.setMockInitialValues(const <String, Object>{});
   });
+
+  final searchPanel = find.byKey(const ValueKey('subtitle_search_panel'));
+  final searchField = find.byKey(const ValueKey('app_search_field'));
+
+  Future<void> openSearch(WidgetTester tester) async {
+    await tester.tap(
+      find.descendant(
+        of: find.byType(TimelineSubtitleView),
+        matching: find.byIcon(Icons.search_rounded),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(searchPanel, findsOneWidget);
+  }
+
+  SubtitleCue cue(int index, String text, [String? original]) => SubtitleCue(
+    start: Duration(seconds: index),
+    end: Duration(seconds: index + 1),
+    text: text,
+    originalText: original,
+  );
+
+  testWidgets(
+    'subtitle search narrows both languages and refreshes on replacement',
+    (tester) async {
+      final seeks = <Duration>[];
+      final cues = ValueNotifier([
+        cue(0, 'Bee'),
+        cue(1, 'Cat'),
+        cue(2, 'Dog', 'BEAR'),
+      ]);
+      addTearDown(cues.dispose);
+      await tester.pumpWidget(
+        _fixture().build(
+          ValueListenableBuilder<List<SubtitleCue>>(
+            valueListenable: cues,
+            builder: (_, value, _) => TimelineSubtitleView(
+              cues: value,
+              onSeek: (position) async => seeks.add(position),
+            ),
+          ),
+        ),
+      );
+      await openSearch(tester);
+      final results = find.descendant(
+        of: searchPanel,
+        matching: find.byType(ListTile),
+      );
+      await tester.enterText(searchField, 'Be');
+      await tester.pump();
+      expect(results, findsNWidgets(2));
+      await tester.enterText(searchField, ' beA ');
+      await tester.pump();
+      expect(results, findsOneWidget);
+      expect(
+        find.descendant(
+          of: results,
+          matching: find.text('BEAR', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      cues.value = [cue(8, 'Beach')];
+      await tester.pump();
+      expect(results, findsOneWidget);
+      expect(
+        find.descendant(
+          of: results,
+          matching: find.text('Beach', findRichText: true),
+        ),
+        findsOneWidget,
+      );
+      await tester.tap(results);
+      await tester.pumpAndSettle();
+      expect(seeks, [const Duration(seconds: 8)]);
+      expect(searchPanel, findsNothing);
+    },
+  );
+
+  testWidgets(
+    'long subtitle search debounces and cancels on clear and replacement',
+    (tester) async {
+      final cues = ValueNotifier(List.generate(1000, (i) => cue(i, 'Line $i')));
+      addTearDown(cues.dispose);
+      await tester.pumpWidget(
+        _fixture().build(
+          ValueListenableBuilder<List<SubtitleCue>>(
+            valueListenable: cues,
+            builder: (_, value, _) =>
+                TimelineSubtitleView(cues: value, onSeek: (_) async {}),
+          ),
+        ),
+      );
+      await openSearch(tester);
+      String? count() => tester
+          .widget<Text>(
+            find.byKey(const ValueKey('subtitle_search_match_count')),
+          )
+          .data;
+      await tester.enterText(searchField, 'Line 9');
+      await tester.pump(const Duration(milliseconds: 80));
+      expect(count(), '1000');
+      await tester.enterText(searchField, 'Line 99');
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(count(), '1000');
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(count(), '11');
+      await tester.enterText(searchField, 'Line 999');
+      await tester.enterText(searchField, '');
+      await tester.pump();
+      expect(count(), '1000');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(count(), '1000');
+      await tester.enterText(searchField, 'new');
+      cues.value = [cue(3, 'new')];
+      await tester.pump();
+      expect(count(), '1');
+      await tester.enterText(searchField, 'other');
+      await tester.pump(const Duration(milliseconds: 200));
+      expect(count(), '0');
+    },
+  );
+
+  testWidgets(
+    'covered timeline stays still until search returns to the latest cue',
+    (tester) async {
+      final index = ValueNotifier(4);
+      addTearDown(index.dispose);
+      await tester.pumpWidget(
+        _fixture().build(
+          TimelineSubtitleView(
+            cues: List.generate(300, (i) => cue(i, 'Line $i')),
+            playbackSubtitleIndexListenable: index,
+            onSeek: (_) async {},
+          ),
+        ),
+      );
+      await openSearch(tester);
+      final dynamic state = tester.state(find.byType(TimelineSubtitleView));
+      final position = tester
+          .state<ScrollableState>(
+            find.descendant(
+              of: find.byKey(const ValueKey('subtitle_timeline_list')),
+              matching: find.byType(Scrollable),
+            ),
+          )
+          .position;
+      final offset = position.pixels;
+      final measured = state.debugMeasuredCueCount;
+      for (final next in [8, 100, 245]) {
+        index.value = next;
+        await tester.pumpAndSettle();
+        expect(state.debugFocusedIndex, 4);
+        expect(state.debugMeasuredCueCount, measured);
+        expect(position.pixels, offset);
+      }
+      await tester.tap(
+        find.byKey(const ValueKey('subtitle_search_close_button')),
+      );
+      await tester.pumpAndSettle();
+      expect(state.debugFocusedIndex, 245);
+      expect(
+        tester
+            .getCenter(find.byKey(const ValueKey('subtitle_timeline_cue_245')))
+            .dy,
+        closeTo(
+          tester
+              .getCenter(
+                find.byKey(const ValueKey('subtitle_timeline_viewport')),
+              )
+              .dy,
+          1,
+        ),
+      );
+    },
+    variant: kBothPlatforms,
+  );
+
+  for (final customRoute in [true, false]) {
+    testWidgets(
+      'Back and Escape dismiss search before detail (custom route $customRoute)',
+      (tester) async {
+        final fixture = _fixture();
+        final track = _musicTrack('Track', '/music/track.mp3');
+        fixture.library.addTracks([track], persist: false);
+        final session = fixture.playback.createTrackSession(track)
+          ..loadedPath = track.path;
+        addTearDown(session.shutdown);
+        fixture.playback.publishSessionState(session.id);
+        final subtitles = PlaybackSubtitleService(
+          trackResolver: fixture.library.trackByPath,
+          subtitleLoader: (_, _) async => SubtitleTrack(
+            sourcePath: '/music/track.srt',
+            cues: [cue(0, 'First')],
+          ),
+        );
+        addTearDown(subtitles.dispose);
+        await tester.runAsync(() => subtitles.load(track.path));
+        await tester.pumpWidget(
+          fixture.build(const Text('home'), subtitleService: subtitles),
+        );
+        final navigator = Navigator.of(tester.element(find.text('home')));
+        final route = customRoute
+            ? buildSessionDetailRoute(sessionId: session.id)
+            : MaterialPageRoute<void>(
+                builder: (_) => SessionDetailPage(sessionId: session.id),
+              );
+        unawaited(navigator.push(route));
+        await tester.pumpAndSettle();
+        await openSearch(tester);
+        final segments = tester
+            .widget<SessionDetailScaffold>(find.byType(SessionDetailScaffold))
+            .segmentPanelExpandedNotifier;
+        segments.value = true;
+        FocusManager.instance.primaryFocus?.unfocus();
+        await tester.pumpAndSettle();
+        if (defaultTargetPlatform == TargetPlatform.windows) {
+          await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+        } else {
+          await tester.binding.handlePopRoute();
+        }
+        await tester.pumpAndSettle();
+        expect(searchPanel, findsNothing);
+        expect(route.isCurrent, isTrue);
+        expect(find.byType(SessionDetailPage), findsOneWidget);
+        expect(route.willHandlePopInternally, isFalse);
+        expect(segments.value, isTrue);
+        await tester.binding.handlePopRoute();
+        await tester.pumpAndSettle();
+        expect(segments.value, isFalse);
+        expect(route.isCurrent, isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+      },
+      variant: kBothPlatforms,
+    );
+  }
 
   testWidgets(
     'bilingual timeline shows the original once above the translation',
@@ -2227,6 +2466,7 @@ class _AcceptingPlaybackRepository extends NativePlaybackRepository {
     required bool resumeAfterTransientAudioFocusGain,
     bool softTransitionFade = false,
     bool resumeOnHeadphoneReconnect = false,
+    String? audioOutputDeviceId,
   }) async => const NativeSuccess();
 
   @override

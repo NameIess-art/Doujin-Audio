@@ -68,9 +68,13 @@ internal class PlaybackTimerCommandDelivery(
         autoResumeAttempt: Int,
         attempt: Int,
         knownState: StoredPlaybackTimerRuntimeState?,
-        complete: (String) -> Unit
+        complete: (String) -> Unit,
+        deadlineMs: Long? = knownState?.autoResumeAtMs
     ) {
-        if (!isCurrent(action, generation, knownState)) {
+        fun stillDue(state: StoredPlaybackTimerRuntimeState?) =
+            isCurrent(action, generation, state) &&
+                (action != PlaybackTimerAlarmProtocol.actionAutoResume || state?.autoResumeAtMs == deadlineMs)
+        if (!stillDue(knownState)) {
             complete(PlaybackTimerAlarmProtocol.resultStale)
             return
         }
@@ -85,7 +89,7 @@ internal class PlaybackTimerCommandDelivery(
             postDelayed(
                 {
                     loadRuntimeStateAsync { latest ->
-                        deliverToService(action, generation, autoResumeAttempt, attempt + 1, latest, complete)
+                        deliverToService(action, generation, autoResumeAttempt, attempt + 1, latest, complete, deadlineMs)
                     }
                 },
                 serviceDeliveryRetryDelayMs
@@ -96,7 +100,7 @@ internal class PlaybackTimerCommandDelivery(
             // Use the live state on the service thread. An async read can be
             // superseded before its main-thread reply is delivered.
             val latestState = loadRuntimeState()
-            if (!isCurrent(action, generation, latestState)) {
+            if (!stillDue(latestState)) {
                 complete(PlaybackTimerAlarmProtocol.resultStale)
                 return
             }

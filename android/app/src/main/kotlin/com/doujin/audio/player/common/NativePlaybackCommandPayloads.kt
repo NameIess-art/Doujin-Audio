@@ -29,7 +29,7 @@ internal data class NativePrepareSessionArguments(
     val deferPlayerCreation: Boolean,
     val isTemporary: Boolean = false,
     val preparedQueue: NativePlaybackQueue? = null,
-    val definitionRevision: Long = 0L,
+    val preparationGeneration: Long = 0L,
     val reuseExistingQueue: Boolean = false,
     val explicitPath: String? = null
 ) {

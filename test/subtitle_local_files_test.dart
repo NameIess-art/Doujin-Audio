@@ -593,6 +593,97 @@ void main() {
       );
     },
   );
+
+  test(
+    'transient custom subtitle read failure preserves selected file while confirmed absence clears it',
+    () async {
+      final dir = await createTempTestDir('subtitle_transient_');
+      final audio = await File(path.join(dir.path, 'track.mp3')).create();
+      final customSub = await File(
+        path.join(dir.path, 'custom.lrc'),
+      ).writeAsString('[00:01.00]hello');
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'subtitle_custom_paths': <String>[
+          jsonEncode(<String, String>{
+            'track': audio.path,
+            'path': customSub.path,
+          }),
+        ],
+      });
+
+      final gateway = _FlakySubtitleReadGateway()..failRead = true;
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        fileCacheGateway: gateway,
+      );
+      addTearDown(service.dispose);
+
+      // Transient I/O failure must NOT clear the user's persisted selection.
+      expect(await service.load(audio.path), isNull);
+      expect(service.customPathFor(audio.path), customSub.path);
+
+      // Recovery read succeeds once transient error clears.
+      gateway.failRead = false;
+      final loaded = await service.loadForEditing(audio.path);
+      expect(loaded?.cues.single.text, 'hello');
+
+      // Confirmed file deletion DOES clear the stale custom selection.
+      await customSub.delete();
+      expect(await service.loadForEditing(audio.path), isNull);
+      expect(service.customPathFor(audio.path), isNull);
+    },
+  );
+
+  test(
+    'inaccessible SAF custom subtitle returning null existence preserves selection',
+    () async {
+      const audioUri = 'content://com.example.docs/tree/work/document/track.mp3';
+      const subUri = 'content://com.example.docs/tree/work/document/custom.lrc';
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'subtitle_custom_paths': <String>[
+          jsonEncode(<String, String>{'track': audioUri, 'path': subUri}),
+        ],
+      });
+
+      final gateway = _SafInaccessibleSubtitleGateway();
+      final service = PlaybackSubtitleService(
+        trackResolver: (_) => null,
+        fileCacheGateway: gateway,
+      );
+      addTearDown(service.dispose);
+
+      // Provider returns null bytes and null (indeterminate) existence -> keep selection.
+      expect(await service.load(audioUri), isNull);
+      expect(service.customPathFor(audioUri), subUri);
+
+      // Once provider confirms absence (false), stale selection is cleared.
+      gateway.existence = false;
+      expect(await service.loadForEditing(audioUri), isNull);
+      expect(service.customPathFor(audioUri), isNull);
+    },
+  );
+}
+
+class _SafInaccessibleSubtitleGateway extends FileCachePlatformGateway {
+  bool? existence;
+
+  @override
+  Future<Uint8List?> readDocumentBytes(String filePath) async => null;
+
+  @override
+  Future<bool?> documentPathExistence(String path) async => existence;
+}
+
+class _FlakySubtitleReadGateway extends FileCachePlatformGateway {
+  bool failRead = false;
+
+  @override
+  Future<Uint8List?> readDocumentBytes(String filePath) async {
+    if (failRead) throw const FileSystemException('transient read error');
+    final file = File(filePath);
+    if (!await file.exists()) return null;
+    return file.readAsBytes();
+  }
 }
 
 class _FailedMoveGateway extends FileCachePlatformGateway {

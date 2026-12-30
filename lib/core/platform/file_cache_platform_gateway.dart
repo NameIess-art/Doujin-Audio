@@ -1351,10 +1351,10 @@ class FileCachePlatformGateway {
     decode: CoverImageReference.fromPlatformValue,
   );
 
-  Future<bool?> documentPathExistence(String path) => _invokeAndroid<bool>(
+  Future<bool?> documentPathExistence(String path) => _invokeAndroid<bool?>(
     FileCacheMethod.documentPathExists,
     arguments: <String, Object?>{'path': path},
-    decode: (value) => value as bool,
+    decode: (value) => value as bool?,
   );
 
   Future<bool> documentPathExists(String path) async =>

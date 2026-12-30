@@ -3,6 +3,7 @@ import 'dart:collection';
 import 'dart:io';
 import 'dart:isolate';
 
+import 'package:meta/meta.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
 
@@ -1019,6 +1020,7 @@ class SqliteDatabase extends SqliteExecutor {
   }
 
   Future<_IsolateSqliteWorker> _acquireReadWorker() async {
+    _readWorkers.removeWhere((worker) => worker.isTerminated);
     // Prefer an idle existing worker first.
     _IsolateSqliteWorker? leastBusy;
     for (final worker in _readWorkers) {
@@ -1153,6 +1155,15 @@ class SqliteDatabase extends SqliteExecutor {
     _writerDrained = null;
   }
 
+  /// Terminates background worker isolates immediately for regression testing.
+  @visibleForTesting
+  void terminateWorkersForTest() {
+    _writer?.killForTest();
+    for (final worker in _readWorkers) {
+      worker.killForTest();
+    }
+  }
+
   void _ensureOpen() {
     if (_isClosed) {
       throw const DatabaseException('Database is closed');
@@ -1245,19 +1256,43 @@ class SqliteDatabase extends SqliteExecutor {
 // ---------------------------------------------------------------------------
 
 class _IsolateSqliteWorker {
-  _IsolateSqliteWorker._(this._sendPort, this._receivePort, this._exitDone) {
+  _IsolateSqliteWorker._(
+    this._isolate,
+    this._sendPort,
+    this._receivePort,
+    this._exitDone,
+    this._errorPort,
+    this._exitPort,
+  ) {
     _receivePort.listen(_onMessage);
   }
 
+  final Isolate _isolate;
   final SendPort _sendPort;
   final ReceivePort _receivePort;
   final Future<void> _exitDone;
+  final ReceivePort _errorPort;
+  final ReceivePort _exitPort;
   final Map<int, Completer<Object?>> _pending = <int, Completer<Object?>>{};
   int _nextId = 1;
   int _inFlight = 0;
   bool _closed = false;
+  bool _terminated = false;
+  DatabaseException? _terminalError;
 
   int get inFlight => _inFlight;
+  bool get isTerminated => _terminated;
+
+  void killForTest() {
+    _isolate.kill(priority: Isolate.immediate);
+  }
+
+  static DatabaseException _formatIsolateError(Object? message) {
+    if (message is List && message.isNotEmpty) {
+      return DatabaseException('SQLite worker isolate crashed: ${message.first}');
+    }
+    return DatabaseException('SQLite worker isolate crashed: $message');
+  }
 
   static Future<_IsolateSqliteWorker> spawn({
     required String path,
@@ -1267,12 +1302,43 @@ class _IsolateSqliteWorker {
   }) async {
     final readyPort = ReceivePort();
     final exitPort = ReceivePort();
-    final exitDone = exitPort.first.then((_) {
+    final errorPort = ReceivePort();
+    final readyCompleter = Completer<Object?>();
+    final exitCompleter = Completer<void>();
+    _IsolateSqliteWorker? worker;
+    DatabaseException? pendingFailure;
+
+    readyPort.listen((message) {
+      if (!readyCompleter.isCompleted) {
+        readyCompleter.complete(message);
+      }
+    });
+    errorPort.listen((message) {
+      final error = _formatIsolateError(message);
+      pendingFailure ??= error;
+      if (!readyCompleter.isCompleted) {
+        readyCompleter.completeError(error);
+      }
+      worker?._handleTerminalFailure(error);
+    });
+    exitPort.listen((_) {
+      if (!exitCompleter.isCompleted) {
+        exitCompleter.complete();
+      }
+      final error =
+          pendingFailure ??
+          const DatabaseException('SQLite worker isolate exited unexpectedly');
+      if (!readyCompleter.isCompleted) {
+        readyCompleter.completeError(error);
+      }
+      worker?._handleTerminalFailure(error);
+      errorPort.close();
       exitPort.close();
     });
 
+    late final Isolate isolate;
     try {
-      await Isolate.spawn<_WorkerBootstrap>(
+      isolate = await Isolate.spawn<_WorkerBootstrap>(
         _sqliteWorkerMain,
         _WorkerBootstrap(
           replyPort: readyPort.sendPort,
@@ -1282,23 +1348,44 @@ class _IsolateSqliteWorker {
           mmapSizeBytes: mmapSizeBytes,
         ),
         onExit: exitPort.sendPort,
+        onError: errorPort.sendPort,
         debugName: readOnly ? 'sqlite_wal_reader' : 'sqlite_wal_writer',
       );
     } catch (_) {
       readyPort.close();
+      errorPort.close();
       exitPort.close();
       rethrow;
     }
 
-    final firstMessage = await readyPort.first;
-    readyPort.close();
+    final Object? firstMessage;
+    try {
+      firstMessage = await readyCompleter.future;
+    } finally {
+      readyPort.close();
+    }
     if (firstMessage is _WorkerError) {
-      await exitDone;
+      await exitCompleter.future;
       throw firstMessage.toException();
     }
     final commandPort = firstMessage as SendPort;
     final responsePort = ReceivePort();
-    return _IsolateSqliteWorker._(commandPort, responsePort, exitDone);
+    worker = _IsolateSqliteWorker._(
+      isolate,
+      commandPort,
+      responsePort,
+      exitCompleter.future,
+      errorPort,
+      exitPort,
+    );
+    if (exitCompleter.isCompleted || pendingFailure != null) {
+      final error =
+          pendingFailure ??
+          const DatabaseException('SQLite worker isolate exited unexpectedly');
+      worker._handleTerminalFailure(error);
+      throw error;
+    }
+    return worker;
   }
 
   Future<List<Map<String, Object?>>> rawQuery(
@@ -1362,6 +1449,16 @@ class _IsolateSqliteWorker {
   }
 
   Future<void> close({bool runOptimize = false}) async {
+    if (_terminated) {
+      _closed = true;
+      _receivePort.close();
+      // Keep _exitPort open until _exitDone completes so an error arriving
+      // before isolate exit can never orphan _exitDone and deadlock close().
+      await _exitDone;
+      _errorPort.close();
+      _exitPort.close();
+      return;
+    }
     if (_closed) {
       await _exitDone;
       return;
@@ -1370,14 +1467,22 @@ class _IsolateSqliteWorker {
     try {
       await _send(_CloseRequest(runOptimize: runOptimize), allowWhileClosing: true);
     } catch (_) {
-      // Worker may already have exited.
+      // Worker may already have exited or crashed mid-close.
     } finally {
       _receivePort.close();
       await _exitDone;
+      _errorPort.close();
+      _exitPort.close();
     }
   }
 
   Future<Object?> _send(Object payload, {bool allowWhileClosing = false}) {
+    if (_terminated) {
+      return Future<Object?>.error(
+        _terminalError ??
+            const DatabaseException('SQLite worker isolate exited unexpectedly'),
+      );
+    }
     if (_closed && !allowWhileClosing) {
       return Future<Object?>.error(const DatabaseException('Database is closed'));
     }
@@ -1389,11 +1494,26 @@ class _IsolateSqliteWorker {
     return completer.future;
   }
 
+  void _handleTerminalFailure(DatabaseException error) {
+    if (_terminated) return;
+    _terminated = true;
+    _terminalError ??= error;
+    _inFlight = 0;
+    final pending = List<Completer<Object?>>.of(_pending.values);
+    _pending.clear();
+    _receivePort.close();
+    for (final completer in pending) {
+      if (!completer.isCompleted) {
+        completer.completeError(_terminalError!);
+      }
+    }
+  }
+
   void _onMessage(Object? message) {
     if (message is! _WorkerResponse) return;
     final completer = _pending.remove(message.id);
-    _inFlight--;
-    if (completer == null) return;
+    if (_inFlight > 0) _inFlight--;
+    if (completer == null || completer.isCompleted) return;
     if (message.error != null) {
       completer.completeError(message.error!.toException());
     } else {

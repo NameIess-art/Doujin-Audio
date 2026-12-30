@@ -695,7 +695,7 @@ void main() {
           );
         }
         final cardRect = tester.getRect(find.byType(AsmrDownloadTaskCard));
-        final cardPadding = AppControlMetrics.cardContentPadding;
+        const cardPadding = AppControlMetrics.cardContentPadding;
         for (final textRect in [statusRect, sizeRect]) {
           expect(
             textRect.left,

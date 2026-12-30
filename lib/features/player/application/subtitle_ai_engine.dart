@@ -1725,20 +1725,27 @@ class _NativeWhisperRuntime {
       Pointer<Void> Function(Pointer<Uint8>, Pointer<Void>),
       Pointer<Void> Function(Pointer<Uint8>, Pointer<Void>)
     >('whisper_init_from_file_with_params_by_ref');
+    final whisperFree = lib.lookupFunction<
+      Void Function(Pointer<Void>),
+      void Function(Pointer<Void>)
+    >('whisper_free');
 
     final encodedPath = utf8.encode(modelPath);
     final pathPtr = mallocFn(encodedPath.length + 1).cast<Uint8>();
     if (pathPtr == nullptr) {
       throw StateError('Failed to allocate native model path');
     }
-    if (encodedPath.isNotEmpty) {
-      pathPtr.asTypedList(encodedPath.length).setAll(0, encodedPath);
-    }
-    pathPtr[encodedPath.length] = 0;
-
-    final ctxParams = defaultCtxParams();
+    Pointer<Void> ctxParams = nullptr;
     Pointer<Void> ctx = nullptr;
     try {
+      if (encodedPath.isNotEmpty) {
+        pathPtr.asTypedList(encodedPath.length).setAll(0, encodedPath);
+      }
+      pathPtr[encodedPath.length] = 0;
+      ctxParams = defaultCtxParams();
+      if (ctxParams == nullptr) {
+        throw StateError('Failed to allocate Whisper context params');
+      }
       ctx = initByRef(pathPtr, ctxParams);
     } finally {
       if (ctxParams != nullptr) freeCtxParams(ctxParams);
@@ -1747,7 +1754,12 @@ class _NativeWhisperRuntime {
     if (ctx == nullptr) {
       throw StateError('Failed to load Whisper model: $modelPath');
     }
-    return _NativeWhisperRuntime._(lib: lib, crt: crt, ctx: ctx);
+    try {
+      return _NativeWhisperRuntime._(lib: lib, crt: crt, ctx: ctx);
+    } catch (_) {
+      whisperFree(ctx);
+      rethrow;
+    }
   }
 
   factory _NativeWhisperRuntime.openSession(
@@ -1771,6 +1783,10 @@ class _NativeWhisperRuntime {
       Pointer<Void> Function(Pointer<Uint8>, Pointer<Uint8>, Int32),
       Pointer<Void> Function(Pointer<Uint8>, Pointer<Uint8>, int)
     >('crispasr_session_open_explicit');
+    final sessionClose = lib.lookupFunction<
+      Void Function(Pointer<Void>),
+      void Function(Pointer<Void>)
+    >('crispasr_session_close');
 
     final encodedPath = utf8.encode(modelPath);
     final encodedBackend = utf8.encode(backend);
@@ -1781,17 +1797,16 @@ class _NativeWhisperRuntime {
       if (backendPtr != nullptr) freeFn(backendPtr.cast());
       throw StateError('Failed to allocate native session open arguments');
     }
-    if (encodedPath.isNotEmpty) {
-      pathPtr.asTypedList(encodedPath.length).setAll(0, encodedPath);
-    }
-    pathPtr[encodedPath.length] = 0;
-    if (encodedBackend.isNotEmpty) {
-      backendPtr.asTypedList(encodedBackend.length).setAll(0, encodedBackend);
-    }
-    backendPtr[encodedBackend.length] = 0;
-
     Pointer<Void> session = nullptr;
     try {
+      if (encodedPath.isNotEmpty) {
+        pathPtr.asTypedList(encodedPath.length).setAll(0, encodedPath);
+      }
+      pathPtr[encodedPath.length] = 0;
+      if (encodedBackend.isNotEmpty) {
+        backendPtr.asTypedList(encodedBackend.length).setAll(0, encodedBackend);
+      }
+      backendPtr[encodedBackend.length] = 0;
       session = openExplicit(pathPtr, backendPtr, nThreads);
     } finally {
       freeFn(pathPtr.cast());
@@ -1800,7 +1815,12 @@ class _NativeWhisperRuntime {
     if (session == nullptr) {
       throw StateError('Failed to open ASR session ($backend): $modelPath');
     }
-    return _NativeWhisperRuntime._(lib: lib, crt: crt, session: session);
+    try {
+      return _NativeWhisperRuntime._(lib: lib, crt: crt, session: session);
+    } catch (_) {
+      sessionClose(session);
+      rethrow;
+    }
   }
 
   final Pointer<Void> _ctx;
@@ -1893,16 +1913,16 @@ class _NativeWhisperRuntime {
     if (pcm.isEmpty) return const <AsrVadSpan>[];
     final samples = _malloc(pcm.length * sizeOf<Float>()).cast<Float>();
     if (samples == nullptr) throw StateError('Native PCM allocation failed');
-    samples.asTypedList(pcm.length).setAll(0, pcm);
-    final modelPtr = _allocCString(modelPath);
-    final outPtr = _malloc(sizeOf<Pointer<Float>>()).cast<Pointer<Float>>();
-    if (outPtr == nullptr) {
-      _free(modelPtr.cast());
-      _free(samples.cast());
-      throw StateError('Native VAD pointer allocation failed');
-    }
-    outPtr.value = nullptr;
+    Pointer<Uint8> modelPtr = nullptr;
+    Pointer<Pointer<Float>> outPtr = nullptr;
     try {
+      samples.asTypedList(pcm.length).setAll(0, pcm);
+      modelPtr = _allocCString(modelPath);
+      outPtr = _malloc(sizeOf<Pointer<Float>>()).cast<Pointer<Float>>();
+      if (outPtr == nullptr) {
+        throw StateError('Native VAD pointer allocation failed');
+      }
+      outPtr.value = nullptr;
       final count = _vadSlices(
         modelPtr,
         samples,
@@ -1931,8 +1951,8 @@ class _NativeWhisperRuntime {
         _vadFree(data);
       }
     } finally {
-      _free(outPtr.cast());
-      _free(modelPtr.cast());
+      if (outPtr != nullptr) _free(outPtr.cast());
+      if (modelPtr != nullptr) _free(modelPtr.cast());
       _free(samples.cast());
     }
   }
@@ -1954,14 +1974,15 @@ class _NativeWhisperRuntime {
     }
     final samples = _malloc(pcm.length * sizeOf<Float>()).cast<Float>();
     if (samples == nullptr) throw StateError('Native PCM allocation failed');
-    samples.asTypedList(pcm.length).setAll(0, pcm);
-    final params = _defaultFullParams!(0);
-    if (params == nullptr) {
-      _free(samples.cast());
-      throw StateError('Whisper params allocation failed');
-    }
-    final langPtr = _allocCString(language.isEmpty ? 'auto' : language);
+    Pointer<Void> params = nullptr;
+    Pointer<Uint8> langPtr = nullptr;
     try {
+      samples.asTypedList(pcm.length).setAll(0, pcm);
+      params = _defaultFullParams!(0);
+      if (params == nullptr) {
+        throw StateError('Whisper params allocation failed');
+      }
+      langPtr = _allocCString(language.isEmpty ? 'auto' : language);
       _setPrintRealtime!(params, 0);
       _setPrintProgress!(params, 0);
       _setPrintTimestamps!(params, 0);
@@ -2012,8 +2033,8 @@ class _NativeWhisperRuntime {
       }
       return segments;
     } finally {
-      _freeFullParams!(params);
-      _free(langPtr.cast());
+      if (params != nullptr) _freeFullParams!(params);
+      if (langPtr != nullptr) _free(langPtr.cast());
       _free(samples.cast());
     }
   }
@@ -2025,13 +2046,14 @@ class _NativeWhisperRuntime {
   }) {
     final samples = _malloc(pcm.length * sizeOf<Float>()).cast<Float>();
     if (samples == nullptr) throw StateError('Native PCM allocation failed');
-    samples.asTypedList(pcm.length).setAll(0, pcm);
-    final langPtr = _allocCString(language.isEmpty ? 'auto' : language);
+    Pointer<Uint8> langPtr = nullptr;
     Pointer<Void> res = nullptr;
     try {
+      samples.asTypedList(pcm.length).setAll(0, pcm);
+      langPtr = _allocCString(language.isEmpty ? 'auto' : language);
       res = _sessionTranscribeLang!(_session, samples, pcm.length, langPtr);
     } finally {
-      _free(langPtr.cast());
+      if (langPtr != nullptr) _free(langPtr.cast());
       _free(samples.cast());
     }
     if (res == nullptr) {

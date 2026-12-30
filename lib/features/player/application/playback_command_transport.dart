@@ -52,9 +52,8 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
       await _timerFacade.armTrackStopBeforePlayback(session);
       if (!_isSessionCommandCurrent(session, token)) return false;
 
-      // A cold timer restore has only a local definition. Prepare it before
-      // applying the fade so its first audible play is already muted.
-      if (initialFadeMultiplier != null) {
+      final atomicFade = _nativePlaybackRepository.supportsInitialPlayFade;
+      if (initialFadeMultiplier != null && !atomicFade) {
         final fade = await _nativePlaybackRepository.setFadeMultiplier(
           session.id,
           initialFadeMultiplier,
@@ -75,10 +74,16 @@ extension PlaybackCommandTransport on PlaybackCommandCoordinator {
           return false;
         }
       }
-      final playResult = await _nativePlaybackRepository.play(
-        session.id,
-        transportCommandId: generation,
-      );
+      final playResult = initialFadeMultiplier == null || !atomicFade
+          ? await _nativePlaybackRepository.play(
+              session.id,
+              transportCommandId: generation,
+            )
+          : await _nativePlaybackRepository.playWithInitialFade(
+              session.id,
+              transportCommandId: generation,
+              initialFadeMultiplier: initialFadeMultiplier,
+            );
       if (!_isSessionCommandCurrent(session, token)) {
         return false;
       }

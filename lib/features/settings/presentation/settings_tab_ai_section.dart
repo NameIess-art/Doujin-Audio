@@ -801,7 +801,6 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                       borderRadius: AppRadius.borderCard,
                     ),
                     title: Text(i18n.tr('translation_fallback_google')),
-                    subtitle: Text(i18n.tr('translation_fallback_google_desc')),
                     value: _fallbackToGoogle,
                     onChanged: _saving
                         ? null

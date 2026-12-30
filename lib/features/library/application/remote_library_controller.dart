@@ -136,7 +136,10 @@ class RemoteLibraryController extends ChangeNotifier {
       WebDavMediaSourceAdapter();
 
   final List<RemoteMediaSource> _sources = <RemoteMediaSource>[];
-  Future<void> _sourceSaveTail = Future<void>.value();
+  Future<void> _sourceMutationTail = Future<void>.value();
+  final _removedSourceIds = <String>{};
+  final _catalogRevisions = <String, int>{};
+  final _pinRevisions = <String, int>{};
   final _sourcePinTails = <String, Future<void>>{};
   final Set<String> _pendingSourceRemovals = <String>{};
   List<RemoteMediaSource> _sourcesView = const <RemoteMediaSource>[];
@@ -664,7 +667,7 @@ class RemoteLibraryController extends ChangeNotifier {
   }) async {
     await initialize();
     final baseUri = _normalizeSourceBaseUri(baseUrl, type);
-    return _queueSourceSave(
+    return _queueSourceMutation(
       () => _saveSource(
         id: id,
         type: type,
@@ -679,10 +682,10 @@ class RemoteLibraryController extends ChangeNotifier {
     );
   }
 
-  Future<T> _queueSourceSave<T>(Future<T> Function() save) async {
-    final previousSave = _sourceSaveTail;
+  Future<T> _queueSourceMutation<T>(Future<T> Function() save) async {
+    final previousSave = _sourceMutationTail;
     final finished = Completer<void>();
-    _sourceSaveTail = finished.future;
+    _sourceMutationTail = finished.future;
     await previousSave;
     try {
       if (_disposed) throw StateError('Remote library closed');
@@ -708,6 +711,13 @@ class RemoteLibraryController extends ChangeNotifier {
     _LanInfo? pairingCandidate,
   }) async {
     final sourceId = (id != null && id.isNotEmpty) ? id : _generateId();
+    final original = sourceById(sourceId);
+    bool isCurrent() =>
+        !_disposed &&
+        !_removedSourceIds.contains(sourceId) &&
+        !_pendingSourceRemovals.contains(sourceId) &&
+        sourceById(sourceId)?.createdAtMs == original?.createdAtMs;
+    if (!isCurrent()) throw StateError('Source removed');
     final endpoint = _sourceEndpoint(baseUri);
     final matchingType = _sources
         .where((source) => source.id != sourceId && source.type == type)
@@ -779,6 +789,7 @@ class RemoteLibraryController extends ChangeNotifier {
         throw const HttpException('remote_source_unauthorized');
       }
     }
+    if (!isCurrent()) throw StateError('Source changed during pairing');
     final secretReadUnresolved = _secretReadFailedSourceIds.contains(sourceId);
     final String? effectiveSecret;
     var secretWritten = false;
@@ -796,6 +807,13 @@ class RemoteLibraryController extends ChangeNotifier {
       effectiveSecret = previousSecret;
     }
 
+    if (!isCurrent()) {
+      if (secretWritten) {
+        await _writeSecret(_remoteSourceSecretKey(sourceId), previousSecret);
+        if (secretReadUnresolved) _secretReadFailedSourceIds.add(sourceId);
+      }
+      throw StateError('Source changed during credential update');
+    }
     final existingIndex = _sources.indexWhere((s) => s.id == sourceId);
     final existing = existingIndex >= 0 ? _sources[existingIndex] : null;
     final preserveUnreadableSecret =
@@ -924,6 +942,10 @@ class RemoteLibraryController extends ChangeNotifier {
 
   Future<void> removeSource(String sourceId) async {
     await initialize();
+    await _queueSourceMutation(() => _removeSource(sourceId));
+  }
+
+  Future<void> _removeSource(String sourceId) async {
     final index = _sources.indexWhere((source) => source.id == sourceId);
     if (index < 0) return;
     final source = _sources.removeAt(index);
@@ -939,6 +961,7 @@ class RemoteLibraryController extends ChangeNotifier {
       await _persistSources();
       rethrow;
     }
+    _removedSourceIds.add(sourceId);
     _pendingSourceRemovals.remove(sourceId);
     _secretsBySourceId.remove(sourceId);
     _secretReadFailedSourceIds.remove(sourceId);
@@ -958,6 +981,8 @@ class RemoteLibraryController extends ChangeNotifier {
     unawaited(_inFlightRefreshes.remove(sourceId));
     _webDavCatalogClients.remove(sourceId)?.close(force: true);
     _webDavSidecars.remove(sourceId);
+    _catalogRevisions.remove(sourceId);
+    _pinRevisions.remove(sourceId);
     _worksBySourceId.remove(sourceId);
     _loadingBySourceId.remove(sourceId);
     _errorBySourceId.remove(sourceId);
@@ -1000,6 +1025,8 @@ class RemoteLibraryController extends ChangeNotifier {
 
     try {
       final original = _worksBySourceId[sourceId];
+      final revision = _catalogRevisions[sourceId];
+      final pinRevision = _pinRevisions[sourceId];
       List<RemoteLibraryWork> works;
       List<RemoteLibraryWork>? provisional;
       if (source.isLan) {
@@ -1036,7 +1063,7 @@ class RemoteLibraryController extends ChangeNotifier {
               if (latestSource == null) return;
               provisional = directory;
               final current = worksFor(sourceId);
-              final merged = _mergeWebDavCatalog(
+              final merged = _mergeCatalog(
                 latestSource,
                 directory,
                 baseline: original ?? const [],
@@ -1068,10 +1095,21 @@ class RemoteLibraryController extends ChangeNotifier {
       works = await _overlayLocalSyncWorkStates(works);
       if (!isCurrent()) return worksFor(sourceId);
       final current = worksFor(sourceId);
-      if (provisional case final directory?) {
+      if (source.isLan && revision != _catalogRevisions[sourceId]) {
+        final latest = sourceById(sourceId);
+        if (latest == null) return current;
+        works = _mergeCatalog(
+          latest,
+          works,
+          baseline: original ?? const [],
+          current: current,
+          beforeOverlay: fetched,
+          useSourcePins: pinRevision != _pinRevisions[sourceId],
+        );
+      } else if (provisional case final directory?) {
         final latestSource = sourceById(sourceId);
         if (latestSource == null) return current;
-        works = _mergeWebDavCatalog(
+        works = _mergeCatalog(
           latestSource,
           works,
           baseline: directory,
@@ -1109,12 +1147,13 @@ class RemoteLibraryController extends ChangeNotifier {
     }
   }
 
-  static List<RemoteLibraryWork> _mergeWebDavCatalog(
+  static List<RemoteLibraryWork> _mergeCatalog(
     RemoteMediaSource source,
     List<RemoteLibraryWork> incoming, {
     required List<RemoteLibraryWork> baseline,
     required List<RemoteLibraryWork> current,
     List<RemoteLibraryWork>? beforeOverlay,
+    bool useSourcePins = true,
   }) {
     final before = {for (final work in baseline) work.workId: work};
     final latest = identical(baseline, current)
@@ -1133,11 +1172,11 @@ class RemoteLibraryController extends ChangeNotifier {
       final local = latest[id];
       // A concurrent folder rename removes the old ID and creates a new one.
       if (previous != null && local == null) continue;
-      final resolved = _mergeWebDavWork(
+      final resolved = _mergeCatalogWork(
         work,
         previous,
         local,
-        pinned.contains(id),
+        useSourcePins ? pinned.contains(id) : work.isPinned,
       );
       if (resolved.title != (beforeOverlay ?? incoming)[index].title ||
           merged.containsKey(id)) {
@@ -1161,7 +1200,7 @@ class RemoteLibraryController extends ChangeNotifier {
     return result;
   }
 
-  static RemoteLibraryWork _mergeWebDavWork(
+  static RemoteLibraryWork _mergeCatalogWork(
     RemoteLibraryWork incoming,
     RemoteLibraryWork? baseline,
     RemoteLibraryWork? local,
@@ -1508,7 +1547,7 @@ class RemoteLibraryController extends ChangeNotifier {
     bool enabled,
   ) async {
     await initialize();
-    await _queueSourceSave(() async {
+    await _queueSourceMutation(() async {
       final current = sourceById(source.id);
       if (current == null ||
           !current.isWebDav ||
@@ -1852,8 +1891,13 @@ class RemoteLibraryController extends ChangeNotifier {
             ),
           );
 
-    await _replaceCachedWork(work, updatedWork);
-    await _mirrorWorkToSyncLedger(updatedWork, detailEdited: true);
+    if (await _replaceCachedWork(work, updatedWork)) {
+      await _mirrorWorkToSyncLedger(
+        updatedWork,
+        detailEdited: true,
+        isStillCurrent: () => _isCachedWorkCurrent(updatedWork),
+      );
+    }
     return updatedWork;
   }
 
@@ -1882,8 +1926,13 @@ class RemoteLibraryController extends ChangeNotifier {
             ),
           );
 
-    await _replaceCachedWork(work, updatedWork);
-    await _mirrorWorkToSyncLedger(updatedWork, reviewEdited: true);
+    if (await _replaceCachedWork(work, updatedWork)) {
+      await _mirrorWorkToSyncLedger(
+        updatedWork,
+        reviewEdited: true,
+        isStillCurrent: () => _isCachedWorkCurrent(updatedWork),
+      );
+    }
     return updatedWork;
   }
 
@@ -1989,6 +2038,17 @@ class RemoteLibraryController extends ChangeNotifier {
     }
   }
 
+  void _publishCatalogEdit(
+    String sourceId,
+    List<RemoteLibraryWork> works, {
+    bool pinsChanged = false,
+  }) {
+    _worksBySourceId[sourceId] = works;
+    final revision = (_catalogRevisions[sourceId] ?? 0) + 1;
+    _catalogRevisions[sourceId] = revision;
+    if (pinsChanged) _pinRevisions[sourceId] = revision;
+  }
+
   Future<void> _toggleWorksPinned(
     RemoteMediaSource source,
     Set<String> selectedIds,
@@ -2033,7 +2093,7 @@ class RemoteLibraryController extends ChangeNotifier {
     final updatedWorks = worksFor(sourceId)
         .map((w) => w.copyWith(isPinned: nextPinnedIds.contains(w.workId)))
         .toList(growable: false);
-    _worksBySourceId[sourceId] = updatedWorks;
+    _publishCatalogEdit(sourceId, updatedWorks, pinsChanged: true);
     await Future.wait([
       persistence,
       _saveCachedWorksToDisk(sourceId, updatedWorks),
@@ -2059,6 +2119,13 @@ class RemoteLibraryController extends ChangeNotifier {
         _resolveLanPath(baseUri, '/api/v1/works/remove'),
         <String, Object?>{'workIds': workIds},
       );
+      final latest = sourceById(sourceId);
+      if (latest == null ||
+          latest.createdAtMs != source.createdAtMs ||
+          latest.baseUrl != source.baseUrl ||
+          !latest.isLan) {
+        return;
+      }
     } else {
       final excluded = <String>{...source.excludedWorkIds, ...workIds};
       _sources[srcIdx] = source.copyWith(
@@ -2074,7 +2141,7 @@ class RemoteLibraryController extends ChangeNotifier {
       final nextList = currentList
           .where((w) => !removeSet.contains(w.workId))
           .toList(growable: false);
-      _worksBySourceId[sourceId] = nextList;
+      _publishCatalogEdit(sourceId, nextList);
       await _saveCachedWorksToDisk(sourceId, nextList);
     }
     for (final id in removeSet) {
@@ -2732,7 +2799,7 @@ class RemoteLibraryController extends ChangeNotifier {
           if (_disposed || revision != _workRevision) return;
           if (!identical(current, worksFor(id))) continue;
           if (!identical(current, next)) {
-            _worksBySourceId[id] = next;
+            _publishCatalogEdit(id, next);
             notifyListeners();
             await _saveCachedWorksToDisk(id, next);
           }
@@ -2809,23 +2876,21 @@ class RemoteLibraryController extends ChangeNotifier {
     return out ?? works;
   }
 
-  Future<void> _replaceCachedWork(
+  Future<bool> _replaceCachedWork(
     RemoteLibraryWork previous,
     RemoteLibraryWork updated,
   ) async {
     _webDavSidecars[previous.sourceId]?.remove(previous.workId);
+    final sourceExists = _sources.any((s) => s.id == previous.sourceId);
+    if (!sourceExists) return false;
     final list = _worksBySourceId[previous.sourceId];
-    if (list != null) {
-      final idx = list.indexWhere((w) => w.workId == previous.workId);
-      final next = List<RemoteLibraryWork>.of(list);
-      if (idx >= 0) {
-        next[idx] = updated;
-      } else {
-        next.add(updated);
-      }
-      _worksBySourceId[previous.sourceId] = next;
-      await _saveCachedWorksToDisk(previous.sourceId, next);
-    }
+    if (list == null) return false;
+    final idx = list.indexWhere((w) => w.workId == previous.workId);
+    if (idx < 0) return false;
+    final next = List<RemoteLibraryWork>.of(list);
+    next[idx] = updated;
+    _publishCatalogEdit(previous.sourceId, next);
+    await _saveCachedWorksToDisk(previous.sourceId, next);
     if (previous.workId != updated.workId) {
       final old = _workDirectories.remove(previous.uniqueKey);
       old?.close();
@@ -2847,17 +2912,44 @@ class RemoteLibraryController extends ChangeNotifier {
       }
     }
     notifyListeners();
+    return _isCachedWorkCurrent(updated);
+  }
+
+  bool _isCachedWorkCurrent(RemoteLibraryWork work) {
+    if (_disposed) return false;
+    if (!_sources.any((s) => s.id == work.sourceId)) return false;
+    final currentList = _worksBySourceId[work.sourceId];
+    if (currentList == null) return false;
+    final current = currentList
+        .where((w) => w.workId == work.workId)
+        .firstOrNull;
+    if (current == null) return false;
+    // Compare edited metadata/review fields rather than object identity so
+    // unrelated pin toggles (which recreate list entries via copyWith) do not
+    // suppress legitimate sync-ledger updates, while removals and newer edits
+    // still invalidate stale mutations.
+    return current.title == work.title &&
+        current.rjCode == work.rjCode &&
+        current.circleName == work.circleName &&
+        current.listenStatus == work.listenStatus &&
+        current.userRating == work.userRating &&
+        current.reviewText == work.reviewText &&
+        current.reviewUpdatedAtMs == work.reviewUpdatedAtMs &&
+        listEquals(current.tags, work.tags) &&
+        listEquals(current.voiceActors, work.voiceActors);
   }
 
   Future<void> _mirrorWorkToSyncLedger(
     RemoteLibraryWork work, {
     bool detailEdited = false,
     bool reviewEdited = false,
+    bool Function()? isStillCurrent,
   }) async {
     final rj = CrossPlatformMediaIdentity.normalizeRjCode(work.rjCode);
     if (rj == null) return;
     final nowMs = DateTime.now().millisecondsSinceEpoch;
     final existing = await _syncService.findSyncedWorkState('rj:$rj');
+    if (isStillCurrent != null && !isStillCurrent()) return;
     await _syncService.upsertSyncedWorkState(
       SyncWorkStateEntry(
         workKey: 'rj:$rj',
@@ -2943,7 +3035,7 @@ class RemoteLibraryController extends ChangeNotifier {
       coverUrl: nextCover,
       hasSubtitle: nextSubtitle,
     );
-    _worksBySourceId[work.sourceId] = updated;
+    _publishCatalogEdit(work.sourceId, updated);
     unawaited(_saveCachedWorksToDisk(work.sourceId, updated));
     return true;
   }

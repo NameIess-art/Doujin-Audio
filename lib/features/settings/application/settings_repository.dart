@@ -101,6 +101,7 @@ class SettingsRepository {
   final Future<void> Function(bool)? onWindowsLaunchAtStartupChanged;
   WindowsCloseBehavior windowsCloseBehavior = WindowsCloseBehavior.minimizeToTray;
   bool windowsLaunchAtStartup = false;
+  String? windowsAudioOutputDeviceId;
   bool privatePlayback = false;
   bool headphonesOnly = false;
   bool allowVideoPlayback = true;
@@ -246,6 +247,9 @@ class SettingsRepository {
       windowsCloseBehavior = readEnum('windowsCloseBehavior',
           WindowsCloseBehavior.values, WindowsCloseBehavior.minimizeToTray);
       windowsLaunchAtStartup = readBool('windowsLaunchAtStartup', false);
+      windowsAudioOutputDeviceId = _optionalString(
+        playback['windowsAudioOutputDeviceId'],
+      );
     }
     privatePlayback = readBool('privatePlayback', false);
     headphonesOnly = readBool('headphonesOnly', false);
@@ -404,6 +408,7 @@ class SettingsRepository {
         if (defaultTargetPlatform == TargetPlatform.windows) ...{
           'windowsCloseBehavior': windowsCloseBehavior.name,
           'windowsLaunchAtStartup': windowsLaunchAtStartup,
+          'windowsAudioOutputDeviceId': windowsAudioOutputDeviceId,
         },
         'privatePlayback': privatePlayback,
         'headphonesOnly': headphonesOnly,
@@ -1075,6 +1080,21 @@ class SettingsRepository {
     applyWhenUnchanged: true,
   );
 
+  Future<void> setWindowsAudioOutputDeviceId(
+    String? deviceId, {
+    Future<void> Function()? afterSave,
+  }) {
+    final normalized = deviceId?.trim();
+    final effective = normalized == null || normalized.isEmpty
+        ? null
+        : normalized;
+    return _setValue(
+      () => windowsAudioOutputDeviceId = effective,
+      afterSave: afterSave,
+      applyWhenUnchanged: true,
+    );
+  }
+
   Future<void> setRememberWorkEffectsEnabled(bool enabled) =>
       _setValue(() => rememberWorkEffectsEnabled = enabled);
 
@@ -1166,6 +1186,7 @@ class SettingsRepository {
     recordPlaybackProgress = snapshot.recordPlaybackProgress;
     windowsCloseBehavior = snapshot.windowsCloseBehavior;
     windowsLaunchAtStartup = snapshot.windowsLaunchAtStartup;
+    windowsAudioOutputDeviceId = snapshot.windowsAudioOutputDeviceId;
     privatePlayback = snapshot.privatePlayback;
     headphonesOnly = snapshot.headphonesOnly;
     allowVideoPlayback = snapshot.allowVideoPlayback;
@@ -1300,6 +1321,7 @@ class SettingsRepository {
       recordPlaybackProgress: recordPlaybackProgress,
       windowsCloseBehavior: windowsCloseBehavior,
       windowsLaunchAtStartup: windowsLaunchAtStartup,
+      windowsAudioOutputDeviceId: windowsAudioOutputDeviceId,
       privatePlayback: privatePlayback,
       headphonesOnly: headphonesOnly,
       allowVideoPlayback: allowVideoPlayback,

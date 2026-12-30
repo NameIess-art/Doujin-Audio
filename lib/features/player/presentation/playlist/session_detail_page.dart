@@ -397,7 +397,12 @@ class _SessionDetailPageState extends ConsumerState<SessionDetailPage>
       builder: (context, expanded, child) => PopScope<void>(
         canPop: !expanded,
         onPopInvokedWithResult: (didPop, _) {
-          if (!didPop && _segmentPanelExpandedNotifier.value) {
+          if (didPop) return;
+          if (ModalRoute.of(context)?.willHandlePopInternally == true) {
+            Navigator.of(context).pop();
+            return;
+          }
+          if (_segmentPanelExpandedNotifier.value) {
             _segmentPanelExpandedNotifier.value = false;
           }
         },

@@ -128,6 +128,12 @@ final class SettingsCommandController {
         afterSave: syncNativePlaybackBehavior,
       );
 
+  Future<void> setWindowsAudioOutputDeviceId(String? deviceId) =>
+      _settings.setWindowsAudioOutputDeviceId(
+        deviceId,
+        afterSave: syncNativePlaybackBehavior,
+      );
+
   Future<void> syncNativePlaybackBehavior() async {
     final result = await _playback.nativeRepository.setPlaybackBehavior(
       privatePlayback: _settings.privatePlayback,
@@ -145,6 +151,7 @@ final class SettingsCommandController {
           InterruptionResumeBehavior.resume,
       softTransitionFade: _settings.softTransitionFadeEnabled,
       resumeOnHeadphoneReconnect: _settings.resumeOnHeadphoneReconnect,
+      audioOutputDeviceId: _settings.windowsAudioOutputDeviceId,
     );
     if (result.isFailure) {
       throw StateError(

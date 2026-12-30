@@ -16,6 +16,42 @@ import 'asmr_download_models.dart';
 import 'asmr_download_internal_models.dart';
 import 'asmr_download_io.dart';
 
+typedef OutputFingerprint = ({int sizeBytes, String sha256});
+
+final class FingerprintedDownloadTask extends PersistedDownloadTask {
+  FingerprintedDownloadTask({
+    required super.task,
+    required super.createdOutputPaths,
+    required super.createdJsonDocuments,
+    required this.fingerprints,
+  });
+
+  final Map<String, OutputFingerprint> fingerprints;
+}
+
+extension DownloadOwnership on PersistedDownloadTask {
+  Map<String, OutputFingerprint> get outputFingerprints => switch (this) {
+    FingerprintedDownloadTask(:final fingerprints) => fingerprints,
+    _ => const {},
+  };
+}
+
+Map<String, OutputFingerprint> _readFingerprints(Object? raw) {
+  if (raw is! Map) return const {};
+  final result = <String, OutputFingerprint>{};
+  for (final entry in raw.entries) {
+    if (entry.key case final String path) {
+      if (entry.value case {
+        'sizeBytes': final int size,
+        'sha256': final String hash,
+      } when size >= 0 && RegExp(r'^[a-f0-9]{64}$').hasMatch(hash)) {
+        result[path] = (sizeBytes: size, sha256: hash);
+      }
+    }
+  }
+  return result;
+}
+
 const Duration _taskStructurePersistenceDebounce = Duration(milliseconds: 400);
 const Duration _taskProgressCheckpointInterval = Duration(seconds: 5);
 
@@ -369,7 +405,8 @@ final class AsmrDownloadTaskPersistence {
         .map((snapshot) {
           final overlay = progressOverlay[snapshot.task.work.workKey];
           if (overlay == null) return snapshot;
-          return PersistedDownloadTask(
+          return FingerprintedDownloadTask(
+            fingerprints: snapshot.outputFingerprints,
             task: _applyProgressOverlay(snapshot.task, overlay),
             createdOutputPaths: snapshot.createdOutputPaths,
             createdJsonDocuments: snapshot.createdJsonDocuments,
@@ -748,6 +785,7 @@ String encodePersistedDownloadTasks(
       .map(
         (snapshot) => downloadTaskToJson(
           snapshot.task,
+          outputFingerprints: snapshot.outputFingerprints,
           createdOutputPaths: snapshot.createdOutputPaths,
           createdJsonDocuments: snapshot.createdJsonDocuments,
         ),
@@ -783,7 +821,8 @@ decodePersistedDownloadTasks(String payload) {
       }
       final restored = downloadTaskFromJson(taskJson);
       tasks.add(
-        PersistedDownloadTask(
+        FingerprintedDownloadTask(
+          fingerprints: restored.outputFingerprints,
           task: restored.task.copyWith(
             fileRetryAttempts: const {},
             manuallyRetryingFilePaths: const {},
@@ -816,6 +855,7 @@ decodePersistedDownloadTasks(String payload) {
 
 Map<String, Object?> downloadTaskToJson(
   AsmrDownloadTaskSnapshot task, {
+  Map<String, OutputFingerprint> outputFingerprints = const {},
   required Set<String> createdOutputPaths,
   required Map<String, CreatedDownloadJsonDocument> createdJsonDocuments,
 }) => <String, Object?>{
@@ -847,6 +887,14 @@ Map<String, Object?> downloadTaskToJson(
   'skippedFilePaths': task.skippedFilePaths.toList(growable: false),
   'failedFilePaths': task.failedFilePaths.toList(growable: false),
   'selectedRoots': task.selectedRoots.map(_downloadTrackToJson).toList(),
+  if (outputFingerprints.isNotEmpty)
+    'outputFingerprints': {
+      for (final entry in outputFingerprints.entries)
+        entry.key: {
+          'sizeBytes': entry.value.sizeBytes,
+          'sha256': entry.value.sha256,
+        },
+    },
   'createdOutputPaths': createdOutputPaths.toList(growable: false),
   'createdJsonDocuments': <String, Object?>{
     for (final entry in createdJsonDocuments.entries)
@@ -868,7 +916,8 @@ PersistedDownloadTask downloadTaskFromJson(Map<String, dynamic> json) {
   if (selectedRoots.isEmpty) {
     throw const FormatException('Missing selected download files.');
   }
-  return PersistedDownloadTask(
+  return FingerprintedDownloadTask(
+    fingerprints: _readFingerprints(json['outputFingerprints']),
     task: AsmrDownloadTaskSnapshot(
       work: work,
       destinationRoot: json['destinationRoot'] as String? ?? '',

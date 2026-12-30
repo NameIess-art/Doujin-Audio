@@ -38,6 +38,32 @@ class NativePlaybackStateStoreTest {
     }
 
     @Test
+    fun `auto resume completion survives runtime cleanup and matches only the same occurrence`() {
+        NativePlaybackStateStore.recordCompletedAutoResume(context, 7, 12345L)
+        NativePlaybackStateStore.clearTimerRuntimeState(context)
+        assertTrue(NativePlaybackStateStore.hasCompletedAutoResume(context, 7, 12345L))
+        assertFalse(NativePlaybackStateStore.hasCompletedAutoResume(context, 8, 12345L))
+        assertFalse(NativePlaybackStateStore.hasCompletedAutoResume(context, 7, 12346L))
+    }
+
+    @Test
+    fun `abandoned preparations leave the surviving definition writable`() {
+        val row = session("surviving", 1000L)
+        val id = row.sessionId
+        val revisions = mapOf(id to NativePlaybackStateStore.sessionRevision(id))
+        NativePlaybackStateStore.upsertSessions(context, listOf(row), revisions)
+        val first = NativePlaybackStateStore.beginPreparation(id)
+        val second = NativePlaybackStateStore.beginPreparation(id)
+        NativePlaybackStateStore.finishPreparation(id, first)
+        assertTrue(NativePlaybackStateStore.isCurrentPreparation(id, second))
+        NativePlaybackStateStore.finishPreparation(id, second)
+        assertFalse(NativePlaybackStateStore.isCurrentPreparation(id, second))
+        assertFalse(NativePlaybackStateStore.isCurrentPreparation(id, first))
+        NativePlaybackStateStore.upsertSessions(context, listOf(row.copy(positionMs = 9000L)), revisions)
+        assertEquals(9000L, NativePlaybackStateStore.loadSessions(context, setOf(id)).single().positionMs)
+    }
+
+    @Test
     fun `older writes with the same definition revision preserve a newer pause`() {
         val active = session("pause-race", 2_000L).copy(playing = true, playWhenReady = true)
         val paused = active.copy(playing = false, playWhenReady = false, positionMs = 3_000L)

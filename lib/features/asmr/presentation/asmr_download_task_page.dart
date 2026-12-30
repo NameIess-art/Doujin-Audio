@@ -1,7 +1,6 @@
+import 'asmr_local_index_provider.dart';
 import 'asmr_providers.dart';
-import 'asmr_work_detail_sheet.dart';
 import '../../../core/media/audio_detail.dart';
-import '../../library/presentation/audio_detail_sheet.dart';
 import '../../library/presentation/work_detail_actions.dart' show openLocalContainingFolder;
 import 'dart:async';
 import 'dart:math' as math;
@@ -421,15 +420,20 @@ class _DownloadTaskItem extends ConsumerWidget {
         workNameDisplay: ref.watch(workNameDisplayProvider),
         onOpenLocal: () {
           final local = ref.read(asmrLocalIndexProvider)[task.work.workCode];
-          if (local == null && Theme.of(context).platform == TargetPlatform.windows) {
+          if (local == null &&
+              Theme.of(context).platform == TargetPlatform.windows) {
             unawaited(openLocalContainingFolder(context, ref, task.workRootPath));
             return;
           }
-          showAudioDetailSheet(
-            context,
-            local?.target ??
-                AudioDetailTarget.libraryRootFolder(task.workRootPath),
-            initialCoverPath: local?.cover,
+          final openLocal = ref.read(openLocalAudioDetailActionProvider);
+          if (openLocal == null) return;
+          unawaited(
+            openLocal(
+              context,
+              local?.target ??
+                  AudioDetailTarget.libraryRootFolder(task.workRootPath),
+              initialCoverPath: local?.cover,
+            ),
           );
         },
         progressSection: _DownloadTaskProgressView(workId: workId),

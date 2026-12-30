@@ -344,7 +344,13 @@ final class PlaybackTimeSegmentService {
               runtime.nativeEnforced = result.isOk && result.valueOrNull == true;
             }
           })
-          .catchError((_) {}),
+          .catchError((Object error, StackTrace stackTrace) {
+            AppLogService.warning(
+              'native_ab_loop_sync_failed',
+              error: error,
+              stackTrace: stackTrace,
+            );
+          }),
     );
   }
 

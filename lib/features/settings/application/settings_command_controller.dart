@@ -7,6 +7,15 @@ import '../../player/domain/audio_effects.dart';
 import 'settings_repository.dart';
 import 'settings_state.dart';
 import '../../../core/cache/app_cache_service.dart';
+import '../../../core/platform/windows_desktop_service.dart';
+
+export '../../../core/platform/windows_audio_output_device.dart';
+
+const Duration windowsAudioOutputTimeout =
+    WindowsDesktopService.audioOutputTimeout;
+
+Future<List<WindowsAudioOutputDevice>> listWindowsAudioOutputs() =>
+    WindowsDesktopService.instance.listAudioOutputs();
 
 /// Applies settings whose changes require cross-service coordination.
 final class SettingsCommandController {

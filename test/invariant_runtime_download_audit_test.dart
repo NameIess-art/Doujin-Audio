@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
@@ -109,11 +110,28 @@ final class _RejectingDeleteGateway extends FileCachePlatformGateway {
   final Completer<void> releaseCopy;
   final Completer<void> deleteAttempted;
   final Set<String> remainingPaths = {};
+  final Map<String, Uint8List> _contents = {};
   bool rejectDelete = true;
 
   @override
   Future<bool?> documentPathExistence(String path) async =>
       remainingPaths.contains(path);
+
+  @override
+  Future<void> withLanDocument(
+    String uri,
+    Future<void> Function(int length, Stream<Uint8List> Function(int, int) read)
+    serve,
+  ) async {
+    final bytes = _contents[uri];
+    if (bytes == null) return;
+    await serve(
+      bytes.length,
+      (start, end) => Stream<Uint8List>.value(
+        Uint8List.sublistView(bytes, start, end),
+      ),
+    );
+  }
 
   @override
   Future<String?> ensureFolderPath({
@@ -131,13 +149,17 @@ final class _RejectingDeleteGateway extends FileCachePlatformGateway {
   }) async {
     copyStarted.complete();
     await releaseCopy.future;
-    remainingPaths.add('$folder/$relativePath');
+    final target = '$folder/$relativePath';
+    remainingPaths.add(target);
+    _contents[target] = await File(sourcePath).readAsBytes();
     return true;
   }
 
   @override
   Future<bool> deleteDocumentPath(String path) async {
     if (!deleteAttempted.isCompleted) deleteAttempted.complete();
-    return !rejectDelete && remainingPaths.remove(path);
+    if (rejectDelete) return false;
+    _contents.remove(path);
+    return remainingPaths.remove(path);
   }
 }

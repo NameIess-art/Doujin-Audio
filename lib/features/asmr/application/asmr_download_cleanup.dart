@@ -8,6 +8,7 @@ import 'package:flutter/services.dart';
 import 'package:path/path.dart' as path;
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
+import '../../../core/media/path_display.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/remote_media_file.dart';
 import '../../../core/persistence/json_document_store.dart';
@@ -779,6 +780,78 @@ class AsmrDownloadOutputStore {
         ? expectedPrefix
         : '$expectedPrefix/';
     return candidateDocId.startsWith(prefixWithSlash);
+  }
+
+  Future<String?> completedAudioPath(
+    AsmrDownloadTaskSnapshot task,
+    String relativePath,
+  ) async {
+    final flattened = PathDisplay.withoutJapaneseAsmrSiteFolder(relativePath);
+    final item = [
+      relativePath,
+      flattened,
+    ].where(task.completedFilePaths.contains).firstOrNull;
+    if (item == null) return null;
+    try {
+      final target = _planner.joinFolderPath(
+        task.workRootPath,
+        task.actualOutputPaths[item] ?? item,
+      );
+      final output = await inspectOutput(
+        target,
+        item,
+        task: task,
+        requireLocal: true,
+      );
+      return output != null && output.valid ? output.path : null;
+    } on Exception {
+      return null;
+    }
+  }
+
+  Future<bool> restoreTaskOwnership(
+    PersistedDownloadTask snapshot, {
+    required bool Function() isDisposed,
+  }) async {
+    final workKey = snapshot.task.work.workKey;
+    final workRoot = snapshot.task.workRootPath;
+    Set<String>? allowedStaging;
+    Future<Set<String>> ensureAllowedStaging() async =>
+        allowedStaging ??= await allowedPersistentStagingPaths(
+          snapshot.task,
+          _planner.collectTaskFiles(snapshot.task),
+        );
+    final ownedPaths = <String>{};
+    for (final value in snapshot.createdOutputPaths) {
+      if (isPathWithinTaskScope(value, workRootPath: workRoot)) {
+        ownedPaths.add(value);
+      } else if (value.trim().endsWith('.doujin.part') &&
+          isPathWithinTaskScope(
+            value,
+            workRootPath: workRoot,
+            allowedStagingPaths: await ensureAllowedStaging(),
+          )) {
+        ownedPaths.add(value);
+      }
+    }
+    if (isDisposed()) return false;
+    final ownedJson = <String, CreatedDownloadJsonDocument>{
+      for (final entry in snapshot.createdJsonDocuments.entries)
+        if (isPathWithinTaskScope(entry.key, workRootPath: workRoot) &&
+            isPathWithinTaskScope(
+              entry.value.location.basePath,
+              workRootPath: workRoot,
+            ))
+          entry.key: entry.value,
+    };
+    fingerprints[workKey] = {
+      for (final entry in snapshot.outputFingerprints.entries)
+        if (isPathWithinTaskScope(entry.key, workRootPath: workRoot))
+          entry.key: entry.value,
+    };
+    createdOutputPaths[workKey] = ownedPaths;
+    createdJsonDocuments[workKey] = ownedJson;
+    return true;
   }
 
   Future<File> persistentStagingFile(

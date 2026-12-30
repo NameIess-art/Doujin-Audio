@@ -116,7 +116,7 @@ internal class NativePlaybackNotificationHost(
             previous.coverColors == visible.coverColors
         widgetState = visible
         PlaybackWidget.refresh(context, visible, controlsOnly = controlsOnly)
-        com.doujin.audio.player.service.NativePlaybackService.notifyQuickSettingsListeners()
+        com.doujin.audio.player.tile.PlaybackQuickSettingsTileService.notifyListeners()
         PlaybackQuickSettingsTileService.requestSync(context)
         if (previous?.sessionId != visible?.sessionId || previous?.path != visible?.path) syncSubtitleTarget()
     }

@@ -4,6 +4,7 @@ import '../../features/work_collection/presentation/collection_providers.dart';
 import '../../core/widgets/drag_only_scrollbar.dart';
 import 'package:flutter/foundation.dart';
 import '../../features/asmr/presentation/asmr_providers.dart';
+import '../../features/library/presentation/audio_detail_sheet.dart';
 import '../../features/library/presentation/library_providers.dart';
 import '../../features/settings/presentation/settings_providers.dart';
 import '../state/listening_activity_provider.dart';
@@ -79,6 +80,9 @@ Widget createAudioPlayerApp({
 
   final app = ProviderScope(
     overrides: [
+      openLocalAudioDetailActionProvider.overrideWithValue(
+        showAudioDetailSheet,
+      ),
       collectionStoreProvider.overrideWithValue(collectionStore),
       listeningActivityServiceProvider.overrideWithValue(
         runtimeGraph.listeningActivity!,

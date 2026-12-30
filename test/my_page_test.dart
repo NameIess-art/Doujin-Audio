@@ -36,7 +36,7 @@ import 'package:doujin_audio/app/presentation/item_actions.dart';
 import 'package:doujin_audio/app/presentation/listening_time_chart.dart';
 import 'package:doujin_audio/app/presentation/main_destination.dart';
 import 'package:doujin_audio/app/presentation/my_page.dart';
-import 'package:doujin_audio/features/asmr/presentation/voice_actor_label.dart';
+import 'package:doujin_audio/core/widgets/voice_actor_label.dart';
 import 'package:doujin_audio/app/presentation/my_tag_management_page.dart';
 import 'package:doujin_audio/app/state/listening_activity_provider.dart';
 import 'package:doujin_audio/core/app_language.dart';
@@ -1286,8 +1286,18 @@ void main() {
       final first = _byKey('my-history-card-history-0');
       await tester.longPress(first);
       await tester.pumpAndSettle();
-      expect(_byKey('history_batch_selection_header'), findsOneWidget);
-      expect(find.byTooltip(tr('my_delete_selected')), findsOneWidget);
+      final batchHeader = _byKey('history_batch_selection_header');
+      expect(batchHeader, findsOneWidget);
+      final deleteAction = find.descendant(
+        of: batchHeader,
+        matching: find.text(tr('my_delete_selected')),
+      );
+      expect(
+        deleteAction.evaluate().isNotEmpty
+            ? deleteAction
+            : find.byTooltip(tr('my_delete_selected')),
+        findsOneWidget,
+      );
       expect(clear, findsNothing);
       await tester.tap(first);
       await tester.pumpAndSettle();

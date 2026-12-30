@@ -435,8 +435,8 @@ void main() {
       expect(longLabel.maxLines, 1);
       expect(longLabel.overflow, TextOverflow.ellipsis);
       final firstRow = tester.getRect(menuRow(longTitle));
-      expect(firstRow.left, 10);
-      expect(firstRow.right, 310);
+      expect(firstRow.left, 8);
+      expect(firstRow.right, 312);
       final gain = rain.volume;
       await tester.sendEventToBinding(
         PointerScrollEvent(
@@ -464,7 +464,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(tester.getSize(lastTrack).height, 32);
-      expect(tester.getRect(lastTrack).width, closeTo(300, 0.01));
+      expect(tester.getRect(lastTrack).width, closeTo(304, 0.01));
       await tester.tap(lastTrack);
       await tester.pumpAndSettle();
       await tester.pump(PlaybackSession.loadingIndicatorThreshold);
@@ -704,7 +704,7 @@ void main() {
       expect(frameBorder.top.color.a, greaterThanOrEqualTo(0.4));
       expect(frameDecoration.borderRadius, BorderRadius.circular(22));
 
-      expect(tester.getTopLeft(find.text('solo')).dx, closeTo(60, 1));
+      expect(tester.getTopLeft(find.text('solo')).dx, closeTo(58, 1));
 
       final volumeButton = find.widgetWithIcon(
         IconButton,

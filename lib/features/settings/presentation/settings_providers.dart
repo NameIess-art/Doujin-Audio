@@ -1,7 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../../core/platform/windows_desktop_service.dart';
 import '../application/app_update_service.dart';
+import '../application/settings_command_controller.dart';
 import '../application/settings_repository.dart';
 import '../application/settings_state.dart';
 
@@ -27,5 +27,5 @@ final workNameDisplayProvider = settingsStateProvider.select(
 
 final windowsAudioOutputsProvider =
     FutureProvider.autoDispose<List<WindowsAudioOutputDevice>>(
-      (ref) => WindowsDesktopService.instance.listAudioOutputs(),
+      (ref) => listWindowsAudioOutputs(),
     );

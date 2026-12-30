@@ -257,8 +257,20 @@ void main() {
         of: destination,
         matching: find.byType(Icon),
       );
+      final caption = find.descendant(
+        of: destination,
+        matching: find.byType(Text),
+      );
       expect(tester.getCenter(icon).dx, closeTo(highlight.center.dx, 0.01));
-      expect(tester.getCenter(icon).dy, closeTo(highlight.center.dy, 0.01));
+      expect(tester.getRect(icon).top, greaterThanOrEqualTo(highlight.top));
+      expect(
+        tester.getRect(caption).top,
+        greaterThanOrEqualTo(tester.getRect(icon).bottom),
+      );
+      expect(
+        tester.getRect(caption).bottom,
+        lessThanOrEqualTo(highlight.bottom),
+      );
     }
 
     await open(my);

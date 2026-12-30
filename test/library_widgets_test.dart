@@ -3355,10 +3355,15 @@ void main() {
     );
     expect(batchAddButton, findsOneWidget);
     expect(tester.widget<IconButton>(batchAddButton).iconSize, 20);
-    Finder headerAction(String label) => find.descendant(
-      of: batchHeader,
-      matching: find.byTooltip(fixture.languageProvider.tr(label)),
-    );
+    Finder headerAction(String label) {
+      final text = fixture.languageProvider.tr(label);
+      final byText = find.descendant(
+        of: batchHeader,
+        matching: find.text(text),
+      );
+      if (byText.evaluate().isNotEmpty) return byText;
+      return find.descendant(of: batchHeader, matching: find.byTooltip(text));
+    }
     final more = find.byKey(const ValueKey('library_search_batch_more_button'));
     expect(more.hitTestable(), findsOneWidget);
     await tester.tap(more);
@@ -4208,7 +4213,18 @@ void main() {
     await tester.pump();
     await tester.pump();
 
-    expect(find.byTooltip(languageProvider.tr('add')), findsOneWidget);
+    final addButtonFinder = find.byKey(
+      const ValueKey<String>('library_add_button'),
+    );
+    expect(addButtonFinder, findsOneWidget);
+    expect(
+      find.descendant(
+        of: addButtonFinder,
+        matching: find.text(languageProvider.tr('add')),
+      ),
+      findsOneWidget,
+    );
+    expect(find.byTooltip(languageProvider.tr('add')), findsNothing);
     expect(find.byTooltip(languageProvider.tr('sort_by')), findsOneWidget);
     await tester.tap(find.byTooltip(languageProvider.tr('sort_by')));
     await tester.pump();
@@ -4366,7 +4382,7 @@ void main() {
     await tester.pump(const Duration(milliseconds: 100));
     expect(batchHeader, findsNothing);
     expect(find.byIcon(Icons.video_library_rounded), findsNothing);
-    final addButton = find.byTooltip(languageProvider.tr('add'));
+    final addButton = find.byKey(const ValueKey<String>('library_add_button'));
     expect(
       find.descendant(of: addButton, matching: find.byType(BoldAddIcon)),
       findsOneWidget,

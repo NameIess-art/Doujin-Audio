@@ -22,6 +22,23 @@ typedef DownloadSubtitleReader =
     Stream<DownloadSubtitle> Function(AsmrDownloadTaskSnapshot task);
 
 extension DownloadSubtitleOutput on AsmrDownloadOutputStore {
+  // The subtitle writer chooses the primary or alternate filename and adds
+  // only newly created paths. Bind that choice to the original source bytes.
+  Stream<DownloadSubtitle> trackSubtitles(
+    AsmrDownloadTaskSnapshot task,
+    DownloadSubtitleReader read,
+  ) async* {
+    final id = task.work.workKey;
+    final paths = createdOutputPaths[id]!;
+    await for (final subtitle in read(task)) {
+      final count = paths.length;
+      yield subtitle;
+      if (paths.length > count) {
+        recordCreatedBytes(id, paths.last, subtitle.bytes);
+      }
+    }
+  }
+
   Future<void> saveDownloadSubtitles(
     AsmrDownloadTaskSnapshot task,
     DownloadSubtitleReader read,

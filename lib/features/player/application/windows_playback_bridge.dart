@@ -217,7 +217,13 @@ class WindowsPlaybackBridge
           // Directory may belong to another live process; skip quietly.
         }
       }
-    } catch (_) {}
+    } catch (error, stackTrace) {
+      AppLogService.warning(
+        'windows_mpv_cache_cleanup_failed',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
   }
 
   Future<void> _configureCache(NativePlayer platform, bool remote) async {
@@ -1132,7 +1138,13 @@ class WindowsPlaybackBridge
         session.cancelRetry();
         try {
           await player.pause();
-        } catch (_) {}
+        } catch (error, stackTrace) {
+          AppLogService.warning(
+            'windows_headphone_reconnect_pause_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }
         throw StateError('Reconnect headphone output is no longer available');
       }
     } else if (restricted) {
@@ -1173,7 +1185,13 @@ class WindowsPlaybackBridge
             session.cancelRetry();
             try {
               await player.pause();
-            } catch (_) {}
+            } catch (error, stackTrace) {
+              AppLogService.warning(
+                'windows_headphone_route_pause_failed',
+                error: error,
+                stackTrace: stackTrace,
+              );
+            }
             throw StateError('Could not route reconnect resume to headphone output');
           }
           if (restricted) await _blockOutput(session, player);

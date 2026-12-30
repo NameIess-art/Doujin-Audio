@@ -1593,6 +1593,10 @@ void main() {
         );
         expect(iconFinder, findsOneWidget);
         expect(labelFinder, findsOneWidget);
+        expect(
+          find.descendant(of: button, matching: find.byType(Tooltip)),
+          findsNothing,
+        );
         final iconRect = tester.getRect(iconFinder);
         final labelRect = tester.getRect(labelFinder);
         final buttonRect = tester.getRect(button);
@@ -1640,6 +1644,20 @@ void main() {
       expect(find.text('Add'), findsOneWidget);
       expect(find.text('Edit'), findsOneWidget);
       expect(find.text('Batch fill'), findsNothing);
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('adaptive_add')),
+          matching: find.byType(Tooltip),
+        ),
+        findsNothing,
+      );
+      expect(
+        find.descendant(
+          of: find.byKey(const ValueKey('adaptive_edit')),
+          matching: find.byType(Tooltip),
+        ),
+        findsNothing,
+      );
       final mediumBatch = find.byKey(const ValueKey('adaptive_batch'));
       expect(tester.widget<IconButton>(mediumBatch).tooltip, 'Batch fill');
       final mediumEditRect = tester.getRect(find.byKey(const ValueKey('adaptive_edit')));

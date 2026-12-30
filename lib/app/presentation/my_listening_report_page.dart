@@ -58,7 +58,15 @@ class _MyListeningReportPageState extends ConsumerState<MyListeningReportPage> {
   void _retry() {
     final service = ref.read(listeningDashboardServiceProvider);
     if (service != null) {
-      unawaited(service.refresh().catchError((_) {}));
+      unawaited(
+        service.refresh().catchError((Object error, StackTrace stackTrace) {
+          AppLogService.warning(
+            'listening_report_refresh_failed',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        }),
+      );
     }
     ref.invalidate(_listeningReportWorksProvider((_range, _today)));
   }

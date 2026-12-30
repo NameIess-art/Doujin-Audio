@@ -31,6 +31,18 @@ import 'app_interaction_effects_controller.dart';
 import 'audio_ui_controllers.dart';
 import 'screen_view_models.dart';
 
+typedef OpenLocalAudioDetailAction =
+    Future<void> Function(
+      BuildContext context,
+      AudioDetailTarget target, {
+      bool returnToMain,
+      AudioDetail? initialDetail,
+      String? initialCoverPath,
+    });
+
+final openLocalAudioDetailActionProvider =
+    Provider<OpenLocalAudioDetailAction?>((ref) => null);
+
 final localCatalogWebsiteLoaderProvider =
     Provider<Future<WorkWebsite?> Function(String)>((ref) {
       final controller = ref.watch(asmrLibraryControllerProvider);

@@ -1800,6 +1800,9 @@ void main() {
         String? failingSessionId;
         _mockPlayback((call) async {
           final args = (call.arguments as Map<Object?, Object?>?) ?? const {};
+          if (call.method == 'hasCompletedAutoResume') {
+            return const <String, Object?>{'ok': true, 'value': false};
+          }
           if (call.method == NativePlaybackMethod.play &&
               args['sessionId'] == failingSessionId) {
             return <String, Object?>{

@@ -178,7 +178,7 @@ final _audioOutputPickerProvider = FutureProvider.autoDispose<List<WindowsAudioO
   (ref) {
     final devices = ref.watch(windowsAudioOutputsProvider.future);
     final deadline = Completer<List<WindowsAudioOutputDevice>>();
-    final timer = Timer(WindowsDesktopService.audioOutputTimeout, () {
+    final timer = Timer(windowsAudioOutputTimeout, () {
       deadline.completeError(TimeoutException('Audio output enumeration timed out'));
     });
     ref.onDispose(timer.cancel);

@@ -3,8 +3,14 @@ import 'dart:collection';
 import 'package:flutter/foundation.dart' show compute;
 
 import '../../../core/immutable_collections.dart';
+import '../../../core/logging/app_log_service.dart';
+import '../../../core/media/dlsite_metadata.dart';
+import '../../library/application/dlsite_metadata_service.dart'
+    show DlsiteRequestCancellation;
+import '../../settings/application/settings_state.dart';
 import '../domain/asmr_download.dart';
 import '../domain/asmr_models.dart';
+import 'asmr_download_internal_models.dart';
 import 'asmr_download_planner.dart';
 
 export '../domain/asmr_download.dart' show AsmrDownloadFileGroup;
@@ -326,4 +332,95 @@ class AsmrDownloadSelectionNode {
   bool indeterminate = false;
 
   bool? get checkboxValue => indeterminate ? null : selected;
+}
+
+Future<int> enqueueDefaultAsmrDownloads(
+  List<AsmrWork> works, {
+  required SettingsState settings,
+  required String destination,
+  required Future<List<AsmrTrackFile>> Function(AsmrWork) loadTree,
+  required bool Function() isClosed,
+  required bool Function(String workId) isUnavailable,
+  required bool Function(String workId) hasTask,
+  required Future<void> Function({
+    required AsmrWork work,
+    required List<AsmrTrackFile> selectedRoots,
+    required String destinationRoot,
+    required AsmrDownloadConflictPolicy conflictPolicy,
+    required bool saveMetadata,
+    required bool saveCover,
+    required int automaticFileRetryCount,
+    required List<AsmrDownloadFolderNameField> folderNameFields,
+  })
+  startDownload,
+}) async {
+  var added = 0;
+  for (final work in works) {
+    if (isClosed()) break;
+    final id = work.workKey;
+    if (isUnavailable(id)) continue;
+    try {
+      final selection = await AsmrDownloadSelectionModel.prepareForWork(
+        work,
+        await loadTree(work),
+      );
+      selection.applyDefaults(settings.asmrDownloadGroups);
+      final roots = selection.selectedDownloadRoots();
+      if (roots.isEmpty || isUnavailable(id)) continue;
+      await startDownload(
+        work: work,
+        selectedRoots: roots,
+        destinationRoot: destination,
+        conflictPolicy: settings.asmrDownloadConflictPolicy,
+        saveMetadata: settings.asmrDownloadSaveMetadata,
+        saveCover: settings.asmrDownloadSaveCover,
+        automaticFileRetryCount: settings.asmrDownloadRetryCount,
+        folderNameFields: settings.asmrDownloadFolderNameFields,
+      );
+      if (hasTask(id)) added++;
+    } catch (error, stack) {
+      AppLogService.warning(
+        'asmr_batch_enqueue_failed',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+  return added;
+}
+
+Future<DlsiteMetadata?> lookupAsmrTaskMetadata({
+  required String workId,
+  required String rjCode,
+  required Future<DlsiteMetadata?> Function(String rjCode)? lookup,
+  required Future<T> Function<T>(
+    String workId,
+    Future<T> Function() action, {
+    void Function()? onCancel,
+  })
+  waitForExternal,
+}) async {
+  if (lookup == null || rjCode.isEmpty) return null;
+  final dlsiteCancellation = DlsiteRequestCancellation();
+  try {
+    return await waitForExternal(
+      workId,
+      () => DlsiteRequestCancellation.runScoped(
+        dlsiteCancellation,
+        () => lookup(rjCode),
+      ),
+      onCancel: dlsiteCancellation.cancel,
+    );
+  } on DownloadCancelled {
+    rethrow;
+  } catch (error, stackTrace) {
+    AppLogService.warning(
+      'asmr_download_metadata_lookup_failed rj=$rjCode',
+      error: error,
+      stackTrace: stackTrace,
+    );
+    return null;
+  } finally {
+    dlsiteCancellation.cancel();
+  }
 }

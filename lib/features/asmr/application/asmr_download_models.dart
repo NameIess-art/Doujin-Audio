@@ -560,3 +560,41 @@ class AsmrDownloadTaskHeaderViewState {
     completedFiles,
   );
 }
+
+final class AsmrDownloadButtonProgressTracker {
+  int _totalBytes = 0;
+  int _downloadedBytes = 0;
+  int _unknownSizeTasks = 0;
+  int _totalFiles = 0;
+  double _progressUnits = 0;
+
+  void update(AsmrDownloadTaskSnapshot? previous, AsmrDownloadTaskSnapshot? next) {
+    if (previous != null && previous.isActive) {
+      _totalBytes -= previous.totalBytes;
+      _downloadedBytes -= previous.downloadedBytes;
+      if (previous.hasUnknownFileSizes) _unknownSizeTasks--;
+      _totalFiles -= previous.totalFiles;
+      _progressUnits -= (previous.progress ?? 0) * previous.totalFiles;
+    }
+    if (next != null && next.isActive) {
+      _totalBytes += next.totalBytes;
+      _downloadedBytes += next.downloadedBytes;
+      if (next.hasUnknownFileSizes) _unknownSizeTasks++;
+      _totalFiles += next.totalFiles;
+      _progressUnits += (next.progress ?? 0) * next.totalFiles;
+    }
+  }
+
+  AsmrDownloadButtonViewState viewState({required bool visible}) {
+    if (!visible) {
+      return const AsmrDownloadButtonViewState(visible: false, progress: null);
+    }
+    final double? progress = _unknownSizeTasks > 0
+        ? (_totalFiles > 0 ? (_progressUnits / _totalFiles).clamp(0.0, 1.0) : null)
+        : (_totalBytes > 0 ? (_downloadedBytes / _totalBytes).clamp(0.0, 1.0) : null);
+    return AsmrDownloadButtonViewState(
+      visible: true,
+      progress: AsmrDownloadButtonViewState.quantizeProgress(progress),
+    );
+  }
+}

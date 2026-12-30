@@ -4,8 +4,6 @@ import 'package:flutter/foundation.dart' show mapEquals;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../core/immutable_collections.dart';
 import '../../core/media/subtitle_parser.dart';
-import '../../features/player/presentation/playback_providers.dart'
-    show subtitleOverlayControllerProvider;
 import '../../core/persistence/persisted_state_reloader.dart';
 import '../../core/persistence/app_preferences.dart';
 import '../../core/widgets/subtitle_window_visual.dart';
@@ -180,13 +178,6 @@ class SubtitleSettingsNotifier extends Notifier<SubtitleSettingsState>
     _disposed = false;
     ref.onDispose(dispose);
     final initial = _standaloneState ?? SubtitleSettingsState();
-    final overlay = ref.watch(subtitleOverlayControllerProvider);
-    overlay.setDisplayMode(initial.displayMode);
-    listenSelf((previous, next) {
-      if (previous?.displayMode != next.displayMode) {
-        overlay.setDisplayMode(next.displayMode);
-      }
-    });
     _standaloneState = initial;
     return initial;
   }

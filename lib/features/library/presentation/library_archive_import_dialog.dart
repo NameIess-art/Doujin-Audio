@@ -231,7 +231,7 @@ Future<void> runLibraryArchiveImportFlow({
     builder: (dialogContext) => _ArchiveImportProgressDialog(
       archivePath: archivePath,
       destinationRoot: destinationRoot!,
-      service: importService,
+      importService: importService,
       i18n: i18n,
     ),
   );
@@ -336,13 +336,13 @@ class _ArchiveImportProgressDialog extends StatefulWidget {
   const _ArchiveImportProgressDialog({
     required this.archivePath,
     required this.destinationRoot,
-    required this.service,
+    required this.importService,
     required this.i18n,
   });
 
   final String archivePath;
   final String destinationRoot;
-  final LibraryArchiveImportService service;
+  final LibraryArchiveImportService importService;
   final AppLanguageProvider i18n;
 
   @override
@@ -380,7 +380,7 @@ class _ArchiveImportProgressDialogState
   Future<void> _run() async {
     _ArchiveImportOutcome outcome;
     try {
-      final result = await widget.service.importZipArchive(
+      final result = await widget.importService.importZipArchive(
         archivePath: widget.archivePath,
         destinationRoot: widget.destinationRoot,
         cancelToken: _cancelToken,

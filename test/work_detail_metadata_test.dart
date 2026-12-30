@@ -18,7 +18,7 @@ import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_library_controller.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_preferences.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
-import 'package:doujin_audio/features/asmr/presentation/voice_actor_label.dart';
+import 'package:doujin_audio/core/widgets/voice_actor_label.dart';
 import 'package:doujin_audio/features/library/presentation/work_detail_metadata.dart';
 import 'package:doujin_audio/infrastructure/sqlite/sqlite_asmr_repository.dart';
 import 'package:doujin_audio/core/widgets/horizontal_edge_fade_scroll.dart';

@@ -264,6 +264,9 @@ class _MainScreenState extends ConsumerState<MainScreen>
       );
     }
     _subtitleOverlay = ref.read(subtitleOverlayControllerProvider);
+    _subtitleOverlay.setDisplayMode(
+      ref.read(subtitleSettingsProvider).displayMode,
+    );
     _subtitleOverlay.attachRuntime(
       enabled: () =>
           mounted &&
@@ -276,7 +279,13 @@ class _MainScreenState extends ConsumerState<MainScreen>
     ref.listenManual(globalSubtitleOverlayProvider, (_, _) {
       _subtitleOverlay.requestRuntimeSync();
     });
-    ref.listenManual<SubtitleSettingsState>(subtitleSettingsProvider, (_, _) {
+    ref.listenManual<SubtitleSettingsState>(subtitleSettingsProvider, (
+      previous,
+      next,
+    ) {
+      if (previous?.displayMode != next.displayMode) {
+        _subtitleOverlay.setDisplayMode(next.displayMode);
+      }
       _subtitleOverlay.requestRuntimeSync();
     });
     ref.listenManual<AsyncValue<AppLanguageState>>(appLanguageStateProvider, (

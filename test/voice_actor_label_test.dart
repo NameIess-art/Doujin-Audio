@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
-import 'package:doujin_audio/features/asmr/presentation/voice_actor_label.dart';
+import 'package:doujin_audio/core/widgets/voice_actor_label.dart';
 import 'package:flutter/material.dart';
 
-import 'package:doujin_audio/features/asmr/application/voice_avatar_service.dart';
+import 'package:doujin_audio/core/media/voice_avatar_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {

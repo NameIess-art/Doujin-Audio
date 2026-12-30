@@ -8,7 +8,7 @@ import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/app_entry_ink_well.dart';
 import '../../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../../core/widgets/page_translation_scope.dart';
-import '../../asmr/presentation/voice_actor_label.dart';
+import '../../../core/widgets/voice_actor_label.dart';
 
 const double _voiceAvatarSize = 18;
 

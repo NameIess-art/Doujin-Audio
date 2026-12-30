@@ -1,6 +1,5 @@
 import '../../../core/media/music_track.dart';
-import '../../work_collection/application/collection_playback.dart';
-import '../../work_collection/presentation/collection_play_actions.dart';
+import '../../library/presentation/audio_detail_sheet.dart';
 import '../../../app/state/app_runtime_providers.dart';
 import 'dart:async';
 
@@ -14,8 +13,8 @@ import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/work_review_panel.dart';
 import '../../../app/localization/app_language_provider.dart';
 import '../../../core/ui/interaction_deferred_stream.dart';
-import '../../library/presentation/work_detail_entries.dart';
 import '../../library/presentation/library_providers.dart';
+import '../../library/presentation/work_detail_entries.dart';
 import '../../library/presentation/work_detail_actions.dart';
 import '../../library/presentation/work_image_viewer_page.dart';
 import '../application/asmr_library_controller.dart';
@@ -27,7 +26,10 @@ import '../domain/asmr_models.dart';
 import 'asmr_download_page.dart';
 import 'asmr_error_text.dart';
 import 'asmr_favorite_action.dart';
+import 'asmr_local_index_provider.dart';
 import 'asmr_providers.dart';
+
+export 'asmr_local_index_provider.dart';
 
 Future<void> showAsmrWorkDetailSheet(
   BuildContext context,
@@ -70,34 +72,23 @@ WorkDetailPage buildAsmrWorkDetailPage({Key? key, required AsmrWork work}) =>
               label: Text(
                 '${i18n.tr('asmr_local_available')}  \u00b7  ${i18n.tr('asmr_open_local')}',
               ),
-              onPressed: () => openCollectionWork(context, ref, local),
+              onPressed: () {
+                final target = local.target;
+                if (target != null) {
+                  unawaited(
+                    showAudioDetailSheet(
+                      context,
+                      target,
+                      initialCoverPath: local.cover,
+                    ),
+                  );
+                }
+              },
             ),
           );
         },
       ),
     );
-
-final asmrLocalIndexProvider =
-    Provider.autoDispose<Map<String, CollectionWork>>((ref) {
-      ref.watch(
-        libraryStateProvider.select((state) {
-          final s = state.value;
-          return (
-            s?.structureRevision,
-            s?.detailRevision,
-            s?.contentRevision,
-            s?.categorySnapshotRevision,
-          );
-        }),
-      );
-      final works = localCollectionWorks(ref.watch(libraryFacadeProvider));
-      final index = <String, CollectionWork>{};
-      for (final work in works) {
-        final code = normalizeAsmrWorkCode(work.code);
-        if (code.isNotEmpty) index.putIfAbsent(code, () => work);
-      }
-      return index;
-    });
 
 final _workReviewProvider = StreamProvider.autoDispose
     .family<WorkReviewDraft?, AsmrWork>((ref, work) {

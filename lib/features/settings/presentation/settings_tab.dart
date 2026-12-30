@@ -33,7 +33,6 @@ import '../../../app/presentation/app_settings_group_card.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/cache/app_cache_service.dart';
 import '../../../core/logging/app_log_service.dart';
-import '../../../core/platform/windows_desktop_service.dart';
 import '../application/settings_command_controller.dart';
 import '../application/app_update_service.dart';
 import '../application/settings_repository.dart';

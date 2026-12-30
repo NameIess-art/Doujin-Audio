@@ -13,16 +13,12 @@ import '../../../core/logging/app_log_service.dart';
 import '../../../core/platform/file_cache_platform_gateway.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
 import '../../../core/media/path_matcher.dart';
-import '../../../core/media/path_display.dart';
 import '../../../core/media/dlsite_metadata.dart';
-import '../../library/application/dlsite_metadata_service.dart'
-    show DlsiteRequestCancellation;
 import 'asmr_download_models.dart';
 import 'asmr_download_selection.dart';
 import '../../settings/application/settings_state.dart';
 import 'asmr_download_task_store.dart';
 import 'asmr_download_subtitles.dart';
-import 'asmr_download_serialization.dart';
 
 import 'asmr_download_planner.dart';
 import 'asmr_download_transfer_executor.dart';
@@ -126,33 +122,11 @@ class AsmrDownloadManager {
   Future<void>? _shutdownFuture;
   Object? _initializationError;
 
-  Future<String?> completedAudioPath(
-    String workKey,
-    String relativePath,
-  ) async {
+  Future<String?> completedAudioPath(String workKey, String relativePath) {
     final task = getTask(workKey);
-    if (task == null) return null;
-    final flattened = PathDisplay.withoutJapaneseAsmrSiteFolder(relativePath);
-    final item = [
-      relativePath,
-      flattened,
-    ].where(task.completedFilePaths.contains).firstOrNull;
-    if (item == null) return null;
-    try {
-      final target = _planner.joinFolderPath(
-        task.workRootPath,
-        task.actualOutputPaths[item] ?? item,
-      );
-      final output = await _outputs.inspectOutput(
-        target,
-        item,
-        task: task,
-        requireLocal: true,
-      );
-      return output != null && output.valid ? output.path : null;
-    } on Exception {
-      return null;
-    }
+    return task == null
+        ? Future<String?>.value()
+        : _outputs.completedAudioPath(task, relativePath);
   }
 
   @visibleForTesting
@@ -162,23 +136,6 @@ class AsmrDownloadManager {
     List<int> bytes,
   ) {
     _outputs.recordCreatedBytes(workId, target, bytes);
-  }
-
-  // The subtitle writer chooses the primary or alternate filename and adds
-  // only newly created paths. Bind that choice to the original source bytes.
-  Stream<DownloadSubtitle> _trackedSubtitles(
-    AsmrDownloadTaskSnapshot task,
-    DownloadSubtitleReader read,
-  ) async* {
-    final id = task.work.workKey;
-    final paths = _outputs.createdOutputPaths[id]!;
-    await for (final subtitle in read(task)) {
-      final count = paths.length;
-      yield subtitle;
-      if (paths.length > count) {
-        _outputs.recordCreatedBytes(id, paths.last, subtitle.bytes);
-      }
-    }
   }
 
   List<AsmrDownloadTaskSnapshot> get tasks => _store.tasks;
@@ -500,48 +457,23 @@ class AsmrDownloadManager {
     required bool Function(String) pendingRemoval,
   }) async {
     await initialize();
-    var added = 0;
-    for (final work in works) {
-      if (_disposed || _shutdownFuture != null) break;
-      final id = work.workKey;
-      bool unavailable() {
+    return enqueueDefaultAsmrDownloads(
+      works,
+      settings: settings,
+      destination: destination,
+      loadTree: loadTree,
+      isClosed: () => _disposed || _shutdownFuture != null,
+      isUnavailable: (id) {
         final existing = getTask(id);
         return pendingRemoval(id) ||
             _startingTasks.contains(id) ||
             _taskRemovals.containsKey(id) ||
             (existing != null &&
                 existing.status != AsmrDownloadTaskStatus.failed);
-      }
-
-      if (unavailable()) continue;
-      try {
-        final selection = await AsmrDownloadSelectionModel.prepareForWork(
-          work,
-          await loadTree(work),
-        );
-        selection.applyDefaults(settings.asmrDownloadGroups);
-        final roots = selection.selectedDownloadRoots();
-        if (roots.isEmpty || unavailable()) continue;
-        await startDownload(
-          work: work,
-          selectedRoots: roots,
-          destinationRoot: destination,
-          conflictPolicy: settings.asmrDownloadConflictPolicy,
-          saveMetadata: settings.asmrDownloadSaveMetadata,
-          saveCover: settings.asmrDownloadSaveCover,
-          automaticFileRetryCount: settings.asmrDownloadRetryCount,
-          folderNameFields: settings.asmrDownloadFolderNameFields,
-        );
-        if (getTask(id) != null) added++;
-      } catch (error, stack) {
-        AppLogService.warning(
-          'asmr_batch_enqueue_failed',
-          error: error,
-          stackTrace: stack,
-        );
-      }
-    }
-    return added;
+      },
+      hasTask: (id) => getTask(id) != null,
+      startDownload: startDownload,
+    );
   }
 
   Future<void> startDownload({
@@ -862,7 +794,7 @@ class AsmrDownloadManager {
       if (succeeded && subtitles != null) {
         await _outputs.saveDownloadSubtitles(
           _store[workId]!,
-          (task) => _trackedSubtitles(task, subtitles),
+          (task) => _outputs.trackSubtitles(task, subtitles),
           () => _transfers.throwIfCancelled(workId),
         );
         _transfers.throwIfCancelled(workId);
@@ -988,32 +920,12 @@ class AsmrDownloadManager {
   Future<DlsiteMetadata?> _lookupTaskMetadata(
     String workId,
     AsmrWork work,
-  ) async {
-    final lookup = _metadataLookup;
-    if (lookup == null || work.rjCode.isEmpty) return null;
-    final dlsiteCancellation = DlsiteRequestCancellation();
-    try {
-      return await _transfers.waitForExternal(
-        workId,
-        () => DlsiteRequestCancellation.runScoped(
-          dlsiteCancellation,
-          () => lookup(work.rjCode),
-        ),
-        onCancel: dlsiteCancellation.cancel,
-      );
-    } on DownloadCancelled {
-      rethrow;
-    } catch (error, stackTrace) {
-      AppLogService.warning(
-        'asmr_download_metadata_lookup_failed rj=${work.rjCode}',
-        error: error,
-        stackTrace: stackTrace,
-      );
-      return null;
-    } finally {
-      dlsiteCancellation.cancel();
-    }
-  }
+  ) => lookupAsmrTaskMetadata(
+    workId: workId,
+    rjCode: work.rjCode,
+    lookup: _metadataLookup,
+    waitForExternal: _transfers.waitForExternal,
+  );
 
   bool _canScheduleTask(String workId) =>
       !_disposed &&
@@ -1112,54 +1024,12 @@ class AsmrDownloadManager {
       );
       if (_disposed) return restored.fromFile;
       for (final snapshot in restored.tasks) {
-        final workKey = snapshot.task.work.workKey;
-        final workRoot = snapshot.task.workRootPath;
-        Set<String>? allowedStaging;
-        Future<Set<String>> ensureAllowedStaging() async =>
-            allowedStaging ??= await _outputs.allowedPersistentStagingPaths(
-              snapshot.task,
-              _planner.collectTaskFiles(snapshot.task),
-            );
-        final ownedPaths = <String>{};
-        for (final value in snapshot.createdOutputPaths) {
-          if (AsmrDownloadOutputStore.isPathWithinTaskScope(
-            value,
-            workRootPath: workRoot,
-          )) {
-            ownedPaths.add(value);
-          } else if (value.trim().endsWith('.doujin.part') &&
-              AsmrDownloadOutputStore.isPathWithinTaskScope(
-                value,
-                workRootPath: workRoot,
-                allowedStagingPaths: await ensureAllowedStaging(),
-              )) {
-            ownedPaths.add(value);
-          }
-        }
-        if (_disposed) return restored.fromFile;
-        final ownedJson = <String, CreatedDownloadJsonDocument>{
-          for (final entry in snapshot.createdJsonDocuments.entries)
-            if (AsmrDownloadOutputStore.isPathWithinTaskScope(
-                  entry.key,
-                  workRootPath: workRoot,
-                ) &&
-                AsmrDownloadOutputStore.isPathWithinTaskScope(
-                  entry.value.location.basePath,
-                  workRootPath: workRoot,
-                ))
-              entry.key: entry.value,
-        };
+        final ok = await _outputs.restoreTaskOwnership(
+          snapshot,
+          isDisposed: () => _disposed,
+        );
+        if (!ok) return restored.fromFile;
         _store.restoreTask(snapshot.task);
-        _outputs.fingerprints[workKey] = {
-          for (final entry in snapshot.outputFingerprints.entries)
-            if (AsmrDownloadOutputStore.isPathWithinTaskScope(
-              entry.key,
-              workRootPath: workRoot,
-            ))
-              entry.key: entry.value,
-        };
-        _outputs.createdOutputPaths[workKey] = ownedPaths;
-        _outputs.createdJsonDocuments[workKey] = ownedJson;
       }
       return restored.fromFile;
     } catch (error, stackTrace) {

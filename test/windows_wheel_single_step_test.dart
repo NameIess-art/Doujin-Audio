@@ -177,14 +177,14 @@ void main() {
           FixedExtentScrollController currentController() =>
               tester.widget<ListWheelScrollView>(wheelFinder).controller! as FixedExtentScrollController;
 
-          // 1.0x is at index 3 in [0.25, 0.5, 0.75, 1.0, 1.25, ...]
-          expect(currentController().selectedItem, 3);
+          // 1.0x is at index 6 in [0.25, 0.5, 0.75, 0.85, 0.9, 0.95, 1.0, 1.05, 1.1, ...]
+          expect(currentController().selectedItem, 6);
 
           final wheelLocation = tester.getCenter(wheelFinder);
           final pointer = TestPointer(1, PointerDeviceKind.mouse);
           pointer.hover(wheelLocation);
 
-          // 1 wheel notch down (dy = 100) advances by exactly 1 step to index 4 (1.25x)
+          // 1 wheel notch down (dy = 100) advances by exactly 1 step to index 7 (1.05x)
           final wheelBeforeScroll = tester.widget<ListWheelScrollView>(
             wheelFinder,
           );
@@ -199,7 +199,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 250));
           await tester.pumpAndSettle();
 
-          expect(currentController().selectedItem, 4); // 1.25x
+          expect(currentController().selectedItem, 7); // 1.05x
           expect(
             tester
                 .widget<FilledButton>(
@@ -208,10 +208,10 @@ void main() {
                 .onPressed,
             isNotNull,
           );
-          expect(speedCalls, <double>[1.25]);
-          expect(session.speed, 1.25);
+          expect(speedCalls, <double>[1.05]);
+          expect(session.speed, 1.05);
 
-          // Scroll again -> index 5 (1.5x)
+          // Scroll again -> index 8 (1.1x)
           tester.binding.handlePointerEvent(
             pointer.scroll(const Offset(0, 100)),
           );
@@ -219,24 +219,24 @@ void main() {
           await tester.pump(const Duration(milliseconds: 250));
           await tester.pumpAndSettle();
 
-          expect(currentController().selectedItem, 5); // 1.5x
-          expect(session.speed, 1.5);
+          expect(currentController().selectedItem, 8); // 1.1x
+          expect(session.speed, 1.1);
 
-          // Reverse wheel -> index 4 (1.25x)
+          // Reverse wheel -> index 7 (1.05x)
           tester.binding.handlePointerEvent(
             pointer.scroll(const Offset(0, -100)),
           );
           await tester.pump();
           await tester.pump(const Duration(milliseconds: 250));
 
-          expect(currentController().selectedItem, 4); // 1.25x
+          expect(currentController().selectedItem, 7); // 1.05x
 
           await tester.pumpAndSettle();
-          expect(session.speed, 1.25);
+          expect(session.speed, 1.05);
 
           await tester.tap(find.byKey(const ValueKey('restore_playback_speed')));
           await tester.pumpAndSettle();
-          expect(currentController().selectedItem, 3);
+          expect(currentController().selectedItem, 6);
           expect(session.speed, 1.0);
         } finally {
           debugDefaultTargetPlatformOverride = null;
@@ -425,15 +425,15 @@ void main() {
         await tester.drag(wheel, const Offset(0, -52));
         await tester.pumpAndSettle();
 
-        expect(session.speed, 1.25);
-        expect(speedCalls, <double>[1.25]);
+        expect(session.speed, 1.05);
+        expect(speedCalls, <double>[1.05]);
         await tester.pumpWidget(page());
         await tester.pumpAndSettle();
         final controller =
             tester.widget<ListWheelScrollView>(wheel).controller!
                 as FixedExtentScrollController;
-        expect(controller.selectedItem, 4);
-        expect(session.speed, 1.25);
+        expect(controller.selectedItem, 7);
+        expect(session.speed, 1.05);
       } finally {
         debugDefaultTargetPlatformOverride = null;
       }

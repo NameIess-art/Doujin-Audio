@@ -4,9 +4,9 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
-import '../../../core/widgets/scroll_activity_gate.dart';
-import '../../../core/widgets/page_header_inset.dart';
-import '../application/voice_avatar_service.dart';
+import 'scroll_activity_gate.dart';
+import 'page_header_inset.dart';
+import '../media/voice_avatar_service.dart';
 
 class VoiceActorLabel extends StatefulWidget {
   const VoiceActorLabel({

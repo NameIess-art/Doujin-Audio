@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 import 'dart:ui' as ui;
 
-import 'package:doujin_audio/features/asmr/application/voice_avatar_service.dart';
+import 'package:doujin_audio/core/media/voice_avatar_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -176,28 +176,97 @@ void main() {
     },
   );
 
+  test(
+    'profile matching ranks exact names above decorated names and rejects ties',
+    () {
+      const icon =
+          'https://imagegw02.twitcasting.tv/image3s/pbs.twimg.com/profile_images/1/a.jpg';
+      String row(String id, String title) =>
+          '<a href="/$id"><img src="$icon"></a></div>'
+          '<div class="usertext"><a href="/$id"><span class="username">$title</span></a>';
+      Uri? lookup(String rows) =>
+          VoiceAvatarService.matchTwitcast('れいきら', '/search/text/$rows');
+      final real = row('voice', 'れいきら!<wbr>🐱🎀');
+      expect(lookup(real + row('other', 'れいきら👶ゲーム')), Uri.parse(icon));
+      expect(lookup(real + row('other', 'れいきら🎀')), isNull);
+      expect(
+        lookup(real.replaceAll('imagegw02.twitcasting.tv', 'example.org')),
+        isNull,
+      );
+      expect(lookup(row('other', 'れいきら切り抜き')), isNull);
+    },
+  );
+
+  test('iikoe matches only a profile image owned by that actor', () {
+    const url =
+        'https://iikoe.s3.ap-northeast-1.amazonaws.com/public/profile_image/6980.jpeg';
+    const page =
+        '<input name="keyword"><a href="/actor_page/6980" class="iikoe_actor_link">'
+        '<img class="iikoe_search_actor_image rounded-circle border" src="$url">'
+        '<h1 class="search_actor_name">未想可みいろ</h1>';
+    expect(VoiceAvatarService.matchIikoe('未想可みいろ', page), Uri.parse(url));
+    expect(
+      VoiceAvatarService.matchIikoe(
+        '未想可みいろ',
+        page.replaceFirst('6980.jpeg', '123.jpeg'),
+      ),
+      isNull,
+    );
+  });
+
+  test(
+    'one directory failure does not hide a working secondary source',
+    () async {
+      final service = VoiceAvatarService(
+        directory: () async => root,
+        fetch: (_) async => throw const SocketException('offline'),
+        fetchVtuber: (_) async => png,
+      );
+      expect(await service.load('Voice'), png);
+    },
+  );
+
+  test('rejects a generated monogram on a flat background', () async {
+    final recorder = ui.PictureRecorder();
+    final canvas = ui.Canvas(recorder);
+    canvas.drawColor(const ui.Color(0xff0088cc), ui.BlendMode.src);
+    canvas.drawRect(
+      const ui.Rect.fromLTWH(44, 30, 12, 40),
+      ui.Paint()..color = const ui.Color(0xffffffff),
+    );
+    final picture = recorder.endRecording();
+    addTearDown(picture.dispose);
+    final image = await picture.toImage(100, 100);
+    addTearDown(image.dispose);
+    final bytes = await image.toByteData(format: ui.ImageByteFormat.png);
+    expect(
+      await VoiceAvatarService.hasPortrait(bytes!.buffer.asUint8List()),
+      isFalse,
+    );
+  });
+
   if (const bool.fromEnvironment('LIVE_VOICE_AVATAR')) {
     test(
-      'れいきら downloads a decodable VTuber portrait after a Bangumi miss',
+      'all six directory portraits decode and survive a cache-only lookup',
       () async {
         final service = VoiceAvatarService(directory: () async => root);
-        final bytes = await service.load('れいきら');
-        expect(bytes, isNotNull);
-        final codec = await ui.instantiateImageCodec(bytes!);
-        addTearDown(codec.dispose);
-        final frame = await codec.getNextFrame();
-        addTearDown(frame.image.dispose);
-        expect(frame.image.width, 100);
-        expect(frame.image.height, 100);
-        expect(
-          root
-              .listSync(recursive: true)
-              .whereType<File>()
-              .map((f) => f.lengthSync()),
-          unorderedEquals([1, bytes.length]),
+        final results = await Future.wait(
+          ['れいきら', '月待にゃも', 'まこと。', '桜音のん', '伊倉える', '未想可みいろ'].map((name) async {
+            final bytes = await service.load(name);
+            if (bytes == null) return name;
+            expect(
+              await VoiceAvatarService.hasPortrait(bytes),
+              isTrue,
+              reason: name,
+            );
+            expect(await service.lookup(name, [], cacheOnly: true), bytes);
+            printOnFailure('$name ${bytes.length} bytes');
+            return null;
+          }),
         );
-        expect(await service.load('れいきら'), bytes);
+        expect(results.nonNulls, isEmpty);
       },
+      timeout: const Timeout(Duration(minutes: 2)),
     );
     test('public person lookup downloads a verified portrait', () async {
       final service = VoiceAvatarService(directory: () async => root);
@@ -229,32 +298,35 @@ void main() {
     },
   );
 
-  test('deduplicates lookups and expires misses before portraits', () async {
-    final calls = <String>[];
-    final service = VoiceAvatarService(
-      directory: () async => root,
-      fetch: (name) async {
-        calls.add(name);
-        return name == 'alias' ? png : null;
-      },
-    );
-    Future<void> check() async {
-      expect(await service.load('name', ['name', 'alias']), png);
-    }
-
-    await Future.wait([check(), check()]);
-    await check();
-    expect(calls, ['name', 'alias']);
-    for (final days in [2, 31]) {
-      for (final file in root.listSync(recursive: true).whereType<File>()) {
-        await file.setLastModified(
-          DateTime.now().subtract(Duration(days: days)),
-        );
+  test(
+    'cached portraits outrank expired misses and duplicate requests share results',
+    () async {
+      final calls = <String>[];
+      final service = VoiceAvatarService(
+        directory: () async => root,
+        fetch: (name) async {
+          calls.add(name);
+          return name == 'alias' ? png : null;
+        },
+      );
+      Future<void> check() async {
+        expect(await service.load('name', ['name', 'alias']), png);
       }
+
+      await Future.wait([check(), check()]);
       await check();
-    }
-    expect(calls, ['name', 'alias', 'name', 'name', 'alias']);
-  });
+      expect(calls, ['name', 'alias']);
+      for (final days in [2, 31]) {
+        for (final file in root.listSync(recursive: true).whereType<File>()) {
+          await file.setLastModified(
+            DateTime.now().subtract(Duration(days: days)),
+          );
+        }
+        await check();
+      }
+      expect(calls, ['name', 'alias', 'name', 'alias']);
+    },
+  );
 
   test(
     'temporary errors allow retry and network concurrency stays bounded',

@@ -1754,7 +1754,7 @@ class HeaderActionPill extends StatelessWidget {
     return IconButton(
       key: key,
       onPressed: onPressed,
-      tooltip: label.isEmpty ? null : label,
+      tooltip: showLabel || label.isEmpty ? null : label,
       isSelected: isSelected,
       selectedIcon: showLabel ? null : selectedIcon,
       iconSize: showLabel ? _labeledIconSize : iconSize,
@@ -1941,26 +1941,32 @@ class HeaderActionPill extends StatelessWidget {
           }
           if (target is AppPlaybackTooltip && target.child is IconButton) {
             final button = target.child as IconButton;
+            final adapted = _buildAdaptiveIconButton(
+              key: button.key,
+              icon: button.icon,
+              selectedIcon: button.selectedIcon,
+              isSelected: button.isSelected,
+              label: button.tooltip ?? target.message ?? '',
+              onPressed: button.onPressed,
+              slotWidth: slotWidth,
+              showLabel: showLabel,
+              labelStyle: labelStyle!,
+              iconSize: button.iconSize ?? 20,
+              color: button.color,
+              disabledColor: button.disabledColor,
+              focusNode: button.focusNode,
+              style: button.style,
+            );
+            final hasShortcut =
+                target.shortcut != null && target.shortcut!.isNotEmpty;
+            if (showLabel && !hasShortcut) {
+              return adapted;
+            }
             return AppPlaybackTooltip(
               key: target.key,
               message: target.message,
               shortcut: target.shortcut,
-              child: _buildAdaptiveIconButton(
-                key: button.key,
-                icon: button.icon,
-                selectedIcon: button.selectedIcon,
-                isSelected: button.isSelected,
-                label: button.tooltip ?? target.message ?? '',
-                onPressed: button.onPressed,
-                slotWidth: slotWidth,
-                showLabel: showLabel,
-                labelStyle: labelStyle!,
-                iconSize: button.iconSize ?? 20,
-                color: button.color,
-                disabledColor: button.disabledColor,
-                focusNode: button.focusNode,
-                style: button.style,
-              ),
+              child: adapted,
             );
           }
           return target;

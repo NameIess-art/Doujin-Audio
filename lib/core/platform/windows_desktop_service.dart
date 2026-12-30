@@ -5,33 +5,10 @@ import 'package:flutter/services.dart';
 
 import 'platform_channels.dart';
 import 'platform_method_client.dart';
+import 'windows_audio_output_device.dart';
 import 'windows_floating_player_geometry.dart';
 
-@immutable
-class WindowsAudioOutputDevice {
-  const WindowsAudioOutputDevice({
-    required this.id,
-    required this.name,
-    required this.isHeadphone,
-    required this.isDefault,
-  });
-
-  final String id;
-  final String name;
-  final bool isHeadphone;
-  final bool isDefault;
-
-  @override
-  bool operator ==(Object other) =>
-      other is WindowsAudioOutputDevice &&
-      other.id == id &&
-      other.name == name &&
-      other.isHeadphone == isHeadphone &&
-      other.isDefault == isDefault;
-
-  @override
-  int get hashCode => Object.hash(id, name, isHeadphone, isDefault);
-}
+export 'windows_audio_output_device.dart';
 
 /// Windows shell events enter the existing application runtime through this gateway.
 class WindowsDesktopService {

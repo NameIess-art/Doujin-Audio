@@ -978,25 +978,19 @@ final class LibraryFacade
     Future<void> Function(String oldPath, String newPath)? onRenamed,
   }) async {
     final result = await _withScanPaused(
-      () => _mutationCoordinator.renameAudioDetailTargetToName(
-        detail,
-        targetName,
-      ),
+      () => _mutationCoordinator.renameAudioDetailTargetToName(detail, targetName),
       renamedWork: (result) => result.renamed ? result.detail.target : null,
     );
     if (result.renamed) {
-      await onRenamed?.call(
-        detail.target.targetPath,
-        result.detail.target.targetPath,
-      );
+      await onRenamed?.call(detail.target.targetPath, result.detail.target.targetPath);
     }
     return result;
   }
 
-  Future<void> refreshPreparedWorkFiles(AudioDetailTarget target) async {
-    if (!_preparedWorks.isRestored) return;
-    await _preparedWorks.refresh(refreshTarget: target);
-  }
+  Future<void> refreshPreparedWorkFiles(AudioDetailTarget target) =>
+      _preparedWorks.isRestored
+      ? _preparedWorks.refresh(refreshTarget: target)
+      : Future<void>.value();
 
   Future<String> renameWorkEntryToName({
     required String libraryRootPath,

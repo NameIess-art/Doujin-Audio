@@ -179,7 +179,7 @@ void main() {
       final gap =
           tester.getTopLeft(cards.at(index + 1)).dy -
           tester.getBottomRight(cards.at(index)).dy;
-      expect(gap, closeTo(3, 0.001));
+      expect(gap, closeTo(AppSpacing.xxs, 0.001));
     }
     for (final card in tester.widgetList<Card>(cards)) {
       expect(

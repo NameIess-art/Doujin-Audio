@@ -38,7 +38,6 @@ import 'package:doujin_audio/features/library/application/remote_library_control
 import 'package:doujin_audio/features/library/domain/remote_media_source.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
 import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
-import 'package:doujin_audio/core/platform/windows_desktop_service.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:doujin_audio/core/network/webdav_client.dart';
 import 'package:doujin_audio/features/settings/presentation/about_page.dart';

@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 import '../../../core/media/path_matcher.dart';
 import 'asmr_download_models.dart';
 import 'asmr_download_internal_models.dart';
+import 'asmr_download_rate_controller.dart';
 import 'asmr_download_serialization.dart';
 
 const Duration _progressNotifyMinInterval = Duration(milliseconds: 120);
@@ -23,13 +24,19 @@ typedef AsmrDownloadPersistenceSnapshot =
 final class AsmrDownloadTaskStore {
   AsmrDownloadTaskStore({
     required bool persistTasks,
-    this.speedLimitMB,
+    int Function()? speedLimitMB,
     required AsmrDownloadPersistenceSnapshot persistenceSnapshot,
     bool persistenceReady = true,
     Future<void> Function(String? payload)? persistenceWriter,
     Future<Directory> Function()? persistenceDirectoryProvider,
     void Function(AsmrDownloadStoreOperation operation)? operationObserver,
   }) : _operationObserver = operationObserver {
+    _rates = AsmrDownloadRateController(
+      speedLimitMB: speedLimitMB,
+      readTask: (id) => this[id],
+      writeTask: (id, task) => this[id] = task,
+      onRatesChanged: _publishChangedTasks,
+    );
     _persistence = AsmrDownloadTaskPersistence(
       persistTasks: persistTasks,
       persistenceReady: persistenceReady,
@@ -51,6 +58,7 @@ final class AsmrDownloadTaskStore {
 
   final void Function(AsmrDownloadStoreOperation operation)? _operationObserver;
   late final AsmrDownloadTaskPersistence _persistence;
+  late final AsmrDownloadRateController _rates;
 
   final Map<String, AsmrDownloadTaskSnapshot> _tasks = {};
   final Map<String, AsmrDownloadTaskSnapshot> _publishedTasks = {};
@@ -79,11 +87,8 @@ final class AsmrDownloadTaskStore {
   Set<String> _persistedContentUris = const {};
   AsmrDownloadButtonViewState _publishedButtonViewState =
       const AsmrDownloadButtonViewState(visible: false, progress: null);
-  int _aggregateTotalBytes = 0;
-  int _aggregateDownloadedBytes = 0;
-  int _aggregateUnknownSizeTasks = 0;
-  int _aggregateTotalFiles = 0;
-  double _aggregateProgressUnits = 0;
+  final AsmrDownloadButtonProgressTracker _aggregate =
+      AsmrDownloadButtonProgressTracker();
   int _persistedUriReferenceRevision = 0;
   Future<void>? _shutdownFuture;
   Timer? _deferredProgressNotifyTimer;
@@ -149,8 +154,7 @@ final class AsmrDownloadTaskStore {
     _liveFileDownloadedBytes.remove(workId);
     _dirtyFileProgress.remove(workId);
     _pendingFileOutcomes.remove(workId);
-    _samples.remove(workId);
-    _received.remove(workId);
+    _rates.clearWork(workId);
     // Guard against same-workId recreation before persistence flushes seeing
     // stale durability metadata from the removed task (or an in-flight write).
     _persistence.removeTaskMetadata(workId);
@@ -198,25 +202,8 @@ final class AsmrDownloadTaskStore {
         events.onCancel = subscription.cancel;
       }, isBroadcast: true);
 
-  AsmrDownloadButtonViewState get buttonViewState {
-    if (_taskIdsSnapshot.isEmpty) {
-      return const AsmrDownloadButtonViewState(visible: false, progress: null);
-    }
-    final double? progress;
-    if (_aggregateUnknownSizeTasks > 0) {
-      progress = _aggregateTotalFiles > 0
-          ? (_aggregateProgressUnits / _aggregateTotalFiles).clamp(0.0, 1.0)
-          : null;
-    } else {
-      progress = _aggregateTotalBytes > 0
-          ? (_aggregateDownloadedBytes / _aggregateTotalBytes).clamp(0.0, 1.0)
-          : null;
-    }
-    return AsmrDownloadButtonViewState(
-      visible: true,
-      progress: AsmrDownloadButtonViewState.quantizeProgress(progress),
-    );
-  }
+  AsmrDownloadButtonViewState get buttonViewState =>
+      _aggregate.viewState(visible: _taskIdsSnapshot.isNotEmpty);
 
   void notifyTaskChanged({
     bool progressOnly = false,
@@ -290,72 +277,11 @@ final class AsmrDownloadTaskStore {
     }
   }
 
-  final int Function()? speedLimitMB;
-  final _clock = Stopwatch()..start();
-  int _availableAt = 0;
-  final _samples = <String, List<(int, int)>>{};
-  final _received = <String, int>{};
-  Timer? _sampling;
-
-  // Reserve time synchronously so parallel responses share one bandwidth limit.
-  FutureOr<List<int>> pace(List<int> chunk) {
-    final limit = speedLimitMB?.call() ?? 0;
-    if (limit <= 0) {
-      _availableAt = 0;
-      return chunk;
-    }
-    final now = _clock.elapsedMicroseconds;
-    if (_availableAt < now) _availableAt = now;
-    _availableAt += (chunk.length * 1000000 / (limit * 1024 * 1024)).ceil();
-    return Future.delayed(
-      Duration(microseconds: _availableAt - now),
-      () => chunk,
-    );
-  }
-
-  void _sampleRates(Timer timer) {
-    final now = _clock.elapsedMilliseconds;
-    final changed = <String>{};
-    final stale = <String>[];
-    for (final entry in _samples.entries) {
-      final id = entry.key;
-      final task = this[id];
-      if (task == null || task.status != AsmrDownloadTaskStatus.downloading) {
-        stale.add(id);
-        continue;
-      }
-      final samples = entry.value..add((now, _received[id]!));
-      while (samples.length > 2 && now - samples[1].$1 >= 2500) {
-        samples.removeAt(0);
-      }
-      final elapsed = now - samples.first.$1;
-      if (elapsed < 250) continue;
-      final rate = (samples.last.$2 - samples.first.$2) * 1000 ~/ elapsed;
-      if (rate == task.bytesPerSecond) continue;
-      this[id] = task.copyWith(bytesPerSecond: rate);
-      changed.add(id);
-    }
-    for (final id in stale) {
-      _samples.remove(id);
-      _received.remove(id);
-    }
-    if (changed.isNotEmpty) _publishChangedTasks(changed);
-    if (_samples.isEmpty) {
-      timer.cancel();
-      _sampling = null;
-    }
-  }
+  FutureOr<List<int>> pace(List<int> chunk) => _rates.pace(chunk);
 
   void recordReceivedBytes(String workId, int chunkLength) {
-    if (_shutdown || chunkLength <= 0) return;
-    if (this[workId]?.status == AsmrDownloadTaskStatus.downloading) {
-      _samples.putIfAbsent(workId, () => [(_clock.elapsedMilliseconds, 0)]);
-      _received[workId] = (_received[workId] ?? 0) + chunkLength;
-      _sampling ??= Timer.periodic(
-        const Duration(milliseconds: 500),
-        _sampleRates,
-      );
-    }
+    if (_shutdown) return;
+    _rates.recordReceivedBytes(workId, chunkLength);
   }
 
   void recordDownloadChunk(
@@ -513,10 +439,7 @@ final class AsmrDownloadTaskStore {
     }
     final finalWrite = _persistence.flushNow();
     _shutdown = true;
-    _sampling?.cancel();
-    _sampling = null;
-    _samples.clear();
-    _received.clear();
+    _rates.dispose();
     _liveDownloadedBytes.clear();
     _liveFileDownloadedBytes.clear();
     _dirtyFileProgress.clear();
@@ -589,11 +512,9 @@ final class AsmrDownloadTaskStore {
       final previous = _publishedTasks[workId];
       final next = this[workId];
       if (next?.status != AsmrDownloadTaskStatus.downloading) {
-        _samples.remove(workId);
-        _received.remove(workId);
+        _rates.clearWork(workId);
       }
-      _subtractAggregate(previous);
-      _addAggregate(next);
+      _aggregate.update(previous, next);
       if (next == null) {
         _publishedTasks.remove(workId);
       } else {
@@ -601,37 +522,13 @@ final class AsmrDownloadTaskStore {
       }
       _taskChangesController.add((workId: workId, task: next));
     }
-    if (_samples.isEmpty) {
-      _sampling?.cancel();
-      _sampling = null;
-    }
+    _rates.stopIfIdle();
     final buttonState = buttonViewState;
     if (buttonState != _publishedButtonViewState) {
       _publishedButtonViewState = buttonState;
       _buttonViewStateController.add(buttonState);
     }
   }
-
-  void _subtractAggregate(AsmrDownloadTaskSnapshot? task) {
-    if (!_contributesToAggregate(task)) return;
-    _aggregateTotalBytes -= task!.totalBytes;
-    _aggregateDownloadedBytes -= task.downloadedBytes;
-    if (task.hasUnknownFileSizes) _aggregateUnknownSizeTasks--;
-    _aggregateTotalFiles -= task.totalFiles;
-    _aggregateProgressUnits -= (task.progress ?? 0) * task.totalFiles;
-  }
-
-  void _addAggregate(AsmrDownloadTaskSnapshot? task) {
-    if (!_contributesToAggregate(task)) return;
-    _aggregateTotalBytes += task!.totalBytes;
-    _aggregateDownloadedBytes += task.downloadedBytes;
-    if (task.hasUnknownFileSizes) _aggregateUnknownSizeTasks++;
-    _aggregateTotalFiles += task.totalFiles;
-    _aggregateProgressUnits += (task.progress ?? 0) * task.totalFiles;
-  }
-
-  bool _contributesToAggregate(AsmrDownloadTaskSnapshot? task) =>
-      task != null && task.isActive;
 
   void _refreshTaskIdsSnapshot() {
     final taskIds = <String>[];

@@ -219,7 +219,7 @@ void main() {
     expect(statusCard, findsOneWidget);
     expect(
       find.descendant(of: statusCard, matching: find.byType(Divider)),
-      findsNWidgets(2),
+      findsNWidgets(3),
     );
     expect(
       tester

@@ -388,7 +388,8 @@ class GlobalShortcuts extends ConsumerWidget {
                 Padding(
                   padding: const EdgeInsets.fromLTRB(
                     0,
-                    AppSpacing.tight,
+                    // Align action label with key cap text (outer top + cap padding + 1px border).
+                    AppSpacing.xxs + AppSpacing.micro + 1,
                     0,
                     AppSpacing.xxs,
                   ),

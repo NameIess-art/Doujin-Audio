@@ -377,6 +377,15 @@ class _ReviewTextField extends StatelessWidget {
     final keep = missingOnly && (previous?.trim().isNotEmpty ?? false);
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final decoration = InputDecorationTheme.of(context);
+    final border = decoration.border;
+    // Material 3 includes the outline gap in text insets but not in prefix icons.
+    final textInset =
+        (decoration.contentPadding?.resolve(TextDirection.ltr).left ?? 12) +
+        (border is OutlineInputBorder ? border.gapPadding : 0);
+    const prefixButtonHorizontalPadding = 10.0;
+    final prefixButtonStart = (textInset - prefixButtonHorizontalPadding)
+        .clamp(0.0, double.infinity);
     return Padding(
       padding: const EdgeInsets.only(bottom: 12),
       child: Column(
@@ -412,8 +421,8 @@ class _ReviewTextField extends StatelessWidget {
                   ? ListenableBuilder(
                       listenable: prefixController!,
                       builder: (context, _) => Padding(
-                        padding: const EdgeInsetsDirectional.only(
-                          start: 4,
+                        padding: EdgeInsetsDirectional.only(
+                          start: prefixButtonStart,
                           end: 4,
                         ),
                         child: UnifiedPopupMenuButton<String>(
@@ -431,7 +440,7 @@ class _ReviewTextField extends StatelessWidget {
                           triggerBuilder: (context, open) => TextButton(
                             style: appCompactTextButtonStyle(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: prefixButtonHorizontalPadding,
                                 vertical: 6,
                               ),
                               foregroundColor: cs.primary,

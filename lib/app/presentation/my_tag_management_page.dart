@@ -23,7 +23,7 @@ import '../../core/widgets/shimmer_loading.dart';
 import '../../core/widgets/top_page_header.dart';
 import '../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../features/asmr/presentation/asmr_providers.dart';
-import '../../features/asmr/presentation/voice_actor_label.dart';
+import '../../core/widgets/voice_actor_label.dart';
 import '../../features/asmr/application/asmr_library_controller.dart';
 import '../../core/widgets/unified_popup_menu.dart';
 

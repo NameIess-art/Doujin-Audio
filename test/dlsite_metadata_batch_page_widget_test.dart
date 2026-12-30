@@ -394,7 +394,7 @@ void main() {
     expect(searchField.textInputAction, TextInputAction.search);
     expect(
       searchField.decoration?.contentPadding,
-      const EdgeInsets.only(right: 10),
+      const EdgeInsets.only(right: 8),
     );
     expect(
       searchField.decoration?.prefixIconConstraints,

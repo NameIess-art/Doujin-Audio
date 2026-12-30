@@ -16,7 +16,6 @@ import '../../core/ui/ui_interaction_coordinator.dart';
 import '../../core/ui/undoable_removal_service.dart';
 import '../../core/ui/visual_settings_providers.dart';
 import '../../core/widgets/app_buttons.dart';
-import '../../core/widgets/app_dialog.dart';
 import '../../core/widgets/confirm_action_dialog.dart';
 import '../../core/widgets/app_date_picker_dialog.dart';
 import '../../core/widgets/operation_feedback.dart' show AppEmptyState;
@@ -412,114 +411,6 @@ class _MyPageState extends ConsumerState<MyPage>
     }
   }
 
-  Future<void> _showDay(DateTime day) async {
-    final activity = ref.read(listeningDashboardServiceProvider);
-    if (activity == null) return;
-    final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final origin = readAppRoute(context);
-    late final pending = activity.loadWorkDurationsForDate(day);
-    final selected = await showAppDialog<ListeningHistoryEntry>(
-      context: context,
-      builder: (ctx) => AppDialog(
-        title: MaterialLocalizations.of(ctx).formatMediumDate(day),
-        icon: Icons.headphones_rounded,
-        trailing: IconButton(
-          style: appCompactIconButtonStyle(
-            size: AppControlMetrics.compactIconButtonSize,
-            platform: Theme.of(ctx).platform,
-          ),
-          tooltip: i18n.tr('close'),
-          onPressed: () => Navigator.pop(ctx),
-          icon: const Icon(Icons.close_rounded),
-        ),
-        content: FutureBuilder(
-          future: pending,
-          builder: (context, snapshot) {
-            if (snapshot.hasError) {
-              return AppEmptyState(
-                icon: Icons.error_outline_rounded,
-                title: i18n.tr('my_load_failed'),
-              );
-            }
-            final works = snapshot.data;
-            if (works == null) return const ShimmerContainer(height: 48);
-            if (works.isEmpty) {
-              return AppEmptyState(
-                icon: Icons.history_rounded,
-                title: i18n.tr('my_no_history'),
-              );
-            }
-            return ConstrainedBox(
-              constraints: BoxConstraints(
-                maxHeight: MediaQuery.sizeOf(context).height * .48,
-              ),
-              child: ListView.builder(
-                shrinkWrap: true,
-                itemCount: works.length,
-                itemBuilder: (context, index) {
-                  final (:entry, :duration) = works[index];
-                  final track = entry.track;
-                  final title = track.groupTitle.trim().isEmpty
-                      ? track.displayName
-                      : track.groupTitle;
-                  return AppEntryInkWell(
-                    borderRadius: AppRadius.borderCard,
-                    onTap: () => Navigator.pop(ctx, entry),
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: AppControlMetrics.modalTileMinHeight(
-                          Theme.of(context).platform,
-                        ),
-                      ),
-                      child: Padding(
-                        padding: AppControlMetrics.modalTilePadding.copyWith(
-                          top: AppControlMetrics.modalTileMinVerticalPadding,
-                          bottom: AppControlMetrics.modalTileMinVerticalPadding,
-                        ),
-                        child: Row(
-                          spacing: AppSpacing.sm,
-                          children: [
-                            Expanded(
-                              child: Text(
-                                title.isEmpty
-                                    ? i18n.tr('my_untitled_work')
-                                    : title,
-                                maxLines: 2,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            Text(
-                              compactListeningTime(
-                                i18n,
-                                duration.inMilliseconds /
-                                    Duration.millisecondsPerMinute,
-                              ),
-                              style: Theme.of(context).textTheme.labelMedium
-                                  ?.copyWith(
-                                    fontFeatures: const [
-                                      FontFeature.tabularFigures(),
-                                    ],
-                                  ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  );
-                },
-              ),
-            );
-          },
-        ),
-      ),
-    );
-    bool current() =>
-        mounted && origin?.isCurrent != false && _isActive && _page == 0;
-    if (selected != null && mounted && current()) {
-      await _openListeningWork(context, ref, selected, current);
-    }
-  }
-
   Future<void> _copyInterest(String name) async {
     await Clipboard.setData(ClipboardData(text: name));
     unawaited(
@@ -789,7 +680,6 @@ class _MyPageState extends ConsumerState<MyPage>
           style: style,
           leading: _ListeningOverview(days: chartState.days!),
           onStyleChanged: _setChartStyle,
-          onDaySelected: _showDay,
           builder: buildSection,
         );
       },

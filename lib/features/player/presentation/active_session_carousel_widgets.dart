@@ -8,6 +8,7 @@ class _ActiveSessionCard extends ConsumerWidget {
 
     required this.onOpen,
     required this.landscapeBar,
+    this.classicBar = false,
     this.compact = false,
     this.embedded = false,
     this.expandedDockWidth,
@@ -24,6 +25,7 @@ class _ActiveSessionCard extends ConsumerWidget {
 
   final ValueChanged<BuildContext> onOpen;
   final bool landscapeBar;
+  final bool classicBar;
   final bool compact;
   final bool embedded;
   final double? expandedDockWidth;
@@ -95,6 +97,110 @@ class _ActiveSessionCard extends ConsumerWidget {
         displayName: displayName,
         onOpen: onOpen,
         isRoutedDock: isRoutedDock,
+      );
+    }
+    if (classicBar) {
+      final activeColor = session.playbackQueue?.colorValue != null
+          ? appReadableAccentColor(
+              Color(session.playbackQueue!.colorValue!),
+              appClassicBarSurfaceColor(cs, tokens),
+            )
+          : cs.primary;
+      final hasAsmrOnePlaybackError =
+          view.error != null && (currentTrack?.isRemoteAsmr ?? false);
+      return Semantics(
+        container: true,
+        value: '${position + 1} / $count',
+        child: Material(
+          key: ValueKey<String>('active_session_card_${session.id}'),
+          color: Colors.transparent,
+          child: AppEntryInkWell(
+            key: ValueKey<String>('active_session_ink_${session.id}_classic'),
+            excludeFromSemantics: true,
+            borderRadius: BorderRadius.zero,
+            onTap: () => onOpen(context),
+            child: SizedBox(
+              height: kActiveSessionCarouselClassicBarHeight,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(12, 6, 8, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Semantics(
+                        button: true,
+                        label: i18n.tr('open_playback_details'),
+                        onTap: () => onOpen(context),
+                        child: Row(
+                          children: [
+                            _ActiveSessionCover(
+                              isRoutedDock: isRoutedDock,
+                              session: session,
+                              track: currentTrack,
+                              dimension: 40,
+                              activeColor: activeColor,
+                              squareCover: true,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                children: [
+                                  _ActiveSessionTitleSubtitle(
+                                    key: ValueKey(
+                                      '${session.id}:${view.trackPath}',
+                                    ),
+                                    session: session,
+                                    displayName: displayName,
+                                    playbackError: view.error,
+                                    isLoading: view.loading,
+                                    useAsmrOneErrorText:
+                                        hasAsmrOnePlaybackError,
+                                  ),
+                                  if (count >= 2) const SizedBox(height: 4),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 4),
+                    _ActiveSessionPlayPauseButton(
+                      showPauseIcon: isPlaying,
+                      isLoading: view.loading && view.error == null,
+                      hasError: view.error != null,
+                      enabled: view.trackPath.isNotEmpty,
+                      showTooltip: false,
+                      activeColor: activeColor,
+                      size: 36,
+                      iconSize: 26,
+                      shape: const RoundedRectangleBorder(
+                        borderRadius: AppRadius.borderSmall,
+                      ),
+                      semanticLabel: i18n.tr(
+                        view.error != null
+                            ? 'retry_playback'
+                            : view.loading
+                            ? 'playback_loading'
+                            : (isPlaying ? 'pause' : 'play'),
+                      ),
+                      onPressed: () {
+                        AppInteractionFeedback.trigger(
+                          AppInteractionFeedbackType.confirmation,
+                        );
+                        ref
+                            .read(playbackFacadeProvider)
+                            .toggleSessionPlayPause(session.id);
+                      },
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       );
     }
     var showCover = true;
@@ -791,6 +897,9 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
     required this.activeColor,
     required this.semanticLabel,
     required this.onPressed,
+    this.size = dimension,
+    this.iconSize = 30,
+    this.shape,
   });
 
   final bool showPauseIcon;
@@ -801,6 +910,9 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
   final Color activeColor;
   final String semanticLabel;
   final VoidCallback onPressed;
+  final double size;
+  final double iconSize;
+  final OutlinedBorder? shape;
 
   @override
   Widget build(BuildContext context) {
@@ -808,16 +920,17 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
     final button = IconButton(
       onPressed: enabled ? onPressed : null,
       style: appCompactIconButtonStyle(
-        size: dimension,
-        iconSize: 30,
+        size: size,
+        iconSize: iconSize,
+        shape: shape ?? const CircleBorder(),
         foregroundColor: showPauseIcon ? activeColor : cs.onSurface,
       ),
       icon: AppPlaybackIconTransition(
         child: isLoading
             ? SizedBox(
                 key: const ValueKey('loading'),
-                width: 22,
-                height: 22,
+                width: 20,
+                height: 20,
                 child: RepaintBoundary(
                   child: CircularProgressIndicator(
                     strokeWidth: 2.2,
@@ -826,15 +939,15 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
                 ),
               )
             : hasError
-            ? const Icon(
+            ? Icon(
                 Icons.refresh_rounded,
-                key: ValueKey('retry'),
-                size: 28,
+                key: const ValueKey('retry'),
+                size: iconSize - 2,
               )
             : Icon(
                 showPauseIcon ? Icons.pause_rounded : Icons.play_arrow_rounded,
                 key: ValueKey(showPauseIcon),
-                size: 30,
+                size: iconSize,
               ),
       ),
     );
@@ -977,6 +1090,7 @@ class _ActiveSessionCover extends ConsumerStatefulWidget {
     this.dimension,
     this.activeColor,
     this.landscapeBuilder,
+    this.squareCover = false,
   });
 
   final Widget Function(Widget artwork)? landscapeBuilder;
@@ -986,6 +1100,7 @@ class _ActiveSessionCover extends ConsumerStatefulWidget {
 
   final double? dimension;
   final Color? activeColor;
+  final bool squareCover;
 
   @override
   ConsumerState<_ActiveSessionCover> createState() =>
@@ -1085,7 +1200,9 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     final effectiveColor = widget.activeColor ?? cs.primary;
     final d = widget.dimension ?? 48.0;
     final landscapeBuilder = widget.landscapeBuilder;
-    final radius = landscapeBuilder == null
+    final radius = widget.squareCover
+        ? 6.0
+        : landscapeBuilder == null
         ? coverProgressInnerDimension(d) / 2
         : LibraryLikeCardMetrics.coverRadius;
     final resolution = ref.watch(coverImageResolutionProvider);
@@ -1157,7 +1274,7 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     final thumbnail = SizedBox.square(
       key: ValueKey<String>('active_session_cover_${widget.session.id}'),
       dimension: d,
-      child: landscapeBuilder != null
+      child: landscapeBuilder != null || widget.squareCover
           ? artwork
           : SessionCoverProgressRing(
               session: widget.session,

@@ -63,6 +63,7 @@ Rect landscapePlaybackCoverRect(Rect dock) {
 
 const double kActiveSessionCarouselCapsuleHeight = 56;
 const double kActiveSessionCarouselDockHeight = 56;
+const double kActiveSessionCarouselClassicBarHeight = 52;
 const double kMobileDockBottomMargin = 12;
 const double _expandedDockThreshold = 160;
 
@@ -72,6 +73,7 @@ enum ActiveSessionCarouselPresentation {
   embedded,
   circularCover,
   landscapeBar,
+  classicBar,
 }
 
 class ActiveSessionCarousel extends ConsumerStatefulWidget {
@@ -500,13 +502,15 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
 
     final landscapeBar =
         widget.presentation == ActiveSessionCarouselPresentation.landscapeBar;
+    final classicBar =
+        widget.presentation == ActiveSessionCarouselPresentation.classicBar;
     final requestsCircularCover =
         widget.presentation == ActiveSessionCarouselPresentation.circularCover;
     final compact =
         widget.presentation == ActiveSessionCarouselPresentation.compact;
     final embedded =
         widget.presentation == ActiveSessionCarouselPresentation.embedded;
-    final dockPresentation = requestsCircularCover || embedded;
+    final dockPresentation = requestsCircularCover || embedded || classicBar;
 
     Widget buildSessionCard(int sessionIndex, {bool dockCollapsed = false}) {
       final session = visibleSessions[sessionIndex];
@@ -516,6 +520,7 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
           position: sessionIndex,
           count: visibleSessions.length,
           landscapeBar: landscapeBar,
+          classicBar: classicBar,
           compact: compact,
           embedded: embedded,
           expandedDockWidth: embedded ? widget.expandedDockWidth : null,
@@ -541,7 +546,7 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
       final card = buildSessionCard(
         _sessionIndexForPage(index, visibleSessions.length),
       );
-      if (embedded || landscapeBar) return card;
+      if (embedded || landscapeBar || classicBar) return card;
       return _ActiveSessionPageTransform(
         pageListenable: _pageNotifier,
         index: index,
@@ -665,6 +670,25 @@ class _ActiveSessionCarouselState extends ConsumerState<ActiveSessionCarousel> {
                   ],
                 ),
         ),
+      );
+    }
+    if (classicBar) {
+      return SizedBox(
+        height: kActiveSessionCarouselClassicBarHeight,
+        child: visibleSessions.length < 2
+            ? pages
+            : Stack(
+                fit: StackFit.expand,
+                children: [
+                  pages,
+                  PositionedDirectional(
+                    start: 12,
+                    end: 12,
+                    bottom: 2,
+                    child: buildPositionIndicator(),
+                  ),
+                ],
+              ),
       );
     }
     final narrowPages = widget.retainDockPages

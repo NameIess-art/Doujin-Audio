@@ -309,6 +309,21 @@ extension _MainScreenLayout on _MainScreenState {
         final isPlaybackHidden =
             !isLandscape &&
             (routedDockActive?.value ?? detailNavigation?.isOpen ?? false);
+        if (AppDesignTokens.of(context).isClassicBarStyle) {
+          if (tinyMode) return const SizedBox.expand(key: ValueKey('capsule'));
+          return MobileClassicBottomDock(
+            key: const ValueKey('capsule'),
+            overlaySessions: overlaySessions,
+            destinations: ref.watch(_mainDestinationsProvider),
+            activePageIndex: _activePageIndex,
+            pageDragPosition: _pageDragPosition,
+            i18n: i18n,
+            mobilePlaybackGeometryKey: _mobilePlaybackGeometryKey,
+            isPlaybackHidden: isPlaybackHidden,
+            onSwitchPage: _switchPage,
+            onReportPlaybackCoverRect: _reportMobilePlaybackCoverRect,
+          );
+        }
         return _buildMobileBottomCapsule(
           context,
           key: const ValueKey('capsule'),
@@ -473,8 +488,13 @@ extension _MainScreenLayout on _MainScreenState {
     BuildContext context, {
     required bool hasOverlaySessions,
   }) {
-    final hasRaisedPlayback = _isMobilePlaybackRaised && hasOverlaySessions;
     final systemBottom = MediaQuery.paddingOf(context).bottom;
+    if (AppDesignTokens.of(context).isClassicBarStyle) {
+      return systemBottom +
+          kClassicMobileNavBarHeight +
+          (hasOverlaySessions ? kClassicMobilePlaybackBarHeight : 0.0);
+    }
+    final hasRaisedPlayback = _isMobilePlaybackRaised && hasOverlaySessions;
     return max(systemBottom, kMobileDockBottomMargin) +
         kActiveSessionCarouselDockHeight +
         (hasRaisedPlayback ? MobileDockCapsuleContentState.rowTravel : 0);

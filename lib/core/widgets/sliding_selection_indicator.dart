@@ -1,8 +1,12 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
+
+enum SlidingSelectionStyle { pill, underline, roundedRect }
 
 class SlidingSelectionIndicator extends StatefulWidget {
   const SlidingSelectionIndicator({
@@ -139,6 +143,10 @@ class SlidingSelectionPainter extends CustomPainter {
     this.railWidth,
     this.railInset = 0,
     this.scrollOffset,
+    this.style = SlidingSelectionStyle.pill,
+    this.cornerRadius = 8.0,
+    this.underlineThickness = 2.5,
+    this.underlineHorizontalInset = 10.0,
   }) : super(repaint: Listenable.merge([position, scrollOffset, railWidth]));
 
   final GlobalKey containerKey;
@@ -151,6 +159,10 @@ class SlidingSelectionPainter extends CustomPainter {
   final ValueListenable<double>? railWidth;
   final double railInset;
   final ValueListenable<double>? scrollOffset;
+  final SlidingSelectionStyle style;
+  final double cornerRadius;
+  final double underlineThickness;
+  final double underlineHorizontalInset;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -194,14 +206,44 @@ class SlidingSelectionPainter extends CustomPainter {
         (containerKey.currentContext == null
             ? null
             : Theme.of(containerKey.currentContext!).brightness);
-    canvas.drawRRect(
-      RRect.fromRectAndRadius(rect, Radius.circular(rect.shortestSide / 2)),
-      Paint()
-        ..color = SlidingSelectionIndicator.fill(
-          accentColor,
-          brightness: resolvedBrightness,
-        ),
-    );
+    switch (style) {
+      case SlidingSelectionStyle.pill:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(rect.shortestSide / 2)),
+          Paint()
+            ..color = SlidingSelectionIndicator.fill(
+              accentColor,
+              brightness: resolvedBrightness,
+            ),
+        );
+      case SlidingSelectionStyle.roundedRect:
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(rect, Radius.circular(cornerRadius)),
+          Paint()
+            ..color = SlidingSelectionIndicator.fill(
+              accentColor,
+              brightness: resolvedBrightness,
+            ),
+        );
+      case SlidingSelectionStyle.underline:
+        final inset = math.min(
+          underlineHorizontalInset,
+          math.max(0.0, (rect.width - 16.0) / 2),
+        );
+        final barRect = Rect.fromLTWH(
+          rect.left + inset,
+          rect.bottom - underlineThickness,
+          math.max(0.0, rect.width - inset * 2),
+          underlineThickness,
+        );
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(
+            barRect,
+            Radius.circular(underlineThickness / 2),
+          ),
+          Paint()..color = accentColor,
+        );
+    }
     canvas.restore();
   }
 
@@ -216,5 +258,9 @@ class SlidingSelectionPainter extends CustomPainter {
       oldDelegate.railWidth != railWidth ||
       oldDelegate.railInset != railInset ||
       oldDelegate.scrollOffset != scrollOffset ||
+      oldDelegate.style != style ||
+      oldDelegate.cornerRadius != cornerRadius ||
+      oldDelegate.underlineThickness != underlineThickness ||
+      oldDelegate.underlineHorizontalInset != underlineHorizontalInset ||
       !listEquals(oldDelegate.slots, slots);
 }

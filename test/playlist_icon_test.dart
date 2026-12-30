@@ -36,28 +36,30 @@ void main() {
     expect(painter.color, customColor);
   });
 
-  test('PlaylistIconPainter repaints only when filled or color changes', () {
+  test('PlaylistIconPainter repaints only when relevant inputs change', () {
     const base = PlaylistIconPainter(filled: false, color: Colors.black);
     const same = PlaylistIconPainter(filled: false, color: Colors.black);
     const filledChanged = PlaylistIconPainter(filled: true, color: Colors.black);
     const colorChanged = PlaylistIconPainter(filled: false, color: Colors.white);
+    const addBase = PlaylistIconPainter(
+      filled: false,
+      color: Colors.black,
+      variant: PlaylistIconVariant.add,
+    );
+    const addFilledFlag = PlaylistIconPainter(
+      filled: true,
+      color: Colors.black,
+      variant: PlaylistIconVariant.add,
+    );
 
     expect(base.shouldRepaint(same), isFalse);
     expect(base.shouldRepaint(filledChanged), isTrue);
     expect(base.shouldRepaint(colorChanged), isTrue);
-    expect(
-      base.shouldRepaint(
-        const PlaylistIconPainter(
-          filled: false,
-          color: Colors.black,
-          variant: PlaylistIconVariant.add,
-        ),
-      ),
-      isTrue,
-    );
+    expect(base.shouldRepaint(addBase), isTrue);
+    expect(addBase.shouldRepaint(addFilledFlag), isFalse);
   });
 
-  testWidgets('PlaylistIcon.add uses add variant and inherits IconTheme', (
+  testWidgets('PlaylistIcon.add uses frameless plus-and-bars glyph and inherits IconTheme', (
     tester,
   ) async {
     const customColor = Color(0xFF059669);
@@ -87,8 +89,44 @@ void main() {
     );
     final painter = paint.painter! as PlaylistIconPainter;
     expect(painter.variant, PlaylistIconVariant.add);
-    expect(painter.filled, isTrue);
+    expect(painter.filled, isFalse);
     expect(painter.color, customColor);
+
+    final canvas = TestRecordingCanvas();
+    painter.paint(canvas, const Size(24, 24));
+    final calls = canvas.invocations.map((call) => call.invocation).toList();
+    expect(calls.any((c) => c.memberName == #saveLayer), isFalse);
+    expect(calls.any((c) => c.memberName == #drawRRect), isFalse);
+    expect(calls.any((c) => c.memberName == #drawPath), isFalse);
+
+    final lines = calls
+        .where((c) => c.memberName == #drawLine)
+        .map(
+          (c) => (
+            c.positionalArguments[0] as Offset,
+            c.positionalArguments[1] as Offset,
+          ),
+        )
+        .toList();
+    expect(lines, hasLength(5));
+    // Left plus (horizontal + vertical) sits strictly to the left of the three right bars.
+    final plusLines = lines.take(2).toList();
+    final barLines = lines.skip(2).toList();
+    expect(barLines, hasLength(3));
+    final plusMaxX = plusLines
+        .expand((line) => [line.$1.dx, line.$2.dx])
+        .reduce((a, b) => a > b ? a : b);
+    final barsMinX = barLines
+        .expand((line) => [line.$1.dx, line.$2.dx])
+        .reduce((a, b) => a < b ? a : b);
+    expect(plusMaxX, lessThan(barsMinX));
+    // All three bars are horizontal and stacked vertically.
+    for (final bar in barLines) {
+      expect(bar.$1.dy, bar.$2.dy);
+      expect(bar.$2.dx, greaterThan(bar.$1.dx));
+    }
+    expect(barLines[0].$1.dy, lessThan(barLines[1].$1.dy));
+    expect(barLines[1].$1.dy, lessThan(barLines[2].$1.dy));
   });
 
   testWidgets('PlaylistIcon paints hollow outline vs solid filled layer', (

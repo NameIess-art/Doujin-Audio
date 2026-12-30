@@ -23,6 +23,7 @@ import '../../core/widgets/shimmer_loading.dart';
 import '../../core/widgets/top_page_header.dart';
 import '../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../features/asmr/presentation/asmr_providers.dart';
+import '../../features/asmr/presentation/voice_actor_label.dart';
 import '../../features/asmr/application/asmr_library_controller.dart';
 import '../../core/widgets/unified_popup_menu.dart';
 
@@ -112,7 +113,11 @@ class MyTagManagementPage extends ConsumerStatefulWidget {
 
 class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   final _search = TextEditingController();
+  final _searchFocus = FocusNode();
   final _scrollController = WindowsSmoothScrollController();
+  late final _avatars = widget.type == MyInterestType.voiceActors
+      ? VoiceAvatarCatalog()
+      : null;
   final _changes = <String, bool>{};
   final _draftRevision = ValueNotifier(0);
   final _catalogRevision = ValueNotifier(0);
@@ -183,6 +188,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
     if (!_search.value.composing.isCollapsed) return;
     final nextQuery = _search.text.trim().toLowerCase();
     if (nextQuery == _activeQuery) return;
+    _avatars?.searchChanged();
     _activeQuery = nextQuery;
     _catalogRevision.value++;
   }
@@ -277,10 +283,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
   @override
   void dispose() {
     _catalogController?.removeListener(_refreshCatalog);
+    _avatars?.dispose();
     _search.removeListener(_handleSearchChanged);
     _catalogRevision.dispose();
     _draftRevision.dispose();
     _search.dispose();
+    _searchFocus.dispose();
     _scrollController.dispose();
     super.dispose();
   }
@@ -480,6 +488,14 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
             listenable: _catalogRevision,
             builder: (context, _) {
               final view = _catalogView ??= _buildCatalogView(controller);
+              final avatars = _avatars;
+              Widget voiceLabel(String key, Text text) => VoiceActorLabel(
+                name: view.labels[key]!,
+                aliases: view.lowerAliases[key]!,
+                size: VoiceActorLabel.catalogSize,
+                catalog: avatars,
+                child: text,
+              );
               final matches = _visibleItems(view);
               final automatic = matches
                   .takeWhile(view.automatic.containsKey)
@@ -505,47 +521,6 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                     slivers: [
                       SliverToBoxAdapter(
                         child: SizedBox(height: headerTopInset),
-                      ),
-                      SliverPadding(
-                        padding: EdgeInsets.symmetric(
-                          horizontal: horizontalInset,
-                          vertical: AppSpacing.xs,
-                        ),
-                        sliver: SliverToBoxAdapter(
-                          child: Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: appNoPointerInkTheme(
-                              context: context,
-                              androidPressHighlight: true,
-                              child: FilterChip(
-                                materialTapTargetSize:
-                                    AppControlMetrics.compactTapTargetSize(
-                                      theme.platform,
-                                    ),
-                                selected: _selectedOnly,
-                                avatar: _selectedOnly
-                                    ? Icon(
-                                        Icons.check_rounded,
-                                        size: AppControlMetrics.chipIconSize,
-                                        color: cs.primary,
-                                      )
-                                    : null,
-                                label: Text(
-                                  i18n.tr(
-                                    widget.excluded
-                                        ? 'my_only_excluded'
-                                        : 'my_only_selected',
-                                  ),
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                                onSelected: (_) {
-                                  _selectedOnly = !_selectedOnly;
-                                  _catalogRevision.value++;
-                                },
-                              ),
-                            ),
-                          ),
-                        ),
                       ),
                       if (!complete)
                         SliverToBoxAdapter(
@@ -631,6 +606,9 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                       child: AppElementChip(
                                         key: ValueKey(key),
                                         label: name,
+                                        labelBuilder: avatars == null
+                                            ? null
+                                            : (text) => voiceLabel(key, text),
                                         maxWidth: double.infinity,
                                         accentColor: cs.primary,
                                         selected: true,
@@ -708,6 +686,11 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                             builder: (context, _) => AppElementChipSliver(
                               items: items,
                               labels: view.labels,
+                              leadingWidth: avatars == null
+                                  ? 0
+                                  : VoiceActorLabel.catalogSize +
+                                        VoiceActorLabel.gap,
+                              labelBuilder: avatars == null ? null : voiceLabel,
                               resolveRowCount: true,
                               isSelected: (key) =>
                                   _changes[key] ?? view.selected.contains(key),
@@ -750,6 +733,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
           top: false,
           bottom: false,
           child: ScrollActivityGate(
+            idleDelay: Duration(milliseconds: _avatars == null ? 160 : 150),
             child: PageHeaderInset(
               topInset: headerTopInset,
               child: Stack(
@@ -865,23 +849,74 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                           Navigator.of(context).maybePop();
                         },
                       ),
+                      trailing: controller == null
+                          ? null
+                          : HeaderFloatingButton(
+                              child: ListenableBuilder(
+                                listenable: _catalogRevision,
+                                builder: (context, _) => IconButton(
+                                  key: const ValueKey(
+                                    'my_tag_selection_filter',
+                                  ),
+                                  tooltip: i18n.tr(
+                                    widget.excluded
+                                        ? 'my_only_excluded'
+                                        : 'my_only_selected',
+                                  ),
+                                  isSelected: _selectedOnly,
+                                  icon: const Icon(Icons.filter_alt_outlined),
+                                  selectedIcon: const Icon(
+                                    Icons.filter_alt_rounded,
+                                  ),
+                                  style: appCompactIconButtonStyle(
+                                    size: tokens.isClassicBarStyle
+                                        ? AppPageHeaderMetrics
+                                              .classicButtonSizeFor(
+                                                theme.platform,
+                                              )
+                                        : AppPageHeaderMetrics.buttonSize,
+                                    shape: tokens.isClassicBarStyle
+                                        ? const RoundedRectangleBorder(
+                                            borderRadius: AppRadius.borderSmall,
+                                          )
+                                        : const CircleBorder(),
+                                    backgroundColor: _selectedOnly
+                                        ? cs.primaryContainer
+                                        : Colors.transparent,
+                                    foregroundColor: _selectedOnly
+                                        ? cs.onPrimaryContainer
+                                        : cs.onSurface,
+                                  ),
+                                  onPressed: () {
+                                    _selectedOnly = !_selectedOnly;
+                                    _catalogRevision.value++;
+                                  },
+                                ),
+                              ),
+                            ),
                       additionalChild: Padding(
-                        padding: searchPadding,
-                        child: HeaderFloatingSurface(
-                          key: const ValueKey('my_tag_search_capsule'),
-                          child: TextField(
+                        padding: tokens.isClassicBarStyle
+                            ? const EdgeInsets.fromLTRB(12, 2, 12, 2)
+                            : searchPadding,
+                        child: () {
+                          final isClassic = tokens.isClassicBarStyle;
+                          final effectiveHeight = isClassic
+                              ? 34.0
+                              : searchHeight;
+                          final searchField = TextField(
                             contextMenuBuilder: buildAppEditableTextMenu,
                             controller: _search,
+                            focusNode: _searchFocus,
                             textInputAction: TextInputAction.search,
                             textAlignVertical: TextAlignVertical.center,
                             style: theme.textTheme.bodyMedium?.copyWith(
-                              fontSize: 14,
+                              fontSize: isClassic ? 13.5 : 14,
                             ),
                             decoration: InputDecoration(
                               hintText: i18n.tr(widget.type.searchKey),
                               hintStyle: theme.textTheme.bodyMedium?.copyWith(
                                 color: cs.onSurfaceVariant,
-                                fontSize: 14,
+                                fontSize: isClassic ? 13.5 : 14,
                               ),
                               filled: false,
                               fillColor: Colors.transparent,
@@ -895,18 +930,16 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                               prefixIcon: Icon(
                                 Icons.search_rounded,
                                 color: cs.onSurfaceVariant,
-                                size: 20,
+                                size: isClassic ? 18 : 20,
                               ),
-                              prefixIconConstraints:
-                                  const BoxConstraints.tightFor(
-                                    width: searchHeight,
-                                    height: searchHeight,
-                                  ),
-                              suffixIconConstraints:
-                                  const BoxConstraints.tightFor(
-                                    width: searchHeight,
-                                    height: searchHeight,
-                                  ),
+                              prefixIconConstraints: BoxConstraints.tightFor(
+                                width: effectiveHeight,
+                                height: effectiveHeight,
+                              ),
+                              suffixIconConstraints: BoxConstraints.tightFor(
+                                width: effectiveHeight,
+                                height: effectiveHeight,
+                              ),
                               suffixIcon:
                                   ValueListenableBuilder<TextEditingValue>(
                                     valueListenable: _search,
@@ -916,11 +949,16 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                         : IconButton(
                                             onPressed: _search.clear,
                                             style: appCompactIconButtonStyle(
-                                              size: searchHeight,
+                                              size: effectiveHeight,
                                               iconSize: AppControlMetrics
                                                   .buttonIconSize,
-                                              shape: HeaderFloatingButton
-                                                  .highlightShape,
+                                              shape: isClassic
+                                                  ? const RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          AppRadius.borderSmall,
+                                                    )
+                                                  : HeaderFloatingButton
+                                                        .highlightShape,
                                               foregroundColor:
                                                   cs.onSurfaceVariant,
                                             ),
@@ -933,8 +971,47 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                           ),
                                   ),
                             ),
-                          ),
-                        ),
+                          );
+                          if (isClassic) {
+                            final isDark = theme.brightness == Brightness.dark;
+                            final restBorder = appOverlayBorderColor(
+                              cs,
+                              tokens,
+                            );
+                            return SizedBox(
+                              key: const ValueKey('my_tag_search_capsule'),
+                              height: effectiveHeight,
+                              child: ListenableBuilder(
+                                listenable: _searchFocus,
+                                child: ClipRRect(
+                                  borderRadius: AppRadius.borderSmall,
+                                  child: searchField,
+                                ),
+                                builder: (context, child) => DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    color: isDark
+                                        ? cs.surfaceContainer
+                                        : cs.surfaceContainerHigh.withValues(
+                                            alpha: 0.72,
+                                          ),
+                                    borderRadius: AppRadius.borderSmall,
+                                    border: Border.all(
+                                      color: _searchFocus.hasFocus
+                                          ? cs.primary
+                                          : restBorder,
+                                      width: _searchFocus.hasFocus ? 1.5 : 1.0,
+                                    ),
+                                  ),
+                                  child: child,
+                                ),
+                              ),
+                            );
+                          }
+                          return HeaderFloatingSurface(
+                            key: const ValueKey('my_tag_search_capsule'),
+                            child: searchField,
+                          );
+                        }(),
                       ),
                     ),
                   ),

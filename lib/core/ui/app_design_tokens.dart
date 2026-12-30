@@ -2,6 +2,8 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+enum AppBarStyle { capsule, classic }
+
 @immutable
 class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   static const double defaultSpaceMicro = 2.0;
@@ -72,6 +74,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     required this.textFileColor,
     required this.imageFileColor,
     this.barGlassEnabled = false,
+    this.barStyle = AppBarStyle.capsule,
     this.pureBlack = false,
     this.highContrast = false,
     this.spaceMicro = defaultSpaceMicro,
@@ -188,7 +191,10 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final Color textFileColor;
   final Color imageFileColor;
   final bool barGlassEnabled;
+  final AppBarStyle barStyle;
   final bool pureBlack;
+
+  bool get isClassicBarStyle => barStyle == AppBarStyle.classic;
   final bool highContrast;
   final double spaceMicro;
   final double spaceXxs;
@@ -233,6 +239,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     Color? textFileColor,
     Color? imageFileColor,
     bool? barGlassEnabled,
+    AppBarStyle? barStyle,
     bool? pureBlack,
     bool? highContrast,
     double? spaceMicro,
@@ -277,6 +284,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       textFileColor: textFileColor ?? this.textFileColor,
       imageFileColor: imageFileColor ?? this.imageFileColor,
       barGlassEnabled: barGlassEnabled ?? this.barGlassEnabled,
+      barStyle: barStyle ?? this.barStyle,
       pureBlack: pureBlack ?? this.pureBlack,
       highContrast: highContrast ?? this.highContrast,
       spaceMicro: spaceMicro ?? this.spaceMicro,
@@ -316,6 +324,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     if (other == null) return this;
     return AppDesignTokens(
       barGlassEnabled: t < 0.5 ? barGlassEnabled : other.barGlassEnabled,
+      barStyle: t < 0.5 ? barStyle : other.barStyle,
       pureBlack: t < 0.5 ? pureBlack : other.pureBlack,
       highContrast: t < 0.5 ? highContrast : other.highContrast,
       subtleBorderAlpha: lerpDouble(
@@ -422,6 +431,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         other.textFileColor == textFileColor &&
         other.imageFileColor == imageFileColor &&
         other.barGlassEnabled == barGlassEnabled &&
+        other.barStyle == barStyle &&
         other.pureBlack == pureBlack &&
         other.highContrast == highContrast &&
         other.spaceMicro == spaceMicro &&
@@ -468,6 +478,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     textFileColor,
     imageFileColor,
     barGlassEnabled,
+    barStyle,
     pureBlack,
     highContrast,
     spaceMicro,

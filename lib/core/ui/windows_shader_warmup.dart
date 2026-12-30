@@ -14,7 +14,7 @@ bool _glassShadersWarmedUp = false;
 /// Pre-compiles Windows Skia OpenGL/ANGLE on-screen swapchain shaders that
 /// otherwise compile lazily on first user interactions:
 /// - First scroll (header collapse Opacity/ColorFilter, top-clipped pills,
-///   edge-fade masks, scrollbar thumb, fast-scroll BackdropFilter sigma 8).
+///   edge-fade masks, scrollbar thumb).
 /// - First dialog / bottom sheet / snackbar (AppModalBackground sigma 8 +
 ///   composed alpha blur, overlay BoxShadow blurs).
 /// - First right-click / popup menu (shadow blurs, glass sigma 10, vertical &
@@ -133,9 +133,7 @@ class _WindowsScrollShaderWarmUpLayerState
 
   final BackdropKey _blur16GroupKey = BackdropKey();
   final BackdropKey _blur10GroupKey = BackdropKey();
-  final BackdropKey _blur8GroupKey = BackdropKey();
   final BackdropKey _modulateBlur16GroupKey = BackdropKey();
-  final BackdropKey _modulateBlur8GroupKey = BackdropKey();
 
   @override
   Widget build(BuildContext context) {
@@ -433,8 +431,7 @@ class _WindowsScrollShaderWarmUpLayerState
                     ),
                     if (widget.includeGlass) ...[
                       // Glass collapse: ColorFilter(modulate) + BackdropGroup
-                      // crossing y < 0 (viewport top clip) at sigma 16 and
-                      // inside bounds at sigma 8 (fast scroll).
+                      // crossing y < 0 (viewport top clip) at sigma 16.
                       Positioned(
                         left: 4,
                         top: 0,
@@ -464,34 +461,7 @@ class _WindowsScrollShaderWarmUpLayerState
                           ),
                         ),
                       ),
-                      Positioned(
-                        left: 4,
-                        top: 36,
-                        child: ColorFiltered(
-                          colorFilter: ColorFilter.mode(
-                            Colors.white.withValues(alpha: 0.65),
-                            BlendMode.modulate,
-                          ),
-                          child: BackdropGroup(
-                            backdropKey: _modulateBlur8GroupKey,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                buildGlassPill(
-                                  sigma: 8,
-                                  blendMode: BlendMode.src,
-                                ),
-                                buildGlassPill(
-                                  sigma: 8,
-                                  blendMode: BlendMode.srcOver,
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      // Non-modulate BackdropGroup at sigma 16, 10 (popup menu),
-                      // and 8 (secondary row fast-scroll & Stadium pills).
+                      // Non-modulate BackdropGroup at sigma 16 and 10 (popup menu).
                       Positioned(
                         left: 4,
                         top: 68,
@@ -507,27 +477,10 @@ class _WindowsScrollShaderWarmUpLayerState
                                 sigma: AppGlassSurface.defaultBlurSigma,
                                 blendMode: BlendMode.src,
                               ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      Positioned(
-                        left: 4,
-                        top: 94,
-                        child: BackdropGroup(
-                          backdropKey: _blur8GroupKey,
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
                               buildGlassPill(
-                                sigma: 8,
-                                blendMode: BlendMode.src,
-                              ),
-                              buildGlassPill(
-                                sigma: 8,
+                                sigma: AppGlassSurface.defaultBlurSigma,
                                 blendMode: BlendMode.srcOver,
                               ),
-                              buildStadiumGlassPill(8),
                             ],
                           ),
                         ),

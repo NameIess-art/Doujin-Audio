@@ -219,9 +219,14 @@ class AppElementChipSliver extends StatefulWidget {
     this.collapsedRows,
     this.headerBuilder,
     this.resolveRowCount = false,
+    this.leadingWidth = 0,
+    this.labelBuilder,
     this.buildItemMenu,
   }) : assert(maxItems == null || maxItems > 0),
        assert(collapsedRows == null || collapsedRows > 0);
+
+  final double leadingWidth;
+  final Widget Function(String item, Text label)? labelBuilder;
 
   /// Replace lists/maps when contents change to invalidate row layout.
   final List<String> items;
@@ -261,6 +266,7 @@ class _AppElementChipSliverState extends State<AppElementChipSliver> {
   (String, double)? _pendingItem;
   int? _layoutLimit;
   double? _layoutWidth;
+  double _leadingWidth = 0;
   TextStyle? _layoutStyle;
   TextScaler? _layoutScaler;
   TextDirection? _layoutDirection;
@@ -327,6 +333,7 @@ class _AppElementChipSliverState extends State<AppElementChipSliver> {
       widget.items.length,
     );
     if (_layoutWidth == width &&
+        _leadingWidth == widget.leadingWidth &&
         _layoutStyle == style &&
         _layoutScaler == scaler &&
         _layoutDirection == direction &&
@@ -365,6 +372,7 @@ class _AppElementChipSliverState extends State<AppElementChipSliver> {
     _cancelMeasurement();
     _layoutLabels = widget.labels;
     _layoutWidth = width;
+    _leadingWidth = widget.leadingWidth;
     _layoutStyle = style;
     _layoutScaler = scaler;
     _layoutDirection = direction;
@@ -417,7 +425,7 @@ class _AppElementChipSliverState extends State<AppElementChipSliver> {
             painter.layout();
             return painter.width.ceilToDouble() + horizontalPadding;
           });
-          itemWidth = math.min(width, measured);
+          itemWidth = math.min(width, measured + _leadingWidth);
         }
         if (row.isNotEmpty && used + _gap + itemWidth > width) {
           // Keep the lookahead so expansion and scrolling measure each item
@@ -550,6 +558,9 @@ class _AppElementChipSliverState extends State<AppElementChipSliver> {
     final chip = AppElementChip._(
       key: hasItemMenu ? null : key,
       label: widget.labels?[item] ?? item,
+      labelBuilder: widget.labelBuilder == null
+          ? null
+          : (text) => widget.labelBuilder!(item, text),
       maxWidth: maxWidth,
       accentColor: accent,
       selected: selected,
@@ -675,8 +686,8 @@ class AppElementChip extends StatelessWidget {
     this.mutedHint,
     required _ElementChipStyle resolvedStyle,
     required double fixedHeight,
-  }) : labelBuilder = null,
-       _resolvedStyle = resolvedStyle,
+    this.labelBuilder,
+  }) : _resolvedStyle = resolvedStyle,
        _fixedHeight = fixedHeight;
 
   static const _paddingWidth = 24.0;

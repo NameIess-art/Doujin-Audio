@@ -104,68 +104,93 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('header glass uses a smaller kernel only while scrolling fast', (
+  testWidgets('header glass keeps its blur sigma while scrolling fast', (
     tester,
   ) async {
-    late BuildContext listContext;
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: ThemeData(
-          extensions: [AppDesignTokens.light.copyWith(barGlassEnabled: true)],
-        ),
-        home: Scaffold(
-          body: ScrollActivityGate(
-            child: Stack(
-              children: [
-                Builder(
-                  builder: (context) {
-                    listContext = context;
-                    return const SizedBox.expand();
-                  },
-                ),
-                const TopPageHeader(title: 'Library'),
-              ],
+    for (final barStyle in AppBarStyle.values) {
+      late BuildContext listContext;
+      await tester.pumpWidget(
+        MaterialApp(
+          key: ValueKey<AppBarStyle>(barStyle),
+          theme: ThemeData(
+            extensions: [
+              AppDesignTokens.light.copyWith(
+                barGlassEnabled: true,
+                barStyle: barStyle,
+              ),
+            ],
+          ),
+          home: Scaffold(
+            body: ScrollActivityGate(
+              child: Stack(
+                children: [
+                  Builder(
+                    builder: (context) {
+                      listContext = context;
+                      return const SizedBox.expand();
+                    },
+                  ),
+                  const TopPageHeader(title: 'Library'),
+                ],
+              ),
             ),
           ),
         ),
-      ),
-    );
-    final glass = find.byType(AppGlassSurface);
-    final backdrop = find.byType(BackdropFilter);
-    final renderFilter = tester.renderObject<RenderBackdropFilter>(backdrop);
-    final originalFilter = renderFilter.filterConfig;
-    FixedScrollMetrics metrics(double pixels) => FixedScrollMetrics(
-      minScrollExtent: 0,
-      maxScrollExtent: 5000,
-      pixels: pixels,
-      viewportDimension: 600,
-      axisDirection: AxisDirection.down,
-      devicePixelRatio: 1,
-    );
+      );
+      final glass = find.byType(AppGlassSurface);
+      final backdrop = find.byType(BackdropFilter);
+      final renderFilter = tester.renderObject<RenderBackdropFilter>(backdrop);
+      final originalFilter = renderFilter.filterConfig;
+      FixedScrollMetrics metrics(double pixels) => FixedScrollMetrics(
+        minScrollExtent: 0,
+        maxScrollExtent: 5000,
+        pixels: pixels,
+        viewportDimension: 600,
+        axisDirection: AxisDirection.down,
+        devicePixelRatio: 1,
+      );
 
-    ScrollStartNotification(
-      metrics: metrics(0),
-      context: listContext,
-    ).dispatch(listContext);
-    await tester.pump(const Duration(milliseconds: 16));
-    ScrollUpdateNotification(
-      metrics: metrics(80),
-      context: listContext,
-      scrollDelta: 80,
-    ).dispatch(listContext);
-    await tester.pump();
-    expect(tester.widget<AppGlassSurface>(glass).blurSigma, 8);
-    expect(tester.renderObject<RenderBackdropFilter>(backdrop), same(renderFilter));
-    expect(renderFilter.enabled, isTrue);
-    expect(renderFilter.filterConfig, isNot(originalFilter));
+      ScrollStartNotification(
+        metrics: metrics(0),
+        context: listContext,
+      ).dispatch(listContext);
+      await tester.pump(const Duration(milliseconds: 16));
+      ScrollUpdateNotification(
+        metrics: metrics(80),
+        context: listContext,
+        scrollDelta: 80,
+      ).dispatch(listContext);
+      await tester.pump();
+      expect(
+        ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext),
+        isTrue,
+      );
+      expect(
+        tester.widget<AppGlassSurface>(glass).blurSigma,
+        AppGlassSurface.defaultBlurSigma,
+      );
+      expect(
+        tester.renderObject<RenderBackdropFilter>(backdrop),
+        same(renderFilter),
+      );
+      expect(renderFilter.enabled, isTrue);
+      expect(renderFilter.filterConfig, originalFilter);
 
-    ScrollEndNotification(
-      metrics: metrics(80),
-      context: listContext,
-    ).dispatch(listContext);
-    await tester.pump(const Duration(milliseconds: 160));
-    expect(renderFilter.filterConfig, originalFilter);
-    expect(tester.renderObject<RenderBackdropFilter>(backdrop), same(renderFilter));
+      ScrollEndNotification(
+        metrics: metrics(80),
+        context: listContext,
+      ).dispatch(listContext);
+      await tester.pump(const Duration(milliseconds: 160));
+      expect(
+        tester.widget<AppGlassSurface>(glass).blurSigma,
+        AppGlassSurface.defaultBlurSigma,
+      );
+      expect(renderFilter.filterConfig, originalFilter);
+      expect(
+        tester.renderObject<RenderBackdropFilter>(backdrop),
+        same(renderFilter),
+      );
+    }
   }, variant: kBothPlatforms);
 
   testWidgets('long header title and count share the available width', (

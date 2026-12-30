@@ -2167,6 +2167,52 @@ void main() {
     variant: kBothPlatforms,
   );
 
+  testWidgets(
+    'appearance switches and persists bar style with platform-specific label',
+    (tester) async {
+      await AppPreferences.init();
+      final harness = await _pumpSettings(tester);
+      final themeProvider = ProviderScope.containerOf(
+        tester.element(find.byType(SettingsTab)),
+        listen: false,
+      ).read(themeProviderInstanceProvider);
+      final i18n = harness.languageProvider;
+      await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
+
+      final tile = _byKey('bar_style_tile');
+      final isWindows =
+          Theme.of(tester.element(tile)).platform == TargetPlatform.windows;
+      expect(
+        find.text(i18n.tr(isWindows ? 'bar_style_windows' : 'bar_style')),
+        findsOneWidget,
+      );
+      expect(themeProvider.barStyle, AppBarStyle.capsule);
+
+      await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
+      await tester.pumpAndSettle();
+      await _tapAndSettle(
+        tester,
+        find.descendant(
+          of: tile,
+          matching: find.byType(UnifiedDropdownButton<AppBarStyle>),
+        ),
+      );
+      await _tapAndSettle(
+        tester,
+        find.text(i18n.tr('bar_style_classic')).last,
+      );
+
+      expect(themeProvider.barStyle, AppBarStyle.classic);
+      expect(
+        AppDesignTokens.of(tester.element(tile)).barStyle,
+        AppBarStyle.classic,
+      );
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('barStyle'), 'classic');
+    },
+    variant: kBothPlatforms,
+  );
+
   testWidgets('appearance offers the 1200px cover resolution', (tester) async {
     final harness = await _pumpSettings(tester);
 

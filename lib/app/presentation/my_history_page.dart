@@ -89,7 +89,7 @@ Future<void> _openListeningWork(
   bool Function() canOpen,
 ) async {
   final provider = _historySourceProvider(entry);
-  // Date drill-down has no mounted history row keeping this lookup alive.
+  // Keep this lookup alive while resolving outside a mounted history row.
   final subscription = ref.listenManual(provider, (_, _) {});
   late final _HistorySource source;
   try {
@@ -474,6 +474,33 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     bool loading,
   ) {
     final enabled = !_deleting && _activity != null;
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final clearAllButton = HeaderFloatingButton(
+      child: IconButton(
+        tooltip: i18n.tr('my_clear_history'),
+        onPressed: enabled ? () => _delete(all: true) : null,
+        icon: const Icon(Icons.delete_sweep_outlined),
+      ),
+    );
+    final searchToggleButton = IconButton(
+      tooltip: i18n.tr('my_history_search'),
+      onPressed: enabled
+          ? () {
+              setState(() => _searchExpanded = !_searchExpanded);
+              if (_searchExpanded) {
+                _searchFocus.requestFocus();
+              } else {
+                _searchFocus.unfocus();
+              }
+            }
+          : null,
+      icon: Badge(
+        isLabelVisible: _search.text.trim().isNotEmpty,
+        child: Icon(
+          _searchExpanded ? Icons.close_rounded : Icons.search_rounded,
+        ),
+      ),
+    );
     return TopPageHeader(
       topCapsuleChild: Row(
         children: [
@@ -486,14 +513,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
               loading: loading,
             ),
           ),
-          TopPageHeader.buttonGap,
-          HeaderFloatingButton(
-            child: IconButton(
-              tooltip: i18n.tr('my_clear_history'),
-              onPressed: enabled ? () => _delete(all: true) : null,
-              icon: const Icon(Icons.delete_sweep_outlined),
-            ),
-          ),
+          if (!isClassic) ...[TopPageHeader.buttonGap, clearAllButton],
         ],
       ),
       titleWidget: _searchExpanded
@@ -510,9 +530,15 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                       ? const SizedBox.shrink()
                       : IconButton(
                           style: appCompactIconButtonStyle(
-                            size: AppPageHeaderMetrics.buttonSize,
+                            size: isClassic
+                                ? 34
+                                : AppPageHeaderMetrics.buttonSize,
                             iconSize: AppControlMetrics.buttonIconSize,
-                            shape: HeaderFloatingButton.highlightShape,
+                            shape: isClassic
+                                ? const RoundedRectangleBorder(
+                                    borderRadius: AppRadius.borderSmall,
+                                  )
+                                : HeaderFloatingButton.highlightShape,
                             foregroundColor: Theme.of(
                               context,
                             ).colorScheme.onSurfaceVariant,
@@ -529,21 +555,21 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
               ),
             )
           : _MyTabs(labels: labels, selected: _filter, onSelect: _select),
-      trailing: _searchExpanded
-          ? null
-          : IconButton(
-              tooltip: i18n.tr('my_history_search'),
-              onPressed: enabled
-                  ? () {
-                      setState(() => _searchExpanded = true);
-                      _searchFocus.requestFocus();
-                    }
-                  : null,
-              icon: Badge(
-                isLabelVisible: _search.text.trim().isNotEmpty,
-                child: const Icon(Icons.search_rounded),
-              ),
-            ),
+      trailing: isClassic
+          ? Row(
+              mainAxisSize: MainAxisSize.min,
+              spacing: AppPageHeaderMetrics.classicButtonSpacing,
+              children: [
+                // Keep the close button in the same EditableText tap region so
+                // tapping it does not trigger onTapOutside on pointer down and
+                // immediately reopen the search bar on pointer up.
+                TextFieldTapRegion(
+                  child: HeaderFloatingButton(child: searchToggleButton),
+                ),
+                clearAllButton,
+              ],
+            )
+          : (_searchExpanded ? null : searchToggleButton),
     );
   }
 
@@ -902,6 +928,29 @@ final _historyWorkTitleProvider = FutureProvider.autoDispose
       );
     });
 
+String _watchHistoryEntryTitle(
+  WidgetRef ref,
+  ListeningHistoryEntry entry,
+  AppLanguageProvider i18n, {
+  _HistorySource? source,
+}) {
+  final resolvedSource =
+      source ?? ref.watch(_historySourceProvider(entry)).value;
+  final display = ref.watch(workNameDisplayProvider);
+  final linkedTitle = resolvedSource?.linked?.displayTitle(display).trim();
+  if (linkedTitle != null && linkedTitle.isNotEmpty) return linkedTitle;
+  final track = resolvedSource?.local ?? entry.track;
+  final resolved =
+      (track.path.isEmpty
+          ? null
+          : ref.watch(_historyWorkTitleProvider(track)).value) ??
+      ref
+          .read(audioPathCoordinatorProvider)
+          .workTitleForTrack(track, display: display);
+  final title = resolved.trim();
+  return title.isEmpty ? i18n.tr('my_untitled_work') : title;
+}
+
 class _HistoryWorkRow extends ConsumerStatefulWidget {
   const _HistoryWorkRow({
     required this.entry,
@@ -1050,10 +1099,7 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
     final linked = source?.linked;
     final displayTrack = source?.local ?? entry.track;
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final title =
-        linked?.displayTitle(ref.watch(workNameDisplayProvider)) ??
-        ref.watch(_historyWorkTitleProvider(displayTrack)).value ??
-        i18n.tr('my_untitled_work');
+    final title = _watchHistoryEntryTitle(ref, entry, i18n, source: source);
     final initialCoverPath = linked == null
         ? ref
               .read(libraryFacadeProvider)

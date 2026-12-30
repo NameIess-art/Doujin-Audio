@@ -17,13 +17,46 @@ import 'app_transitions.dart';
 import 'interaction_effects.dart';
 import 'horizontal_edge_fade_scroll.dart';
 import 'marquee_text.dart';
-import 'scroll_activity_gate.dart';
 import 'sliding_selection_indicator.dart';
 import 'unified_popup_menu.dart';
 import 'windows_horizontal_wheel_scroll.dart';
 
 const _titleInset = 14.0;
 const _titleCapsulePadding = EdgeInsets.symmetric(horizontal: _titleInset);
+
+/// Marks widgets rendered inside a classic rectangular [TopPageHeader] and
+/// distinguishes the primary row (top-left / top-right) from the bottom slot.
+class ClassicHeaderScope extends InheritedWidget {
+  const ClassicHeaderScope({
+    super.key,
+    required this.inBottomBar,
+    this.inBottomTrailing = false,
+    this.hasBottomRowDivider = false,
+    required super.child,
+  });
+
+  final bool inBottomBar;
+  final bool inBottomTrailing;
+  final bool hasBottomRowDivider;
+
+  static ClassicHeaderScope? maybeOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<ClassicHeaderScope>();
+
+  static bool inBottomBarOf(BuildContext context) =>
+      maybeOf(context)?.inBottomBar ?? false;
+
+  static bool inBottomTrailingOf(BuildContext context) =>
+      maybeOf(context)?.inBottomTrailing ?? false;
+
+  static bool hasBottomRowDividerOf(BuildContext context) =>
+      maybeOf(context)?.hasBottomRowDivider ?? false;
+
+  @override
+  bool updateShouldNotify(ClassicHeaderScope oldWidget) =>
+      inBottomBar != oldWidget.inBottomBar ||
+      inBottomTrailing != oldWidget.inBottomTrailing ||
+      hasBottomRowDivider != oldWidget.hasBottomRowDivider;
+}
 
 class TopPageHeader extends StatefulWidget {
   static const buttonGap = SizedBox(width: AppPageHeaderMetrics.buttonSpacing);
@@ -60,6 +93,7 @@ class TopPageHeader extends StatefulWidget {
     this.topCapsuleTrailing,
     this.topCapsuleChild,
     this.topRowTrailing,
+    this.classicBottomTrailing,
   });
 
   final IconData? icon;
@@ -87,6 +121,7 @@ class TopPageHeader extends StatefulWidget {
   final Widget? topCapsuleTrailing;
   final Widget? topCapsuleChild;
   final Widget? topRowTrailing;
+  final Widget? classicBottomTrailing;
 
   @override
   State<TopPageHeader> createState() => _TopPageHeaderState();
@@ -242,6 +277,31 @@ class _TopPageHeaderState extends State<TopPageHeader> {
 
     final headerIcon = buildHeaderIcon();
 
+    final hasEmptyTitleWidget =
+        widget.titleWidget is SizedBox &&
+        (widget.titleWidget as SizedBox).width == 0 &&
+        (widget.titleWidget as SizedBox).height == 0;
+
+    final isTransparentOverlay =
+        !widget.showFadeMask &&
+        widget.title.isEmpty &&
+        widget.topCapsuleTitle == null &&
+        widget.topCapsuleChild == null &&
+        (widget.titleWidget == null || hasEmptyTitleWidget);
+
+    if (tokens.isClassicBarStyle && !isTransparentOverlay) {
+      return _buildClassicHeader(
+        context,
+        theme: theme,
+        cs: cs,
+        tokens: tokens,
+        topPadding: topPadding,
+        headerIcon: headerIcon,
+        hasTopCapsule: hasTopCapsule,
+        hasEmptyTitleWidget: hasEmptyTitleWidget,
+      );
+    }
+
     Widget buildTitleContent() {
       if (widget.titleWidget != null) {
         return Align(
@@ -338,11 +398,6 @@ class _TopPageHeaderState extends State<TopPageHeader> {
             child: trailing,
           )
         : trailing;
-
-    final hasEmptyTitleWidget =
-        widget.titleWidget is SizedBox &&
-        (widget.titleWidget as SizedBox).width == 0 &&
-        (widget.titleWidget as SizedBox).height == 0;
 
     Widget groupRowBackdrop(Widget row, BackdropKey key) {
       // Only siblings in one row share input. The rows can overlap while
@@ -558,6 +613,378 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       child: result,
     );
   }
+
+  Widget _buildClassicHeader(
+    BuildContext context, {
+    required ThemeData theme,
+    required ColorScheme cs,
+    required AppDesignTokens tokens,
+    required double topPadding,
+    required Widget? headerIcon,
+    required bool hasTopCapsule,
+    required bool hasEmptyTitleWidget,
+  }) {
+    final isWindows = theme.platform == TargetPlatform.windows;
+    final isDark = theme.brightness == Brightness.dark;
+    final primaryRowHeight = AppPageHeaderMetrics.classicPrimaryRowHeightFor(
+      theme.platform,
+    );
+    final buttonSize = AppPageHeaderMetrics.classicButtonSizeFor(
+      theme.platform,
+    );
+    final classicButtonTheme = _headerIconButtonTheme(
+      context,
+      size: Size.square(buttonSize),
+      foregroundColor: cs.onSurface,
+      shape: const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+    );
+    final titleStyle = theme.textTheme.titleMedium?.copyWith(
+      color: cs.onSurface,
+      fontSize: isWindows ? 15.5 : 16.5,
+      height: 1.15,
+      fontWeight: FontWeight.w700,
+      letterSpacing: isWindows ? -0.1 : -0.2,
+    );
+    final subtitleStyle = theme.textTheme.bodySmall?.copyWith(
+      color: cs.onSurfaceVariant.withValues(
+        alpha: isWindows || tokens.highContrast ? 1 : 0.85,
+      ),
+      fontSize: 11.5,
+      height: 1.15,
+      fontWeight: isWindows ? null : FontWeight.w500,
+    );
+
+    Widget wrapClassicButton(Widget button) {
+      if (button is IconButton ||
+          button is BackButton ||
+          button is AppHeaderBackButton) {
+        return HeaderFloatingButton(child: button);
+      }
+      return button;
+    }
+
+    Widget? buildInlineStats(String? data, int? dataCount) {
+      if (data == null || data.isEmpty) return null;
+      final statStyle = theme.textTheme.labelSmall?.copyWith(
+        color: cs.onSurfaceVariant.withValues(
+          alpha: isWindows || tokens.highContrast ? 1 : 0.88,
+        ),
+        fontSize: 11.5,
+        height: 1.15,
+        fontWeight: FontWeight.w500,
+        letterSpacing: 0,
+        fontFeatures: const [FontFeature.tabularFigures()],
+      );
+      final statText = HeaderTopCapsule.buildDataText(
+        data,
+        dataCount: dataCount,
+        style: statStyle,
+      );
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          color: cs.surfaceContainerHighest.withValues(
+            alpha: isDark ? 0.55 : 0.72,
+          ),
+          borderRadius: AppRadius.borderMicro,
+        ),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          child: statText,
+        ),
+      );
+    }
+
+    late final Widget primaryRow;
+    Widget? bottomSlot;
+
+    if (widget.topCapsuleChild != null) {
+      primaryRow = Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        child: Row(
+          children: [
+            Expanded(child: widget.topCapsuleChild!),
+            if (widget.topRowTrailing != null) ...[
+              const SizedBox(width: AppPageHeaderMetrics.classicButtonSpacing),
+              wrapClassicButton(widget.topRowTrailing!),
+            ],
+            if (widget.trailing != null) ...[
+              const SizedBox(width: AppPageHeaderMetrics.classicButtonSpacing),
+              wrapClassicButton(widget.trailing!),
+            ],
+          ],
+        ),
+      );
+      if (widget.titleWidget != null && !hasEmptyTitleWidget) {
+        bottomSlot = widget.titleWidget;
+      } else if (widget.leading != null && hasEmptyTitleWidget) {
+        bottomSlot = widget.leading;
+      }
+    } else if (widget.topCapsuleTitle != null) {
+      final leadingIcon = widget.topCapsuleLeading ?? headerIcon;
+      final statsBadge = buildInlineStats(
+        widget.topCapsuleData,
+        widget.topCapsuleDataCount,
+      );
+      final hasRightActions =
+          widget.topRowTrailing != null ||
+          widget.trailing != null ||
+          widget.topCapsuleTrailing != null;
+      primaryRow = Padding(
+        padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
+        child: Row(
+          children: [
+            Expanded(
+              child: Row(
+                children: [
+                  if (leadingIcon != null)
+                    Padding(
+                      padding: const EdgeInsetsDirectional.only(end: 8),
+                      child: SizedBox.square(
+                        dimension: 20,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          child: leadingIcon,
+                        ),
+                      ),
+                    ),
+                  Expanded(
+                    child: _ClassicTitleStatsRow(
+                      title: Text(
+                        widget.topCapsuleTitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: titleStyle,
+                      ),
+                      stats: statsBadge,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            if (hasRightActions) ...[
+              const SizedBox(width: 6),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                spacing: AppPageHeaderMetrics.classicButtonSpacing,
+                children: [
+                  if (widget.topCapsuleTrailing != null)
+                    wrapClassicButton(widget.topCapsuleTrailing!),
+                  if (widget.topRowTrailing != null)
+                    wrapClassicButton(widget.topRowTrailing!),
+                  if (widget.trailing != null)
+                    wrapClassicButton(widget.trailing!),
+                ],
+              ),
+            ],
+          ],
+        ),
+      );
+      if (widget.titleWidget != null && !hasEmptyTitleWidget) {
+        bottomSlot = widget.titleWidget;
+      } else if (widget.leading != null && hasEmptyTitleWidget) {
+        bottomSlot = widget.leading;
+      }
+    } else {
+      final hasLeading = widget.leading != null;
+      final hasSubtitle =
+          widget.subtitle != null && widget.subtitle!.isNotEmpty;
+      final Widget titlePart;
+      if (widget.titleWidget != null && !hasEmptyTitleWidget) {
+        titlePart = Align(
+          alignment: Alignment.centerLeft,
+          child: widget.titleWidget!,
+        );
+      } else {
+        final titleText = widget.marqueeTitle
+            ? MarqueeText(
+                text: widget.title,
+                style: titleStyle,
+                scrollSpeed: 24,
+                edgePadding: 2,
+                forceMarquee: widget.forceMarqueeTitle,
+              )
+            : Text(
+                widget.title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: titleStyle,
+              );
+        titlePart = Row(
+          children: [
+            if (headerIcon != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: headerIcon),
+                ),
+              ),
+            Expanded(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  titleText,
+                  if (hasSubtitle)
+                    Text(
+                      widget.subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: subtitleStyle,
+                    ),
+                ],
+              ),
+            ),
+            if (widget.titleSuffix != null) ...[
+              const SizedBox(width: AppSpacing.tight),
+              widget.titleSuffix!,
+            ],
+          ],
+        );
+      }
+      primaryRow = Padding(
+        padding: EdgeInsetsDirectional.only(
+          start: hasLeading ? 4 : 12,
+          end: 8,
+        ),
+        child: Row(
+          children: [
+            if (hasLeading) ...[
+              wrapClassicButton(widget.leading!),
+              const SizedBox(width: 2),
+            ],
+            Expanded(child: titlePart),
+            if (widget.trailing != null) ...[
+              const SizedBox(width: 6),
+              wrapClassicButton(widget.trailing!),
+            ],
+          ],
+        ),
+      );
+    }
+
+    final bottomTrailing = widget.classicBottomTrailing;
+    final bottomRowWidget = bottomSlot == null
+        ? null
+        : bottomTrailing == null
+        ? ClassicHeaderScope(inBottomBar: true, child: bottomSlot)
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: cs.outlineVariant.withValues(
+                    alpha: tokens.subtleBorderAlpha * 0.65,
+                  ),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: SizedBox(
+              height: AppPageHeaderMetrics.classicBottomRowHeight,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: ClassicHeaderScope(
+                      inBottomBar: true,
+                      hasBottomRowDivider: true,
+                      child: bottomSlot,
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsetsDirectional.only(start: 4, end: 8),
+                    child: ClassicHeaderScope(
+                      inBottomBar: true,
+                      inBottomTrailing: true,
+                      hasBottomRowDivider: true,
+                      child: IconButtonTheme(
+                        data: _headerIconButtonTheme(
+                          context,
+                          size: const Size.square(32),
+                          foregroundColor: cs.onSurface,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                        ),
+                        child: IconTheme.merge(
+                          data: const IconThemeData(size: 19),
+                          child: wrapClassicButton(bottomTrailing),
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+
+    final barColumn = ClassicHeaderScope(
+      inBottomBar: false,
+      child: Padding(
+        padding: EdgeInsets.only(top: topPadding),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: primaryRowHeight,
+              child: IconButtonTheme(
+                data: classicButtonTheme,
+                child: IconTheme.merge(
+                  data: const IconThemeData(size: 20),
+                  child: primaryRow,
+                ),
+              ),
+            ),
+            ?bottomRowWidget,
+            if (widget.additionalChild != null)
+              ClassicHeaderScope(
+                inBottomBar: false,
+                child: Padding(
+                  padding: const EdgeInsets.only(bottom: 4),
+                  child: widget.additionalChild!,
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+
+    final surfaceColor = appClassicBarSurfaceColor(cs, tokens);
+    final borderColor = appClassicBarBorderColor(cs, tokens);
+    final bottomBorder = Border(bottom: BorderSide(color: borderColor));
+
+    final glassProgress = tokens.barGlassEnabled
+        ? AppPageHeaderTransition.glassProgressOf(context)
+        : null;
+    Widget buildClassicGlassSurface(double progress) => AppGlassSurface(
+      key: const ValueKey<String>('classic_page_header_surface'),
+      backgroundColor: surfaceColor.withValues(alpha: isDark ? 0.80 : 0.84),
+      blurProgress: progress,
+      child: DecoratedBox(
+        decoration: BoxDecoration(border: bottomBorder),
+        child: barColumn,
+      ),
+    );
+    final surface = !tokens.barGlassEnabled
+        ? DecoratedBox(
+            key: const ValueKey<String>('classic_page_header_surface'),
+            decoration: BoxDecoration(color: surfaceColor, border: bottomBorder),
+            child: barColumn,
+          )
+        : glassProgress == null
+        ? buildClassicGlassSurface(1.0)
+        : ValueListenableBuilder<double>(
+            valueListenable: glassProgress,
+            builder: (context, progress, _) =>
+                buildClassicGlassSurface(progress),
+          );
+    final inHeaderTransition =
+        context.findAncestorWidgetOfExactType<AppHeaderTransition>() != null;
+    return inHeaderTransition
+        ? surface
+        : AppPageHeaderTransition(child: surface);
+  }
 }
 
 class _AppHeaderSurface extends StatelessWidget {
@@ -750,7 +1177,7 @@ class HeaderFloatingSurface extends StatelessWidget {
           )
         : DecoratedBox(decoration: decoration, child: innerChild);
 
-    Widget buildGlass(Widget child, {bool fastScrolling = false}) {
+    Widget buildGlass(Widget child) {
       Widget buildSurface(double progress, Widget content) => AppGlassSurface(
         backgroundColor: backgroundColor,
         borderRadius: borderRadius,
@@ -758,7 +1185,6 @@ class HeaderFloatingSurface extends StatelessWidget {
         // Only fade the backdrop sample. The tint and controls already follow
         // the page's opacity and must not fade a second time.
         blurProgress: progress,
-        blurSigma: fastScrolling ? 8 : AppGlassSurface.defaultBlurSigma,
         // Only use BlendMode.src when _AppHeaderSurface paints the fade mask in
         // the same transition layer; inside AppHeaderTransition the mask lives
         // outside FadeTransition, so BlendMode.src with pushed fade alpha would
@@ -776,18 +1202,8 @@ class HeaderFloatingSurface extends StatelessWidget {
       );
     }
 
-    final fastScroll = useGlass && (headerSurface != null || followBarGlass)
-        ? ScrollActivityGate.fastScrollingListenableOf(context)
-        : null;
     final content = useGlass
-        ? (fastScroll == null
-              ? buildGlass(surface)
-              : ValueListenableBuilder<bool>(
-                  valueListenable: fastScroll,
-                  child: surface,
-                  builder: (context, fast, child) =>
-                      buildGlass(child!, fastScrolling: fast),
-                ))
+        ? buildGlass(surface)
         : clipper != null || clipContent
         ? ClipRRect(
             borderRadius: borderRadius,
@@ -1046,6 +1462,32 @@ class HeaderFloatingButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    if (AppDesignTokens.of(context).isClassicBarStyle) {
+      final inBottomTrailing = ClassicHeaderScope.inBottomTrailingOf(context);
+      final effectiveSize = inBottomTrailing
+          ? 32.0
+          : AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
+      final radius = inBottomTrailing
+          ? BorderRadius.circular(6)
+          : AppRadius.borderSmall;
+      return SizedBox.square(
+        dimension: effectiveSize,
+        child: IconButtonTheme(
+          data: _headerIconButtonTheme(
+            context,
+            size: Size.square(effectiveSize),
+            foregroundColor: cs.onSurface,
+            shape: RoundedRectangleBorder(borderRadius: radius),
+          ),
+          child: Center(
+            child: IconTheme.merge(
+              data: IconThemeData(size: inBottomTrailing ? 19 : 20),
+              child: child,
+            ),
+          ),
+        ),
+      );
+    }
     final surface = HeaderFloatingSurface(
       width: size,
       height: size,
@@ -1369,21 +1811,51 @@ class HeaderActionPill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
+    final inBottomTrailing =
+        isClassic && ClassicHeaderScope.inBottomTrailingOf(context);
+    final inBottomBar =
+        isClassic &&
+        !inBottomTrailing &&
+        ClassicHeaderScope.inBottomBarOf(context);
     final allStandardButtons =
         forceStandardButtons || children.every(_isStandardButton);
-    final labelStyle = expandToFill ? _labelStyleFor(context) : null;
+    final effectiveExpand = expandToFill || inBottomBar;
+    final labelStyle = effectiveExpand ? _labelStyleFor(context) : null;
+    final buttonHeight = !isClassic
+        ? _buttonHeight
+        : inBottomTrailing
+        ? 32.0
+        : inBottomBar
+        ? AppPageHeaderMetrics.classicBottomRowHeight
+        : AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
+    final baseButtonWidth = !isClassic || inBottomBar
+        ? _buttonWidth
+        : inBottomTrailing
+        ? 32.0
+        : AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
+    final buttonShape = !isClassic
+        ? capsuleHighlightShape
+        : inBottomTrailing
+        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
+        : inBottomBar
+        ? const _InsetRoundedRectBorder(inset: 3, radius: 6)
+        : const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
     return LayoutBuilder(
       builder: (context, constraints) {
-        final horizontalPadding = padding
-            .resolve(Directionality.of(context))
-            .horizontal;
+        final horizontalPadding = inBottomBar
+            ? 12.0
+            : padding.resolve(Directionality.of(context)).horizontal;
         final canShrinkSpacing =
             shrinkSpacingToFit &&
             allStandardButtons &&
             children.isNotEmpty &&
             constraints.hasBoundedWidth;
         final canExpand =
-            expandToFill &&
+            effectiveExpand &&
             allStandardButtons &&
             children.isNotEmpty &&
             constraints.hasBoundedWidth;
@@ -1393,7 +1865,7 @@ class HeaderActionPill extends StatelessWidget {
                 double.infinity,
               )
             : double.infinity;
-        final naturalButtonsWidth = children.length * _buttonWidth;
+        final naturalButtonsWidth = children.length * baseButtonWidth;
         final double uniformButtonWidth;
         if (canExpand) {
           uniformButtonWidth =
@@ -1404,10 +1876,10 @@ class HeaderActionPill extends StatelessWidget {
             availableForButtons < naturalButtonsWidth) {
           uniformButtonWidth = (availableForButtons / children.length).clamp(
             minCompactButtonWidth,
-            _buttonWidth,
+            baseButtonWidth,
           );
         } else {
-          uniformButtonWidth = _buttonWidth;
+          uniformButtonWidth = baseButtonWidth;
         }
         final scroll =
             constraints.hasBoundedWidth &&
@@ -1511,9 +1983,9 @@ class HeaderActionPill extends StatelessWidget {
               ? IconButtonTheme(
                   data: _headerIconButtonTheme(
                     context,
-                    size: Size(slotWidth, _buttonHeight),
+                    size: Size(slotWidth, buttonHeight),
                     fixedSize: true,
-                    shape: capsuleHighlightShape,
+                    shape: buttonShape,
                   ),
                   child: _HeaderActionSlotScope(
                     slotWidth: slotWidth,
@@ -1525,11 +1997,13 @@ class HeaderActionPill extends StatelessWidget {
               : slotChild;
           return SizedBox(
             width: slotWidth,
-            height: _buttonHeight,
-            child: ClipPath(
-              clipper: const ShapeBorderClipper(shape: StadiumBorder()),
-              child: themedChild,
-            ),
+            height: buttonHeight,
+            child: isClassic
+                ? themedChild
+                : ClipPath(
+                    clipper: const ShapeBorderClipper(shape: StadiumBorder()),
+                    child: themedChild,
+                  ),
           );
         }
 
@@ -1540,12 +2014,16 @@ class HeaderActionPill extends StatelessWidget {
           ],
         );
         final buttons = fillExpanded
-            ? IconTheme.merge(data: const IconThemeData(size: 20), child: row)
+            ? IconTheme.merge(
+                data: IconThemeData(size: isClassic ? 18 : 20),
+                child: row,
+              )
             : IconButtonTheme(
                 data: _headerIconButtonTheme(
                   context,
-                  size: Size(uniformButtonWidth, _buttonHeight),
+                  size: Size(uniformButtonWidth, buttonHeight),
                   fixedSize: true,
+                  shape: isClassic ? buttonShape : null,
                 ),
                 child: IconTheme.merge(
                   data: const IconThemeData(size: 20),
@@ -1566,37 +2044,68 @@ class HeaderActionPill extends StatelessWidget {
                           0.5,
                       top: 0,
                       bottom: 0,
-                      child: const IgnorePointer(
+                      child: IgnorePointer(
                         child: Center(
                           child: SizedBox(
-                            height: 16,
-                            child: VerticalDivider(width: 1, thickness: 1),
+                            height: isClassic ? 14 : 16,
+                            child: const VerticalDivider(
+                              width: 1,
+                              thickness: 1,
+                            ),
                           ),
                         ),
                       ),
                     ),
                 ],
               );
+        final scrollableActions = scroll
+            ? WindowsHorizontalWheelScroll(
+                builder: (controller) => ScrollConfiguration(
+                  behavior: ScrollConfiguration.of(
+                    context,
+                  ).copyWith(scrollbars: false),
+                  child: SingleChildScrollView(
+                    controller: controller,
+                    primary: false,
+                    scrollDirection: Axis.horizontal,
+                    child: actions,
+                  ),
+                ),
+              )
+            : actions;
+        if (isClassic) {
+          if (!inBottomBar) return scrollableActions;
+          final bar = SizedBox(
+            height: buttonHeight,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: scrollableActions,
+              ),
+            ),
+          );
+          if (ClassicHeaderScope.hasBottomRowDividerOf(context)) return bar;
+          return DecoratedBox(
+            decoration: BoxDecoration(
+              border: Border(
+                top: BorderSide(
+                  color: cs.outlineVariant.withValues(
+                    alpha: tokens.subtleBorderAlpha * 0.65,
+                  ),
+                  width: 0.5,
+                ),
+              ),
+            ),
+            child: bar,
+          );
+        }
         final surface = HeaderFloatingSurface(
           padding: padding,
           clipper: const _HeaderSurfaceHitClipper(),
-          child: scroll
-              ? WindowsHorizontalWheelScroll(
-                  builder: (controller) => ScrollConfiguration(
-                    behavior: ScrollConfiguration.of(
-                      context,
-                    ).copyWith(scrollbars: false),
-                    child: SingleChildScrollView(
-                      controller: controller,
-                      primary: false,
-                      scrollDirection: Axis.horizontal,
-                      child: actions,
-                    ),
-                  ),
-                )
-              : actions,
+          child: scrollableActions,
         );
-        final isAndroid = Theme.of(context).platform == TargetPlatform.android;
+        final isAndroid = theme.platform == TargetPlatform.android;
         return Align(
           alignment: Alignment.centerLeft,
           child: isAndroid
@@ -1611,6 +2120,70 @@ class HeaderActionPill extends StatelessWidget {
       },
     );
   }
+}
+
+class _InsetRoundedRectBorder extends OutlinedBorder {
+  const _InsetRoundedRectBorder({
+    required this.inset,
+    required this.radius,
+    super.side,
+  });
+
+  final double inset;
+  final double radius;
+
+  RRect _rrect(Rect rect) {
+    final deflated = rect.deflate(inset);
+    if (deflated.isEmpty) {
+      return RRect.fromRectAndRadius(Rect.zero, Radius.zero);
+    }
+    return RRect.fromRectAndRadius(deflated, Radius.circular(radius));
+  }
+
+  @override
+  EdgeInsetsGeometry get dimensions => EdgeInsets.all(side.strokeInset);
+
+  @override
+  Path getInnerPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addRRect(_rrect(rect).deflate(side.strokeInset));
+
+  @override
+  Path getOuterPath(Rect rect, {TextDirection? textDirection}) =>
+      Path()..addRRect(_rrect(rect));
+
+  @override
+  void paint(Canvas canvas, Rect rect, {TextDirection? textDirection}) {
+    if (side.style == BorderStyle.none) return;
+    final rrect = _rrect(rect);
+    if (rrect.isEmpty) return;
+    canvas.drawRRect(rrect.inflate(side.strokeOffset / 2), side.toPaint());
+  }
+
+  @override
+  _InsetRoundedRectBorder copyWith({BorderSide? side}) =>
+      _InsetRoundedRectBorder(
+        inset: inset,
+        radius: radius,
+        side: side ?? this.side,
+      );
+
+  @override
+  ShapeBorder scale(double t) => _InsetRoundedRectBorder(
+    inset: inset * t,
+    radius: radius * t,
+    side: side.scale(t),
+  );
+
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      other is _InsetRoundedRectBorder &&
+          inset == other.inset &&
+          radius == other.radius &&
+          side == other.side;
+
+  @override
+  int get hashCode => Object.hash(inset, radius, side);
 }
 
 class _InsetStadiumBorder extends OutlinedBorder {
@@ -1800,21 +2373,42 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final strip = SegmentedCategoryPillStrip<T>(
+      items: items,
+      selected: selected,
+      onSelected: onSelected,
+      labelBuilder: labelBuilder,
+      accentColor: accentColor,
+      itemKeyBuilder: itemKeyBuilder,
+      indicatorKey: const ValueKey<String>('header_category_indicator'),
+    );
+    if (tokens.isClassicBarStyle) {
+      if (ClassicHeaderScope.hasBottomRowDividerOf(context)) {
+        return strip;
+      }
+      final cs = Theme.of(context).colorScheme;
+      return DecoratedBox(
+        decoration: BoxDecoration(
+          border: Border(
+            top: BorderSide(
+              color: cs.outlineVariant.withValues(
+                alpha: tokens.subtleBorderAlpha * 0.65,
+              ),
+              width: 0.5,
+            ),
+          ),
+        ),
+        child: strip,
+      );
+    }
     return Align(
       alignment: alignment,
       child: HeaderFloatingSurface(
         height: null,
-        radius: AppDesignTokens.of(context).radiusCapsule,
+        radius: tokens.radiusCapsule,
         clipContent: true,
-        child: SegmentedCategoryPillStrip<T>(
-          items: items,
-          selected: selected,
-          onSelected: onSelected,
-          labelBuilder: labelBuilder,
-          accentColor: accentColor,
-          itemKeyBuilder: itemKeyBuilder,
-          indicatorKey: const ValueKey<String>('header_category_indicator'),
-        ),
+        child: strip,
       ),
     );
   }
@@ -1878,6 +2472,8 @@ class _SegmentedCategoryPillStripState<T>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
     final textTheme = theme.textTheme;
     final isWindows = theme.platform == TargetPlatform.windows;
     final activeColor = widget.accentColor ?? cs.primary;
@@ -1901,7 +2497,7 @@ class _SegmentedCategoryPillStripState<T>
     final row = Row(
       key: _rowKey,
       mainAxisSize: MainAxisSize.min,
-      spacing: AppSpacing.micro,
+      spacing: isClassic ? 2 : AppSpacing.micro,
       children: [
         for (var i = 0; i < widget.items.length; i++)
           _HeaderCategorySegmentItem(
@@ -1912,6 +2508,7 @@ class _SegmentedCategoryPillStripState<T>
             activeColor: activeColor,
             inactiveColor: cs.onSurfaceVariant,
             isWindows: isWindows,
+            isClassic: isClassic,
             motionDuration: motionDuration,
             baseStyle: textTheme.labelMedium,
             onTap: onSelected == null
@@ -1928,7 +2525,9 @@ class _SegmentedCategoryPillStripState<T>
         scrollDirection: Axis.horizontal,
         physics: const ClampingScrollPhysics(),
         child: Padding(
-          padding: const EdgeInsets.all(3),
+          padding: isClassic
+              ? const EdgeInsets.symmetric(horizontal: 8)
+              : const EdgeInsets.all(3),
           child: RepaintBoundary(
             child: SlidingSelectionIndicator(
               index: activeIndex,
@@ -1944,6 +2543,9 @@ class _SegmentedCategoryPillStripState<T>
                   brightness: theme.brightness,
                   slots: _slotKeys,
                   layoutSignature: labelSignature,
+                  style: isClassic
+                      ? SlidingSelectionStyle.underline
+                      : SlidingSelectionStyle.pill,
                 ),
                 child: child,
               ),
@@ -1964,6 +2566,7 @@ class _HeaderCategorySegmentItem extends StatefulWidget {
     required this.activeColor,
     required this.inactiveColor,
     required this.isWindows,
+    required this.isClassic,
     required this.motionDuration,
     required this.baseStyle,
     required this.onTap,
@@ -1976,6 +2579,7 @@ class _HeaderCategorySegmentItem extends StatefulWidget {
   final Color activeColor;
   final Color inactiveColor;
   final bool isWindows;
+  final bool isClassic;
   final Duration motionDuration;
   final TextStyle? baseStyle;
   final VoidCallback? onTap;
@@ -2000,15 +2604,19 @@ class _HeaderCategorySegmentItemState
   Widget build(BuildContext context) {
     final fontWeight = widget.selected
         ? (widget.isWindows ? FontWeight.w600 : FontWeight.w700)
-        : (widget.isWindows ? null : FontWeight.w600);
+        : (widget.isClassic
+              ? FontWeight.w500
+              : (widget.isWindows ? null : FontWeight.w600));
     final labelStyle = widget.baseStyle?.copyWith(
       fontWeight: fontWeight,
-      fontSize: widget.isWindows ? null : 13,
+      fontSize: widget.isClassic
+          ? (widget.isWindows ? 12.5 : 13)
+          : (widget.isWindows ? null : 13),
     );
     final showFocusRing = widget.isWindows && widget.onTap != null && _focused;
-    final radius = BorderRadius.circular(
-      AppDesignTokens.of(context).radiusCapsule,
-    );
+    final radius = widget.isClassic
+        ? BorderRadius.circular(6)
+        : BorderRadius.circular(AppDesignTokens.of(context).radiusCapsule);
 
     return Semantics(
       button: true,
@@ -2035,7 +2643,7 @@ class _HeaderCategorySegmentItemState
             focusColor: widget.isWindows ? Colors.transparent : null,
             highlightColor: Colors.transparent,
             splashColor: appPressedTint(Theme.of(context).colorScheme),
-            splashFactory: widget.selected
+            splashFactory: widget.selected || widget.isClassic
                 ? AppTapHighlightFactory.button
                 : NoSplash.splashFactory,
             statesController: _states,
@@ -2047,12 +2655,16 @@ class _HeaderCategorySegmentItemState
             child: AppTouchFeedback(
               enabled: widget.onTap != null,
               child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: 32),
+                constraints: BoxConstraints(
+                  minHeight: widget.isClassic
+                      ? AppPageHeaderMetrics.classicBottomRowHeight
+                      : 32,
+                ),
                 child: Center(
                   heightFactor: 1,
                   child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: AppSpacing.sm,
+                    padding: EdgeInsets.symmetric(
+                      horizontal: widget.isClassic ? 10 : AppSpacing.sm,
                     ),
                     child: TweenAnimationBuilder<double>(
                       tween: Tween<double>(end: widget.selected ? 1.0 : 0.0),
@@ -2160,11 +2772,78 @@ class HeaderTopCapsule extends StatelessWidget {
       title,
       maxLines: 1,
       softWrap: false,
-      style: titleStyle,
+      overflow: TextOverflow.ellipsis,
+      style: tokens.isClassicBarStyle
+          ? theme.textTheme.titleMedium?.copyWith(
+              color: cs.onSurface,
+              fontSize: isWindows ? 15.5 : 16.5,
+              height: 1.15,
+              fontWeight: FontWeight.w700,
+              letterSpacing: isWindows ? -0.1 : -0.2,
+            )
+          : titleStyle,
     );
     final dataText = data != null && data!.isNotEmpty
-        ? _buildDataText(data!, dataStyle)
+        ? buildDataText(
+            data!,
+            dataCount: dataCount,
+            style: tokens.isClassicBarStyle
+                ? textTheme.labelSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                    color: cs.onSurfaceVariant.withValues(
+                      alpha: isWindows || tokens.highContrast ? 1 : 0.88,
+                    ),
+                    fontSize: 11.5,
+                    height: 1.15,
+                    letterSpacing: 0,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  )
+                : dataStyle,
+          )
         : null;
+
+    if (tokens.isClassicBarStyle) {
+      final isDark = theme.brightness == Brightness.dark;
+      final statBadge = dataText == null
+          ? null
+          : DecoratedBox(
+              decoration: BoxDecoration(
+                color: cs.surfaceContainerHighest.withValues(
+                  alpha: isDark ? 0.55 : 0.72,
+                ),
+                borderRadius: AppRadius.borderMicro,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                child: dataText,
+              ),
+            );
+      return SizedBox(
+        height: AppPageHeaderMetrics.classicPrimaryRowHeightFor(theme.platform),
+        child: Row(
+          children: [
+            if (leading != null)
+              Padding(
+                padding: const EdgeInsetsDirectional.only(end: 8),
+                child: SizedBox.square(
+                  dimension: 20,
+                  child: FittedBox(fit: BoxFit.scaleDown, child: leading!),
+                ),
+              ),
+            Expanded(
+              child: _ClassicTitleStatsRow(
+                title: AppLoadingTitle(loading: loading, child: titleText),
+                stats: statBadge,
+              ),
+            ),
+            if (trailing != null) ...[
+              const SizedBox(width: 4),
+              trailing!,
+            ],
+          ],
+        ),
+      );
+    }
 
     return HeaderFloatingSurface(
       height: height,
@@ -2243,12 +2922,22 @@ class HeaderTopCapsule extends StatelessWidget {
     );
   }
 
-  Widget _buildDataText(String value, TextStyle? style) {
+  static Widget buildDataText(
+    String value, {
+    int? dataCount,
+    TextStyle? style,
+  }) {
     const placeholder = '{count}';
     final count = dataCount;
     final index = count == null ? -1 : value.indexOf(placeholder);
     if (count == null || index < 0) {
-      return Text(value, maxLines: 1, softWrap: false, style: style);
+      return Text(
+        value,
+        maxLines: 1,
+        softWrap: false,
+        overflow: TextOverflow.ellipsis,
+        style: style,
+      );
     }
 
     return Text.rich(
@@ -2269,9 +2958,153 @@ class HeaderTopCapsule extends StatelessWidget {
       style: style,
       maxLines: 1,
       softWrap: false,
+      overflow: TextOverflow.ellipsis,
       semanticsLabel: value.replaceFirst(placeholder, '$count'),
     );
   }
+}
+
+/// Lays out a classic header title and optional inline stats badge so both
+/// render at full natural width whenever space permits, giving all remaining
+/// space to the other child before truncating either.
+class _ClassicTitleStatsRow extends MultiChildRenderObjectWidget {
+  _ClassicTitleStatsRow({required Widget title, Widget? stats})
+    : super(children: [title, ?stats]);
+
+  @override
+  _RenderClassicTitleStatsRow createRenderObject(BuildContext context) =>
+      _RenderClassicTitleStatsRow(
+        textDirection: Directionality.of(context),
+      );
+
+  @override
+  void updateRenderObject(
+    BuildContext context,
+    _RenderClassicTitleStatsRow renderObject,
+  ) {
+    renderObject.textDirection = Directionality.of(context);
+  }
+}
+
+class _ClassicTitleStatsParentData extends ContainerBoxParentData<RenderBox> {}
+
+class _RenderClassicTitleStatsRow extends RenderBox
+    with
+        ContainerRenderObjectMixin<RenderBox, _ClassicTitleStatsParentData>,
+        RenderBoxContainerDefaultsMixin<
+          RenderBox,
+          _ClassicTitleStatsParentData
+        > {
+  _RenderClassicTitleStatsRow({required TextDirection textDirection})
+    : _textDirection = textDirection;
+
+  static const double _gap = 8.0;
+
+  TextDirection _textDirection;
+  set textDirection(TextDirection value) {
+    if (_textDirection == value) return;
+    _textDirection = value;
+    markNeedsLayout();
+  }
+
+  @override
+  void setupParentData(RenderBox child) {
+    if (child.parentData is! _ClassicTitleStatsParentData) {
+      child.parentData = _ClassicTitleStatsParentData();
+    }
+  }
+
+  @override
+  void performLayout() {
+    final maxWidth = constraints.maxWidth;
+    final maxHeight = constraints.maxHeight;
+    final title = firstChild;
+    if (title == null) {
+      size = constraints.smallest;
+      return;
+    }
+    final stats = childAfter(title);
+    final isRtl = _textDirection == TextDirection.rtl;
+
+    if (stats == null) {
+      title.layout(
+        BoxConstraints(maxWidth: maxWidth, maxHeight: maxHeight),
+        parentUsesSize: true,
+      );
+      final height = constraints.hasBoundedHeight
+          ? maxHeight
+          : title.size.height;
+      size = constraints.constrain(Size(maxWidth, height));
+      final titleData = title.parentData! as _ClassicTitleStatsParentData;
+      titleData.offset = Offset(
+        isRtl ? size.width - title.size.width : 0,
+        (size.height - title.size.height) / 2,
+      );
+      return;
+    }
+
+    final intrinsicHeight = constraints.hasBoundedHeight
+        ? maxHeight
+        : double.infinity;
+    final naturalTitle = title.getMaxIntrinsicWidth(intrinsicHeight);
+    final naturalStats = stats.getMaxIntrinsicWidth(intrinsicHeight);
+    final double titleBudget;
+    if (!maxWidth.isFinite || naturalTitle + _gap + naturalStats <= maxWidth) {
+      titleBudget = maxWidth;
+    } else {
+      final available = math.max(0.0, maxWidth - _gap);
+      titleBudget = math.min(
+        naturalTitle,
+        math.max(available * 0.55, available - naturalStats),
+      );
+    }
+
+    title.layout(
+      BoxConstraints(maxWidth: titleBudget, maxHeight: maxHeight),
+      parentUsesSize: true,
+    );
+    final remainingForStats = maxWidth.isFinite
+        ? math.max(0.0, maxWidth - _gap - title.size.width)
+        : double.infinity;
+    stats.layout(
+      BoxConstraints(maxWidth: remainingForStats, maxHeight: maxHeight),
+      parentUsesSize: true,
+    );
+
+    final height = constraints.hasBoundedHeight
+        ? maxHeight
+        : math.max(title.size.height, stats.size.height);
+    final width = maxWidth.isFinite
+        ? maxWidth
+        : title.size.width + _gap + stats.size.width;
+    size = constraints.constrain(Size(width, height));
+
+    final titleData = title.parentData! as _ClassicTitleStatsParentData;
+    final statsData = stats.parentData! as _ClassicTitleStatsParentData;
+    if (isRtl) {
+      final titleX = size.width - title.size.width;
+      titleData.offset = Offset(titleX, (size.height - title.size.height) / 2);
+      statsData.offset = Offset(
+        titleX - _gap - stats.size.width,
+        (size.height - stats.size.height) / 2,
+      );
+    } else {
+      titleData.offset = Offset(0, (size.height - title.size.height) / 2);
+      statsData.offset = Offset(
+        title.size.width + _gap,
+        (size.height - stats.size.height) / 2,
+      );
+    }
+  }
+
+  @override
+  void paint(PaintingContext context, Offset offset) {
+    defaultPaint(context, offset);
+  }
+
+  @override
+  bool hitTestChildren(BoxHitTestResult result, {required Offset position}) =>
+      defaultHitTestChildren(result, position: position);
 }
 
 class _ModulateOpacity extends SingleChildRenderObjectWidget {

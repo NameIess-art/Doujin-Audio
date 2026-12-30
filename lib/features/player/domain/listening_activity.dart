@@ -128,7 +128,6 @@ abstract interface class ListeningActivityDetailsRepository {
     ListeningHistoryEntry? after,
     required int limit,
   });
-  Future<List<ListeningWorkDuration>> loadWorkDurationsForDate(DateTime date);
   Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
     DateTime? start,
     DateTime? endExclusive,

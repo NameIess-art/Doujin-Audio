@@ -440,6 +440,9 @@ class _QueueSheetLayout extends ConsumerWidget {
         final maxHeight = constraints.hasBoundedHeight
             ? constraints.maxHeight
             : MediaQuery.sizeOf(context).height * 0.75;
+        final clippedBody = ClipRect(
+          child: Material(type: MaterialType.transparency, child: child),
+        );
         final content = Column(
           mainAxisSize: compact ? MainAxisSize.min : MainAxisSize.max,
           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -449,7 +452,10 @@ class _QueueSheetLayout extends ConsumerWidget {
               padding: AppBottomSheet.headerPadding,
               child: _QueueSheetHeader(count: count, loading: loading),
             ),
-            if (compact) Flexible(child: child) else Expanded(child: child),
+            if (compact)
+              Flexible(child: clippedBody)
+            else
+              Expanded(child: clippedBody),
           ],
         );
         if (compact) {

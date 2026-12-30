@@ -1130,9 +1130,15 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                             if (_searchController.text.isNotEmpty)
                               IconButton(
                                 style: appCompactIconButtonStyle(
-                                  size: AppPageHeaderMetrics.buttonSize,
+                                  size: tokens.isClassicBarStyle
+                                      ? 34
+                                      : AppPageHeaderMetrics.buttonSize,
                                   iconSize: AppControlMetrics.buttonIconSize,
-                                  shape: HeaderFloatingButton.highlightShape,
+                                  shape: tokens.isClassicBarStyle
+                                      ? const RoundedRectangleBorder(
+                                          borderRadius: AppRadius.borderSmall,
+                                        )
+                                      : HeaderFloatingButton.highlightShape,
                                   foregroundColor: cs.onSurfaceVariant,
                                 ),
                                 tooltip: i18n.tr('clear'),
@@ -1181,7 +1187,16 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                 thickness: 1,
                 color: appOverlayBorderColor(cs, tokens),
               ),
-              Expanded(child: resultsList),
+              Expanded(
+                // Isolate and clip list ink features so partially scrolled
+                // rows cannot paint hover/press highlights over the header.
+                child: ClipRect(
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: resultsList,
+                  ),
+                ),
+              ),
             ],
           ),
         ),

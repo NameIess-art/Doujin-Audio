@@ -59,16 +59,6 @@ final class ListeningActivityService {
     _details ??= resolve(_repository);
   }
 
-  Future<List<ListeningWorkDuration>> loadWorkDurationsForDate(
-    DateTime date,
-  ) async {
-    final details = _details;
-    if (details == null) {
-      throw UnsupportedError('Daily listening details unavailable');
-    }
-    return details.loadWorkDurationsForDate(date);
-  }
-
   Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
     DateTime? start,
     DateTime? endExclusive,

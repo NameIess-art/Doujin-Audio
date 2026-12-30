@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
 import '../../core/widgets/scroll_to_top_transition.dart';
+import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 
 class MainTabVisibility extends InheritedWidget {
@@ -34,6 +35,7 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
   double? _lastSafeTop;
   double? _lastWidth;
   double? _lastTextScale;
+  AppBarStyle? _lastBarStyle;
   bool _measurementScheduled = false;
   bool _forceMeasurement = false;
   final _scrollTransitionKey = GlobalKey<ScrollToTopTransitionState>();
@@ -120,11 +122,15 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
   void updateExpandedHeader() {
     final orientation = MediaQuery.maybeOrientationOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
-    if (_lastOrientation != orientation || _lastSafeTop != safeTop) {
+    final barStyle = AppDesignTokens.of(context).barStyle;
+    if (_lastOrientation != orientation ||
+        _lastSafeTop != safeTop ||
+        _lastBarStyle != barStyle) {
       _lastOrientation = orientation;
       _lastSafeTop = safeTop;
+      _lastBarStyle = barStyle;
       _headerHeight = _minimumHeaderHeight;
-      scheduleHeaderMeasurement();
+      scheduleHeaderMeasurement(force: true);
     } else {
       _headerHeight = math.max(_headerHeight, _minimumHeaderHeight);
     }
@@ -135,14 +141,20 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
     final width = MediaQuery.sizeOf(context).width;
     final safeTop = MediaQuery.paddingOf(context).top;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
+    final barStyle = AppDesignTokens.of(context).barStyle;
     final changed =
         _lastWidth == null ||
         (width - _lastWidth!).abs() > 0.5 ||
         (safeTop - _lastSafeTop!).abs() > 0.5 ||
-        (textScale - _lastTextScale!).abs() > 0.01;
+        (textScale - _lastTextScale!).abs() > 0.01 ||
+        _lastBarStyle != barStyle;
     _lastWidth = width;
     _lastSafeTop = safeTop;
     _lastTextScale = textScale;
+    if (_lastBarStyle != barStyle) {
+      _lastBarStyle = barStyle;
+      _headerHeight = _minimumHeaderHeight;
+    }
     if (changed) scheduleHeaderMeasurement(force: true);
   }
 

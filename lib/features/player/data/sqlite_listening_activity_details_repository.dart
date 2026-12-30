@@ -7,17 +7,6 @@ final class SqliteListeningActivityDetailsRepository
   final AppDatabase _database;
 
   @override
-  Future<List<ListeningWorkDuration>> loadWorkDurationsForDate(
-    DateTime date,
-  ) async => [
-    for (final row in await _database.loadWorkDurationsForDate(date))
-      (
-        entry: ListeningHistoryEntry(workKey: row.workKey, track: row.track),
-        duration: Duration(milliseconds: row.milliseconds),
-      ),
-  ];
-
-  @override
   Future<List<ListeningWorkDuration>> loadWorkDurationsInRange({
     DateTime? start,
     DateTime? endExclusive,

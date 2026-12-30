@@ -799,6 +799,45 @@ void main() {
     );
   });
 
+  test('bar style preference persists, lerps, and rolls back on failure', () async {
+    SharedPreferences.setMockInitialValues(const <String, Object>{});
+    await AppPreferences.init();
+    final provider = ThemeProvider();
+    addTearDown(provider.dispose);
+
+    expect(provider.barStyle, AppBarStyle.capsule);
+    expect(
+      provider.lightTheme.extension<AppDesignTokens>()!.isClassicBarStyle,
+      isFalse,
+    );
+
+    expect(await provider.setBarStyle(AppBarStyle.classic), isTrue);
+    final preferences = await SharedPreferences.getInstance();
+    expect(preferences.getString('barStyle'), 'classic');
+
+    final restored = ThemeProvider();
+    addTearDown(restored.dispose);
+    expect(restored.barStyle, AppBarStyle.classic);
+    for (final theme in [restored.lightTheme, restored.darkTheme]) {
+      final tokens = theme.extension<AppDesignTokens>()!;
+      expect(tokens.barStyle, AppBarStyle.classic);
+      expect(tokens.isClassicBarStyle, isTrue);
+      final capsule = tokens.copyWith(barStyle: AppBarStyle.capsule);
+      expect(tokens.lerp(capsule, 0.49).barStyle, AppBarStyle.classic);
+      expect(tokens.lerp(capsule, 0.5).barStyle, AppBarStyle.capsule);
+    }
+
+    expect(await provider.setBarStyle(AppBarStyle.capsule), isTrue);
+    expect(preferences.getString('barStyle'), 'capsule');
+    await restored.reloadPersistedState();
+    expect(restored.barStyle, AppBarStyle.capsule);
+
+    final failing = ThemeProvider(preferenceWriter: (_, _) async => false);
+    addTearDown(failing.dispose);
+    expect(await failing.setBarStyle(AppBarStyle.classic), isFalse);
+    expect(failing.barStyle, AppBarStyle.capsule);
+  });
+
   test(
     'an older failed bar glass write keeps the latest optimistic value',
     () async {

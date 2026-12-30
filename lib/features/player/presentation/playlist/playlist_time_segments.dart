@@ -191,11 +191,14 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
           ),
         ),
         Expanded(
-          child: Padding(
-            padding: const EdgeInsets.only(bottom: 16),
-            child: ScrollActivityGate(
-              maxNotificationDepth: 1,
-              child: AppFadeThroughIndexedStack.lazy(
+          child: ClipRect(
+            child: Material(
+              type: MaterialType.transparency,
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: ScrollActivityGate(
+                  maxNotificationDepth: 1,
+                  child: AppFadeThroughIndexedStack.lazy(
                 key: const ValueKey('playback_console_page_stack'),
                 indexListenable: _pageIndex,
                 itemCount: 5,
@@ -253,6 +256,8 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
               ),
             ),
           ),
+        ),
+        ),
         ),
       ],
     );

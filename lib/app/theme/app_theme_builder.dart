@@ -16,6 +16,7 @@ ThemeData buildAppTheme({
   required TargetPlatform platform,
   required bool pureBlack,
   required bool barGlassEnabled,
+  AppBarStyle barStyle = AppBarStyle.capsule,
   bool highContrast = false,
   Locale? locale,
 }) {
@@ -43,6 +44,7 @@ ThemeData buildAppTheme({
   };
   final tokens = baseTokens.copyWith(
     barGlassEnabled: barGlassEnabled,
+    barStyle: barStyle,
     pureBlack: effectivePureBlack,
   );
   final floatingSurface = appFloatingSurfaceColor(scheme);

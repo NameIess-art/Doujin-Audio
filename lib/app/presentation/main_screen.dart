@@ -44,6 +44,7 @@ import '../../features/library/presentation/library_tab.dart';
 import '../../features/asmr/presentation/asmr_tab.dart';
 import '../../features/player/presentation/bedtime_canvas_page.dart';
 
+import 'mobile_classic_bottom_dock.dart';
 import 'mobile_dock_capsule_content.dart';
 import 'main_destination.dart';
 import 'my_page.dart';
@@ -145,8 +146,17 @@ class _MainScreenState extends ConsumerState<MainScreen>
           _mobilePlaybackGeometryKey.currentContext?.findRenderObject()
               as RenderBox?;
       if (box == null || !box.hasSize) return;
-      const inset = 4.0;
+      final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
       final origin = unshiftedPageGlobalOrigin(box);
+      if (isClassic) {
+        geometry.updateMainGeometry(
+          coverRect: origin + const Offset(12, 6) & const Size.square(40),
+          dockRect: origin & box.size,
+          dockRaised: true,
+        );
+        return;
+      }
+      const inset = 4.0;
       final coverHeight = box.size.height - inset * 2;
       geometry.updateMainGeometry(
         coverRect:

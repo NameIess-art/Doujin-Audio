@@ -13,30 +13,56 @@ import '../domain/asmr_tag_interest.dart';
 
 /// A missing image is a confirmed miss. Transport failures are never cached.
 class VoiceAvatarService {
-  VoiceAvatarService({this.fetch, this.directory = getTemporaryDirectory});
+  VoiceAvatarService({
+    this.fetch,
+    Future<Uint8List?> Function(String)? fetchVtuber,
+    this.directory = getTemporaryDirectory,
+  }) : _fetchVtuber = fetchVtuber;
+
+  final Future<Uint8List?> Function(String)? _fetchVtuber;
 
   final Future<Uint8List?> Function(String)? fetch;
   final Future<Directory> Function() directory;
-  final _pending = <String, Future<Uint8List?>>{};
+  Future<Directory>? _root;
+  final _pending = <(String, bool), Future<Uint8List?>>{};
   final _waiting = Queue<Completer<void>>();
   int _active = 0;
 
-  Future<Uint8List?> load(
-    String name, [
-    Iterable<String> aliases = const [],
-  ]) async {
-    final seen = <String>{};
+  Future<Uint8List?> load(String name, [Iterable<String> aliases = const []]) =>
+      lookup(name, aliases);
+
+  Future<Uint8List?> lookup(
+    String name,
+    Iterable<String> aliases, {
+    bool Function()? canFetch,
+    bool cacheOnly = false,
+  }) async {
+    final names = <String, String>{};
+    for (final candidate in [name, ...aliases]) {
+      final key = normalizeAsmrTag(candidate);
+      if (key.isNotEmpty) names.putIfAbsent(key, candidate.trim);
+    }
     try {
-      for (final candidate in [name, ...aliases]) {
-        final key = normalizeAsmrTag(candidate);
-        if (key.isEmpty || !seen.add(key)) continue;
-        final result = await _pending.putIfAbsent(
-          key,
-          () => _lookup(key, candidate.trim()).whenComplete(() {
-            _pending.remove(key);
-          }),
-        );
-        if (result != null) return result;
+      // Exhaust Bangumi names before querying the secondary directory.
+      for (final vtuber in [
+        false,
+        if (fetch == null || _fetchVtuber != null) true,
+      ]) {
+        final prefix = vtuber ? 'vtuber/' : '';
+        final source = vtuber ? _fetchVtuber : fetch;
+        for (final entry in names.entries) {
+          final key = '$prefix${entry.key}';
+          if (!cacheOnly && canFetch?.call() == false) return null;
+          final requestKey = (key, cacheOnly);
+          final result = await _pending.putIfAbsent(
+            requestKey,
+            () => _lookup(key, entry.value, source, vtuber, cacheOnly, canFetch)
+                .whenComplete(() {
+                  _pending.remove(requestKey);
+                }),
+          );
+          if (result != null) return result;
+        }
       }
     } on Exception {
       // Offline, unavailable cache directory, invalid response or ambiguous name.
@@ -44,8 +70,18 @@ class VoiceAvatarService {
     return null;
   }
 
-  Future<Uint8List?> _lookup(String key, String name) async {
-    final root = await directory();
+  Future<Uint8List?> _lookup(
+    String key,
+    String name,
+    Future<Uint8List?> Function(String)? source,
+    bool vtuber,
+    bool cacheOnly,
+    bool Function()? canFetch,
+  ) async {
+    final root = await (_root ??= directory().onError<Object>((error, stack) {
+      _root = null;
+      Error.throwWithStackTrace(error, stack);
+    }));
     final file = File(
       p.join(
         root.path,
@@ -54,13 +90,16 @@ class VoiceAvatarService {
       ),
     );
     final stat = await file.stat();
-    final ttl = Duration(days: stat.size == 0 ? 1 : 30);
+    // Legacy zero-byte misses predate alias matching. Keep valid portraits.
+    final ttl = Duration(days: stat.size == 1 ? 1 : 30);
     if (stat.type == FileSystemEntityType.file &&
+        stat.size > 0 &&
         DateTime.now().difference(stat.modified) < ttl) {
-      if (stat.size == 0) return null;
+      if (stat.size == 1) return null;
       final bytes = await file.readAsBytes();
       if (detectCoverMimeType('', bytes) != null) return bytes;
     }
+    if (cacheOnly || canFetch?.call() == false) return null;
     if (_active == 3) {
       final waiter = Completer<void>();
       _waiting.add(waiter);
@@ -69,11 +108,14 @@ class VoiceAvatarService {
       _active++;
     }
     try {
-      final bytes = await (fetch ?? _fetch)(name);
+      if (canFetch?.call() == false) return null;
+      final bytes =
+          await (source?.call(name) ??
+              _fetch(name, vtuber: vtuber, canFetch: canFetch));
       try {
         await file.parent.create(recursive: true);
         final temp = File('${file.path}.$pid.tmp');
-        await temp.writeAsBytes(bytes ?? const <int>[]);
+        await temp.writeAsBytes(bytes ?? const <int>[1]);
         await temp.rename(file.path);
       } on FileSystemException {
         // A read-only cache must not hide a successfully downloaded image.
@@ -88,15 +130,43 @@ class VoiceAvatarService {
     }
   }
 
+  static final _aliasSeparator = RegExp(r'[=＝、,，;；\r\n]');
+
+  static bool _hasAlias(Object? infobox, String target) {
+    if (infobox is! List) return false;
+    for (final field in infobox) {
+      if (field is! Map || !const {'别名', '別名'}.contains(field['key'])) {
+        continue;
+      }
+      final value = field['value'];
+      for (final entry in value is List ? value : [value]) {
+        final text = entry is Map ? entry['v'] : entry;
+        if (text is String &&
+            text
+                .split(_aliasSeparator)
+                .any((part) => normalizeAsmrTag(part) == target)) {
+          return true;
+        }
+      }
+    }
+    return false;
+  }
+
   static Uri? match(String name, List<dynamic> people) {
-    final matches = people.whereType<Map<String, dynamic>>().where(
+    final target = normalizeAsmrTag(name);
+    if (target.isEmpty) return null;
+    final actors = people.whereType<Map<String, dynamic>>().where(
       (person) =>
           person['name'] is String &&
-          normalizeAsmrTag(person['name'] as String) ==
-              normalizeAsmrTag(name) &&
           person['career'] is List &&
           (person['career'] as List).contains('seiyu'),
     );
+    final primary = actors.where(
+      (person) => normalizeAsmrTag(person['name'] as String) == target,
+    );
+    final matches = primary.isNotEmpty
+        ? primary
+        : actors.where((person) => _hasAlias(person['infobox'], target));
     if (matches.isEmpty) return null;
     if (matches.length > 1) {
       throw const FormatException('Ambiguous voice actor');
@@ -112,7 +182,53 @@ class VoiceAvatarService {
         : null;
   }
 
-  static Future<Uint8List?> _fetch(String name) async {
+  static final _channelLink = RegExp(
+    r'<a href="https://www\.vtuberranking\.com/channel/(UC[\w-]{22})">\s*([^<]+)</a>',
+  );
+  static final _channelImage = RegExp(r'<img [^>]*\bdata-img-url="([^"]+)"');
+
+  static Uri? matchVtuber(String name, String html) {
+    if (!html.contains('name="word"') || !html.contains('</html>')) {
+      throw const FormatException('Invalid VTuber directory response');
+    }
+    final target = normalizeAsmrTag(name);
+    if (target.isEmpty) return null;
+    final matches = <String, Uri?>{};
+    for (final card in html.split('<div class="td_module_16 ').skip(1)) {
+      final end = card.indexOf('</h2>');
+      if (end < 0) continue;
+      final header = card.substring(0, end);
+      final channel = _channelLink.firstMatch(header);
+      if (channel == null) continue;
+      final title = normalizeAsmrTag(channel[2]!.replaceAll('&amp;', '&'));
+      if (title != target && title != '$target!' && title != '$target！') {
+        continue;
+      }
+      final src = _channelImage.firstMatch(header)?[1];
+      final uri = src == null ? null : Uri.tryParse(src);
+      final valid =
+          uri != null &&
+          uri.scheme == 'https' &&
+          !uri.hasPort &&
+          uri.userInfo.isEmpty &&
+          const {
+            'yt3.ggpht.com',
+            'yt3.googleusercontent.com',
+          }.contains(uri.host);
+      matches[channel[1]!] = valid
+          ? uri.replace(
+              path: uri.path.replaceFirst(RegExp(r'=s\d+-c-'), '=s100-c-'),
+            )
+          : null;
+    }
+    return matches.length == 1 ? matches.values.single : null;
+  }
+
+  static Future<Uint8List?> _fetch(
+    String name, {
+    required bool vtuber,
+    bool Function()? canFetch,
+  }) async {
     final client = HttpClient()
       ..userAgent = 'DoujinAudio/0.41.0 (voice actor avatars)';
     Future<Uint8List> read(HttpClientRequest request) async {
@@ -130,7 +246,14 @@ class VoiceAvatarService {
       return bytes.takeBytes();
     }
 
-    Future<Uint8List?> download() async {
+    Future<Uri?> lookup() async {
+      if (vtuber) {
+        final request = await client.getUrl(
+          Uri.https('www.vtuberranking.com', '/channel', {'word': name}),
+        );
+        request.followRedirects = false;
+        return matchVtuber(name, utf8.decode(await read(request)));
+      }
       final request = await client.postUrl(
         Uri.https('api.bgm.tv', '/v0/search/persons', {'limit': '20'}),
       );
@@ -150,8 +273,15 @@ class VoiceAvatarService {
       if (json is! Map || json['data'] is! List) {
         throw const FormatException('Invalid person search');
       }
-      final uri = match(name, json['data'] as List);
+      return match(name, json['data'] as List);
+    }
+
+    Future<Uint8List?> download() async {
+      final uri = await lookup();
       if (uri == null) return null;
+      if (canFetch?.call() == false) {
+        throw const HttpException('Avatar no longer visible');
+      }
       final imageRequest = await client.getUrl(uri);
       imageRequest.followRedirects = false;
       final bytes = await read(imageRequest);

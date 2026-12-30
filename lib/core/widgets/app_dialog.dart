@@ -1508,18 +1508,21 @@ class _AppDialogState extends State<AppDialog> {
                     header,
                     const SizedBox(height: AppControlMetrics.dialogSectionGap),
                     Flexible(
-                      // Paint row ink above the dialog surface.
-                      child: Material(
-                        type: MaterialType.transparency,
-                        child: widget.scrollable
-                            ? SingleChildScrollView(
-                                padding: widget.contentPadding,
-                                child: keyedContent,
-                              ).withWindowsSmoothScroll()
-                            : Padding(
-                                padding: widget.contentPadding,
-                                child: keyedContent,
-                              ),
+                      // Paint row ink above the dialog surface, clipped so
+                      // scrolled items cannot bleed highlight over the header.
+                      child: ClipRect(
+                        child: Material(
+                          type: MaterialType.transparency,
+                          child: widget.scrollable
+                              ? SingleChildScrollView(
+                                  padding: widget.contentPadding,
+                                  child: keyedContent,
+                                ).withWindowsSmoothScroll()
+                              : Padding(
+                                  padding: widget.contentPadding,
+                                  child: keyedContent,
+                                ),
+                        ),
                       ),
                     ),
                     if (widget.actions != null) ...[

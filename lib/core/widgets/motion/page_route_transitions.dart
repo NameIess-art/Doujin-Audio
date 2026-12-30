@@ -815,6 +815,61 @@ class _MultiplyAnimation extends CompoundAnimation<double> {
   double get value => first.value * next.value;
 }
 
+/// Binary step opacity animation for classic rectangular headers.
+///
+/// Emits only `0.0` or `1.0` so classic title bars switch content directly
+/// during route or tab transitions without fading the bar surface or controls.
+class _ClassicHeaderStepAnimation extends Animation<double>
+    with
+        AnimationLazyListenerMixin,
+        AnimationLocalListenersMixin,
+        AnimationLocalStatusListenersMixin {
+  _ClassicHeaderStepAnimation({
+    required this.parent,
+    required double Function() evaluate,
+    this.listenable,
+  }) : _evaluate = evaluate;
+
+  final Animation<double> parent;
+  final double Function() _evaluate;
+  final Listenable? listenable;
+  double? _lastNotifiedValue;
+
+  @override
+  AnimationStatus get status => parent.status;
+
+  @override
+  double get value => _evaluate();
+
+  void _handleChanged() {
+    final next = _evaluate();
+    if (_lastNotifiedValue == next) return;
+    _lastNotifiedValue = next;
+    notifyListeners();
+  }
+
+  void _handleStatusChanged(AnimationStatus status) {
+    _handleChanged();
+    notifyStatusListeners(status);
+  }
+
+  @override
+  void didStartListening() {
+    _lastNotifiedValue = _evaluate();
+    parent.addListener(_handleChanged);
+    parent.addStatusListener(_handleStatusChanged);
+    listenable?.addListener(_handleChanged);
+  }
+
+  @override
+  void didStopListening() {
+    parent.removeListener(_handleChanged);
+    parent.removeStatusListener(_handleStatusChanged);
+    listenable?.removeListener(_handleChanged);
+    _lastNotifiedValue = null;
+  }
+}
+
 const double _kCoveredParallaxFraction = 0.26;
 final Expando<AppPreparedPageRoute<dynamic>> _nonSlidingCoverRoute =
     Expando<AppPreparedPageRoute<dynamic>>();
@@ -1156,12 +1211,16 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   late Animation<double> _opacity;
   late Animation<double> _coveredOpacity;
   late Animation<double> _combinedHeaderOpacity;
+  late Animation<double> _classicPrimaryOpacity;
+  late Animation<double> _classicCoveredOpacity;
+  late Animation<double> _classicCombinedHeaderOpacity;
   late Listenable _headerAnimation;
   Animation<double>? _routeSecondaryAnimation;
   ModalRoute<dynamic>? _trackedRoute;
   AppPreparedPageRoute<dynamic>? _trackedPreparedRoute;
   AppPreparedPageRoute<dynamic>? _trackedSlidingCoverRoute;
   bool _disableAnimations = false;
+  bool _isClassicBarStyle = false;
   late bool _interactive;
   late bool _tickersActive;
   Widget? _transition;
@@ -1254,10 +1313,46 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         : null;
     if (identical(_trackedSlidingCoverRoute, activeCover)) return;
     _trackedSlidingCoverRoute?._useLinearSlide.removeListener(
-      _syncSecondarySlideProgress,
+      _handleSecondaryLinearSlideChanged,
     );
     _trackedSlidingCoverRoute = activeCover;
-    activeCover?._useLinearSlide.addListener(_syncSecondarySlideProgress);
+    activeCover?._useLinearSlide.addListener(
+      _handleSecondaryLinearSlideChanged,
+    );
+  }
+
+  void _handleLinearSlideChanged() {
+    _syncSlideProgress();
+    _headerStatusTick.value++;
+  }
+
+  void _handleSecondaryLinearSlideChanged() {
+    _syncSecondarySlideProgress();
+    _headerStatusTick.value++;
+  }
+
+  static double _evaluateClassicRouteStep(
+    Animation<double> animation, {
+    required bool invert,
+    required bool interactiveDrag,
+  }) {
+    final value = animation.value;
+    final bool active;
+    if (interactiveDrag) {
+      active = value >= 0.5;
+    } else {
+      switch (animation.status) {
+        case AnimationStatus.completed:
+          active = true;
+        case AnimationStatus.dismissed:
+          active = false;
+        case AnimationStatus.forward:
+          active = value > 0.0;
+        case AnimationStatus.reverse:
+          active = false;
+      }
+    }
+    return (active != invert) ? 1.0 : 0.0;
   }
 
   void _syncSlideProgress() {
@@ -1293,6 +1388,15 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     );
     _syncSlideProgress();
     _opacity = widget.animation.drive(CurveTween(curve: kAppFadeCurve));
+    _classicPrimaryOpacity = _ClassicHeaderStepAnimation(
+      parent: widget.animation,
+      listenable: _headerStatusTick,
+      evaluate: () => _evaluateClassicRouteStep(
+        widget.animation,
+        invert: false,
+        interactiveDrag: _useLinearSlide,
+      ),
+    );
     _chromeRepaintListenable = Listenable.merge([
       _slideProgress,
       widget.animation,
@@ -1312,6 +1416,19 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
       Tween<double>(begin: 1, end: 0).chain(CurveTween(curve: kAppFadeCurve)),
     );
     _combinedHeaderOpacity = _MultiplyAnimation(_opacity, _coveredOpacity);
+    _classicCoveredOpacity = _ClassicHeaderStepAnimation(
+      parent: _secondaryAnimation,
+      listenable: _headerStatusTick,
+      evaluate: () => _evaluateClassicRouteStep(
+        _secondaryAnimation,
+        invert: true,
+        interactiveDrag: _useLinearSecondarySlide,
+      ),
+    );
+    _classicCombinedHeaderOpacity = _MultiplyAnimation(
+      _classicPrimaryOpacity,
+      _classicCoveredOpacity,
+    );
     _headerAnimation = Listenable.merge([
       widget.animation,
       _secondaryAnimation,
@@ -1378,9 +1495,11 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     _trackedRoute = route;
     final preparedRoute = route is AppPreparedPageRoute<dynamic> ? route : null;
     if (!identical(_trackedPreparedRoute, preparedRoute)) {
-      _trackedPreparedRoute?._useLinearSlide.removeListener(_syncSlideProgress);
+      _trackedPreparedRoute?._useLinearSlide.removeListener(
+        _handleLinearSlideChanged,
+      );
       _trackedPreparedRoute = preparedRoute;
-      preparedRoute?._useLinearSlide.addListener(_syncSlideProgress);
+      preparedRoute?._useLinearSlide.addListener(_handleLinearSlideChanged);
     }
     _syncSlideProgress();
     _syncSecondarySlideProgress();
@@ -1388,6 +1507,10 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final disableChanged = _disableAnimations != disableAnimations;
     _disableAnimations = disableAnimations;
+
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final classicChanged = _isClassicBarStyle != isClassic;
+    _isClassicBarStyle = isClassic;
 
     // MaterialPageRoute replaces the original secondary animation with a
     // dismissed proxy when it delegates transitions to the incoming route.
@@ -1402,7 +1525,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
       _interactive = _isInteractive;
       _tickersActive = _tickersEnabled;
     }
-    if (secondaryChanged || disableChanged) {
+    if (secondaryChanged || disableChanged || classicChanged) {
       _updateHeaderAnimation();
       _transition = null;
     }
@@ -1411,10 +1534,12 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
   @override
   void dispose() {
     _trackedSlidingCoverRoute?._useLinearSlide.removeListener(
-      _syncSecondarySlideProgress,
+      _handleSecondaryLinearSlideChanged,
     );
     _trackedSlidingCoverRoute = null;
-    _trackedPreparedRoute?._useLinearSlide.removeListener(_syncSlideProgress);
+    _trackedPreparedRoute?._useLinearSlide.removeListener(
+      _handleLinearSlideChanged,
+    );
     _trackedPreparedRoute = null;
     _trackedRoute = null;
     widget.animation.removeStatusListener(_handleStatusChanged);
@@ -1480,12 +1605,20 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     final animatePage =
         widget.animatePage && !MediaQuery.disableAnimationsOf(context);
     final parallaxEnabled = !MediaQuery.disableAnimationsOf(context);
+    final isClassic = _isClassicBarStyle;
+    final headerCoveredOpacity = isClassic
+        ? _classicCoveredOpacity
+        : _coveredOpacity;
+    final headerCombinedOpacity = isClassic
+        ? _classicCombinedHeaderOpacity
+        : _combinedHeaderOpacity;
     final page = _AppPageMotionScope(
       key: widget.contentKey,
       headerAnimation: _headerAnimation,
-      slidingHeaderOpacity: animatePage && widget.slide
-          ? _combinedHeaderOpacity
-          : _coveredOpacity,
+      slidingHeaderOpacity:
+          animatePage && (widget.slide || (isClassic && widget.separateHeader))
+          ? headerCombinedOpacity
+          : headerCoveredOpacity,
       headerViewport: _headerViewport,
       isTransitioning: _isHeaderTransitioning,
       configuration: (
@@ -1495,6 +1628,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         animatePage,
         widget.slide,
         widget.separateHeader,
+        isClassic,
       ),
       contentBuilder: (context, content) {
         final body = RepaintBoundary(child: content);
@@ -1519,12 +1653,12 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
         final Widget fadedHeader;
         if (!animatePage || (!widget.slide && !widget.separateHeader)) {
           fadedHeader = AppFadeTransition(
-            opacity: _coveredOpacity,
+            opacity: headerCoveredOpacity,
             child: boundaryHeader,
           );
         } else {
           fadedHeader = AppPreparedFadeTransition(
-            opacity: _combinedHeaderOpacity,
+            opacity: headerCombinedOpacity,
             child: boundaryHeader,
           );
         }
@@ -1663,8 +1797,10 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
     super.didUpdateWidget(oldWidget);
     if (!Widget.canUpdate(oldWidget.child, widget.child)) {
       final box = _heightBox;
-      final reduceMotion = MediaQuery.disableAnimationsOf(context);
-      if (!reduceMotion && box != null && box.hasSize) {
+      final skipAnimation =
+          MediaQuery.disableAnimationsOf(context) ||
+          AppDesignTokens.of(context).isClassicBarStyle;
+      if (!skipAnimation && box != null && box.hasSize) {
         _fromHeight = box.size.height;
         final controller = _heightController ??=
             AnimationController(vsync: this, duration: kAppFadeDuration)
@@ -1690,7 +1826,8 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
 
   @override
   Widget build(BuildContext context) {
-    final duration = MediaQuery.disableAnimationsOf(context)
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final duration = (MediaQuery.disableAnimationsOf(context) || isClassic)
         ? Duration.zero
         : kAppFadeDuration;
     final controls = AnimatedSwitcher(
@@ -1727,7 +1864,8 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
       fit: StackFit.passthrough,
       alignment: Alignment.topLeft,
       children: [
-        if (widget.showBackground)
+        if (widget.showBackground &&
+            !AppDesignTokens.of(context).isClassicBarStyle)
           const Positioned.fill(
             child: AppPageHeaderTransition(
               child: RepaintBoundary(

@@ -24,6 +24,7 @@ const _portableTopLevelPreferenceKeys = <String>{
   'themeMode',
   'pureBlackTheme',
   'barGlassEnabled',
+  'barStyle',
   'appThemeColor',
   'customThemeColor',
   'useSystemAccentColor',

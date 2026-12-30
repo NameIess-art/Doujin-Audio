@@ -28,6 +28,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   static const _themeModeKey = 'themeMode';
   static const _pureBlackThemeKey = 'pureBlackTheme';
   static const _barGlassEnabledKey = 'barGlassEnabled';
+  static const _barStyleKey = 'barStyle';
   static const _appThemeColorKey = 'appThemeColor';
   static const _customThemeColorKey = 'customThemeColor';
   static const _useSystemAccentColorKey = 'useSystemAccentColor';
@@ -35,6 +36,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   final _themeModeField = _PersistedField<ThemeMode>(ThemeMode.system);
   final _pureBlackThemeField = _PersistedField<bool>(false);
   final _barGlassEnabledField = _PersistedField<bool>(false);
+  final _barStyleField = _PersistedField<AppBarStyle>(AppBarStyle.capsule);
   final _appThemeColorField = _PersistedField<ThemeAccentPreset>(
     ThemeAccentPreset.rose,
   );
@@ -44,6 +46,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     _themeModeField,
     _pureBlackThemeField,
     _barGlassEnabledField,
+    _barStyleField,
     _appThemeColorField,
     _customThemeColorField,
     _useSystemAccentColorField,
@@ -54,6 +57,8 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   set _pureBlackTheme(bool v) => _pureBlackThemeField.value = v;
   bool get _barGlassEnabled => _barGlassEnabledField.value;
   set _barGlassEnabled(bool v) => _barGlassEnabledField.value = v;
+  AppBarStyle get _barStyle => _barStyleField.value;
+  set _barStyle(AppBarStyle v) => _barStyleField.value = v;
   ThemeAccentPreset get _appThemeColor => _appThemeColorField.value;
   set _appThemeColor(ThemeAccentPreset v) => _appThemeColorField.value = v;
   int? get _customThemeColorValue => _customThemeColorField.value;
@@ -73,6 +78,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
   ThemeMode get themeMode => _themeMode;
   bool get pureBlackTheme => _pureBlackTheme;
   bool get barGlassEnabled => _barGlassEnabled;
+  AppBarStyle get barStyle => _barStyle;
   ThemeAccentPreset get appThemeColor => _appThemeColor;
   int? get customThemeColorValue => _customThemeColorValue;
   Color? get customThemeColor => _customThemeColorValue == null
@@ -160,6 +166,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
         platform: resolvedPlatform,
         pureBlack: _pureBlackTheme,
         barGlassEnabled: _barGlassEnabled,
+        barStyle: _barStyle,
         highContrast: highContrast,
         locale: locale,
       ),
@@ -288,6 +295,14 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     );
   }
 
+  static AppBarStyle readBarStyleSync() {
+    final storedStyle = AppPreferences.getStringSync(_barStyleKey);
+    return AppBarStyle.values.firstWhere(
+      (style) => style.name == storedStyle,
+      orElse: () => AppBarStyle.capsule,
+    );
+  }
+
   static ThemeAccentPreset readAppThemeColorSync() {
     final storedColor = AppPreferences.getStringSync(_appThemeColorKey);
     final migrated = switch (storedColor) {
@@ -319,6 +334,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
       _pureBlackTheme = AppPreferences.getBoolSync(_pureBlackThemeKey) ?? false;
       _barGlassEnabled =
           AppPreferences.getBoolSync(_barGlassEnabledKey) ?? false;
+      _barStyle = readBarStyleSync();
       _appThemeColor = readAppThemeColorSync();
       _customThemeColorValue = readCustomThemeColorSync();
       _useSystemAccentColor =
@@ -484,6 +500,20 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     onVisualChange: _rebuildThemes,
   );
 
+  Future<bool> setBarStyle(AppBarStyle value) => _commitFields(
+    _barStyle == value
+        ? const []
+        : [
+            (
+              field: _barStyleField,
+              key: _barStyleKey,
+              pref: value.name,
+              next: value,
+            ),
+          ],
+    onVisualChange: _rebuildThemes,
+  );
+
   Future<bool> setAppThemeColor(ThemeAccentPreset value) {
     final clearingCustom = _customThemeColorValue != null;
     final clearingSystem = _useSystemAccentColor;
@@ -563,6 +593,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     final previousMode = _themeMode;
     final previousPureBlack = _pureBlackTheme;
     final previousBarGlass = _barGlassEnabled;
+    final previousBarStyle = _barStyle;
     final previousColor = _appThemeColor;
     final previousCustom = _customThemeColorValue;
     final previousSystem = _useSystemAccentColor;
@@ -570,6 +601,7 @@ class ThemeProvider with ChangeNotifier implements PersistedStateReloader {
     if (_themeMode == previousMode &&
         _pureBlackTheme == previousPureBlack &&
         _barGlassEnabled == previousBarGlass &&
+        _barStyle == previousBarStyle &&
         _appThemeColor == previousColor &&
         _customThemeColorValue == previousCustom &&
         _useSystemAccentColor == previousSystem) {

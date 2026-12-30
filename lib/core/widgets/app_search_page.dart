@@ -5,12 +5,14 @@ import 'package:flutter/foundation.dart' show setEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
+import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import '../ui/ui_interaction_coordinator.dart';
 import '../media/search_query_utils.dart';
 import 'app_buttons.dart';
 import 'app_edge_fade_mask.dart';
 import 'app_entry_ink_well.dart';
+import 'app_glass_surface.dart';
 import 'app_search_suggestions.dart';
 import 'app_transitions.dart';
 import 'horizontal_edge_fade_scroll.dart';
@@ -109,7 +111,23 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
     BuildContext context, {
     bool hasSecondRow = true,
   }) {
+    final tokens = AppDesignTokens.of(context);
     final firstRowHeight = AppSearchCapsule.heightFor(context);
+    if (tokens.isClassicBarStyle) {
+      final primaryRowHeight = math.max(
+        AppPageHeaderMetrics.classicPrimaryRowHeightFor(
+          Theme.of(context).platform,
+        ),
+        firstRowHeight + 8,
+      );
+      final contentHeight = hasSecondRow
+          ? primaryRowHeight + AppPageHeaderMetrics.classicBottomRowHeight
+          : primaryRowHeight;
+      return MediaQuery.paddingOf(context).top +
+          contentHeight +
+          AppPageHeaderMetrics.classicDividerThickness +
+          AppPageHeaderMetrics.firstContentSpacing;
+    }
     final contentHeight = hasSecondRow
         ? firstRowHeight +
               AppPageHeaderMetrics.rowSpacing +
@@ -301,21 +319,26 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
+    final isDark = theme.brightness == Brightness.dark;
     final accent = widget.accentColor ?? cs.primary;
     final confirmEnabled = widget.onConfirm != null || _editingElements;
     final confirmForeground = confirmEnabled
         ? cs.onPrimary
         : cs.onSurface.withValues(alpha: 0.38);
     final mobile = theme.platform == TargetPlatform.android;
-    final buttonVerticalInset = mobile ? 5.0 : 0.0;
+    final buttonVerticalInset = !isClassic && mobile ? 5.0 : 0.0;
     final capsuleHeight = AppSearchCapsule.heightFor(context);
     final buttonTouchHeight =
         AppPageHeaderMetrics.buttonSize + buttonVerticalInset * 2;
-    final inset = mobile
+    final inset = !isClassic && mobile
         ? math.max(0.0, (buttonTouchHeight - capsuleHeight) / 2)
         : 0.0;
-    const gap = AppPageHeaderMetrics.buttonSpacing;
-    final horizontalInset = mobile ? gap / 2 : 0.0;
+    final gap = isClassic
+        ? AppPageHeaderMetrics.classicButtonSpacing
+        : AppPageHeaderMetrics.buttonSpacing;
+    final horizontalInset = !isClassic && mobile ? gap / 2 : 0.0;
     Widget action({
       required String key,
       required String tooltip,
@@ -324,6 +347,38 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
       required Color foreground,
       Color? fill,
     }) {
+      if (isClassic) {
+        final size = AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
+        const shape = RoundedRectangleBorder(
+          borderRadius: AppRadius.borderSmall,
+        );
+        return SizedBox.square(
+          dimension: size,
+          child: Material(
+            color: fill ?? Colors.transparent,
+            shape: shape,
+            clipBehavior: Clip.antiAlias,
+            child: IconButton(
+              key: ValueKey<String>(key),
+              tooltip: tooltip,
+              onPressed: onPressed,
+              icon: Icon(icon, size: 20),
+              color: foreground,
+              disabledColor: foreground,
+              style: appCompactIconButtonStyle(
+                size: size,
+                shape: shape,
+                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                allowThemeHighlight: fill == null,
+              ).copyWith(
+                fixedSize: WidgetStatePropertyAll(Size.square(size)),
+                minimumSize: WidgetStatePropertyAll(Size.square(size)),
+                maximumSize: WidgetStatePropertyAll(Size.square(size)),
+              ),
+            ),
+          ),
+        );
+      }
       const size = AppPageHeaderMetrics.buttonSize;
       final highlightInset =
           HeaderFloatingButton.highlightInset + horizontalInset;
@@ -506,7 +561,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
           ),
         SizedBox(width: mobile ? 0 : gap),
         if (mobile && !widget.showConfirmButton && !_editingElements)
-          const SizedBox(width: gap / 2),
+          SizedBox(width: gap / 2),
         action(
           key: 'app_search_close',
           tooltip:
@@ -553,20 +608,21 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                 );
               },
             ),
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: controlsTopInset + 12,
-              child: const IgnorePointer(
-                child: AppPageHeaderTransition(
-                  child: AppEdgeFadeMask(
-                    key: ValueKey<String>('app_search_top_fade_mask'),
-                    direction: AppEdgeFadeDirection.towardTop,
+            if (!isClassic)
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: controlsTopInset + 12,
+                child: const IgnorePointer(
+                  child: AppPageHeaderTransition(
+                    child: AppEdgeFadeMask(
+                      key: ValueKey<String>('app_search_top_fade_mask'),
+                      direction: AppEdgeFadeDirection.towardTop,
+                    ),
                   ),
                 ),
               ),
-            ),
             Positioned(
               key: const ValueKey<String>('app_search_controls_overlay'),
               top: 0,
@@ -579,6 +635,124 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                         key: const ValueKey('search_selection_controls'),
                         child: widget.controlsOverlay!,
                       )
+                    : isClassic
+                    ? () {
+                        final surfaceColor = appClassicBarSurfaceColor(
+                          cs,
+                          tokens,
+                        );
+                        final borderColor = appClassicBarBorderColor(
+                          cs,
+                          tokens,
+                        );
+                        final headerColumn = Padding(
+                          key: const ValueKey('search_normal_controls'),
+                          padding: EdgeInsets.only(
+                            top: MediaQuery.paddingOf(context).top,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.stretch,
+                            children: [
+                              Padding(
+                                padding: EdgeInsets.fromLTRB(
+                                  12 + MediaQuery.paddingOf(context).left,
+                                  4,
+                                  8 + MediaQuery.paddingOf(context).right,
+                                  widget.categories.isNotEmpty ? 4 : 4,
+                                ),
+                                child: buildControlsRow(),
+                              ),
+                              if (widget.categories.isNotEmpty)
+                                DecoratedBox(
+                                  key: const ValueKey<String>(
+                                    'app_search_category_shell',
+                                  ),
+                                  decoration: BoxDecoration(
+                                    border: Border(
+                                      top: BorderSide(
+                                        color: cs.outlineVariant.withValues(
+                                          alpha:
+                                              tokens.subtleBorderAlpha * 0.65,
+                                        ),
+                                        width: 0.5,
+                                      ),
+                                    ),
+                                  ),
+                                  child: SegmentedCategoryPillStrip<T>(
+                                    scrollViewKey: const ValueKey<String>(
+                                      'app_search_categories',
+                                    ),
+                                    indicatorKey: const ValueKey<String>(
+                                      'app_search_category_indicator',
+                                    ),
+                                    items: [
+                                      for (final category in widget.categories)
+                                        category.value,
+                                    ],
+                                    selected: widget.selectedCategory,
+                                    onSelected: widget.onCategorySelected,
+                                    labelBuilder: (value) {
+                                      for (final category
+                                          in widget.categories) {
+                                        if (category.value == value) {
+                                          return category.label;
+                                        }
+                                      }
+                                      return '$value';
+                                    },
+                                    itemKeyBuilder: (value) =>
+                                        ValueKey<String>(
+                                          'app_search_category_$value',
+                                        ),
+                                    accentColor: accent,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        );
+                        final bottomBorder = Border(
+                          bottom: BorderSide(color: borderColor),
+                        );
+                        if (!tokens.barGlassEnabled) {
+                          return DecoratedBox(
+                            decoration: BoxDecoration(
+                              color: surfaceColor,
+                              border: bottomBorder,
+                            ),
+                            child: headerColumn,
+                          );
+                        }
+                        return Builder(
+                          builder: (context) {
+                            final glassProgress =
+                                AppPageHeaderTransition.glassProgressOf(
+                                  context,
+                                );
+                            Widget buildGlass(double progress) =>
+                                AppGlassSurface(
+                                  backgroundColor: surfaceColor.withValues(
+                                    alpha: isDark ? 0.80 : 0.84,
+                                  ),
+                                  blurProgress: progress,
+                                  child: DecoratedBox(
+                                    decoration: BoxDecoration(
+                                      border: bottomBorder,
+                                    ),
+                                    child: headerColumn,
+                                  ),
+                                );
+                            if (glassProgress == null) {
+                              return buildGlass(1.0);
+                            }
+                            return ValueListenableBuilder<double>(
+                              valueListenable: glassProgress,
+                              builder: (context, progress, _) =>
+                                  buildGlass(progress),
+                            );
+                          },
+                        );
+                      }()
                     : Padding(
                         key: const ValueKey('search_normal_controls'),
                         padding: EdgeInsets.fromLTRB(
@@ -666,7 +840,9 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     return AppEntryInkWell(
       key: const ValueKey('app_search_element_summary'),
       onTap: edit,
-      borderRadius: AppRadius.borderCapsule,
+      borderRadius: AppDesignTokens.of(context).isClassicBarStyle
+          ? AppRadius.borderSmall
+          : AppRadius.borderCapsule,
       child: HorizontalEdgeFadeScroll(
         builder: (controller) => ListView(
           controller: controller,
@@ -791,7 +967,11 @@ class AppSearchCapsule extends StatelessWidget {
   final Widget? content, suffixIcon;
 
   static double heightFor(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
     final scaled = MediaQuery.textScalerOf(context).scale(14) * 1.45 + 16;
+    if (tokens.isClassicBarStyle) {
+      return math.max(34.0, (scaled - 4).ceilToDouble());
+    }
     return math.max(
       AppPageHeaderMetrics.contentHeight,
       scaled.ceilToDouble(),
@@ -802,10 +982,95 @@ class AppSearchCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
     final accent = accentColor ?? cs.primary;
+    final height = heightFor(context);
+    final input =
+        content ??
+        TextSelectionTheme(
+          data: TextSelectionThemeData(
+            cursorColor: accent,
+            selectionColor: accent.withValues(alpha: 0.24),
+            selectionHandleColor: accent,
+          ),
+          child: TextField(
+            contextMenuBuilder: buildAppEditableTextMenu,
+            key: const ValueKey<String>('app_search_field'),
+            controller: controller,
+            focusNode: focusNode,
+            cursorColor: accent,
+            textInputAction: TextInputAction.search,
+            textAlignVertical: TextAlignVertical.center,
+            onChanged: onChanged,
+            onSubmitted: onSubmitted,
+            style: theme.textTheme.bodyMedium?.copyWith(
+              fontSize: isClassic ? 13.5 : 14,
+            ),
+            decoration: InputDecoration(
+              filled: false,
+              fillColor: Colors.transparent,
+              prefixIcon: Icon(
+                Icons.search_rounded,
+                color: cs.onSurfaceVariant,
+                size: isClassic ? 18 : 20,
+              ),
+              prefixIconConstraints: BoxConstraints.tightFor(
+                width: isClassic ? 34 : 38,
+                height: isClassic ? 34 : 38,
+              ),
+              hintText: hintText,
+              suffixIcon: suffixIcon,
+              hintStyle: theme.textTheme.bodyMedium?.copyWith(
+                color: cs.onSurfaceVariant,
+                fontSize: isClassic ? 13.5 : 14,
+              ),
+              border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
+              isDense: true,
+              contentPadding: const EdgeInsets.only(right: AppSpacing.xs),
+            ),
+          ),
+        );
+    if (isClassic) {
+      final isDark = theme.brightness == Brightness.dark;
+      final restBorderColor = appOverlayBorderColor(cs, tokens);
+      final inBottomBar = ClassicHeaderScope.inBottomBarOf(context);
+      final box = SizedBox(
+        key: const ValueKey<String>('app_search_field_shell'),
+        height: height,
+        child: ListenableBuilder(
+          listenable: focusNode,
+          builder: (context, child) => DecoratedBox(
+            decoration: BoxDecoration(
+              color: isDark
+                  ? cs.surfaceContainer
+                  : cs.surfaceContainerHigh.withValues(alpha: 0.72),
+              borderRadius: AppRadius.borderSmall,
+              border: Border.all(
+                color: focusNode.hasFocus ? accent : restBorderColor,
+                width: focusNode.hasFocus ? 1.5 : 1.0,
+              ),
+            ),
+            child: ClipRRect(
+              borderRadius: AppRadius.borderSmall,
+              child: child,
+            ),
+          ),
+          child: Material(type: MaterialType.transparency, child: input),
+        ),
+      );
+      return inBottomBar
+          ? Padding(
+              padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+              child: box,
+            )
+          : box;
+    }
     return SizedBox(
       key: const ValueKey<String>('app_search_field_shell'),
-      height: heightFor(context),
+      height: height,
       child: ListenableBuilder(
         listenable: focusNode,
         builder: (context, child) => DecoratedBox(
@@ -819,54 +1084,7 @@ class AppSearchCapsule extends StatelessWidget {
           ),
           child: child,
         ),
-        child: _SearchFloatingCapsule(
-          radius: AppRadius.pill,
-          child:
-              content ??
-              TextSelectionTheme(
-                data: TextSelectionThemeData(
-                  cursorColor: accent,
-                  selectionColor: accent.withValues(alpha: 0.24),
-                  selectionHandleColor: accent,
-                ),
-                child: TextField(
-                  contextMenuBuilder: buildAppEditableTextMenu,
-                  key: const ValueKey<String>('app_search_field'),
-                  controller: controller,
-                  focusNode: focusNode,
-                  cursorColor: accent,
-                  textInputAction: TextInputAction.search,
-                  textAlignVertical: TextAlignVertical.center,
-                  onChanged: onChanged,
-                  onSubmitted: onSubmitted,
-                  style: theme.textTheme.bodyMedium?.copyWith(fontSize: 14),
-                  decoration: InputDecoration(
-                    filled: false,
-                    fillColor: Colors.transparent,
-                    prefixIcon: Icon(
-                      Icons.search_rounded,
-                      color: cs.onSurfaceVariant,
-                      size: 20,
-                    ),
-                    prefixIconConstraints: const BoxConstraints.tightFor(
-                      width: 38,
-                      height: 38,
-                    ),
-                    hintText: hintText,
-                    suffixIcon: suffixIcon,
-                    hintStyle: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
-                      fontSize: 14,
-                    ),
-                    border: InputBorder.none,
-                    enabledBorder: InputBorder.none,
-                    focusedBorder: InputBorder.none,
-                    isDense: true,
-                    contentPadding: const EdgeInsets.only(right: AppSpacing.xs),
-                  ),
-                ),
-              ),
-        ),
+        child: _SearchFloatingCapsule(radius: AppRadius.pill, child: input),
       ),
     );
   }

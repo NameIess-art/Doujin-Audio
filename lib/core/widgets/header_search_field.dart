@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:flutter/material.dart';
+import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import 'app_buttons.dart';
 import 'top_page_header.dart';
@@ -71,36 +72,35 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
+    final clearSize = isClassic ? 34.0 : AppPageHeaderMetrics.buttonSize;
     return ListenableBuilder(
       listenable: Listenable.merge([widget.controller, _focusNode]),
       builder: (context, _) {
         final hasText = widget.controller.text.isNotEmpty;
         final focusSide = _focusNode.hasFocus
-            ? appInputFocusBorderSide(cs, Theme.of(context).platform)
+            ? appInputFocusBorderSide(cs, theme.platform)
             : BorderSide.none;
-        return DecoratedBox(
-          position: DecorationPosition.foreground,
-          decoration: ShapeDecoration(shape: StadiumBorder(side: focusSide)),
-          child: HeaderFloatingSurface(
-            clipContent: true,
-            child: MediaQuery.withClampedTextScaling(
-              maxScaleFactor: 1.5,
-              child: TextSelectionTheme(
-                data: TextSelectionThemeData(
-                  cursorColor: cs.primary,
-                  selectionColor: cs.primary.withValues(alpha: 0.24),
-                  selectionHandleColor: cs.primary,
-                ),
-                child: TextField(
-                contextMenuBuilder: buildAppEditableTextMenu,
-                controller: widget.controller,
-                focusNode: _focusNode,
-                cursorColor: cs.primary,
+        final field = MediaQuery.withClampedTextScaling(
+          maxScaleFactor: 1.5,
+          child: TextSelectionTheme(
+            data: TextSelectionThemeData(
+              cursorColor: cs.primary,
+              selectionColor: cs.primary.withValues(alpha: 0.24),
+              selectionHandleColor: cs.primary,
+            ),
+            child: TextField(
+              contextMenuBuilder: buildAppEditableTextMenu,
+              controller: widget.controller,
+              focusNode: _focusNode,
+              cursorColor: cs.primary,
               textInputAction: TextInputAction.search,
-              style: Theme.of(
-                context,
-              ).textTheme.bodyMedium?.copyWith(fontSize: 14),
+              style: theme.textTheme.bodyMedium?.copyWith(
+                fontSize: isClassic ? 13.5 : 14,
+              ),
               textAlignVertical: TextAlignVertical.center,
               decoration: InputDecoration(
                 filled: false,
@@ -108,11 +108,11 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                 prefixIcon: Icon(
                   Icons.search_rounded,
                   color: cs.onSurfaceVariant,
-                  size: 20,
+                  size: isClassic ? 18 : 20,
                 ),
-                prefixIconConstraints: const BoxConstraints.tightFor(
-                  width: 38,
-                  height: 38,
+                prefixIconConstraints: BoxConstraints.tightFor(
+                  width: clearSize,
+                  height: clearSize,
                 ),
                 suffixIcon: hasText
                     ? IconButton(
@@ -120,21 +120,25 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                         icon: const Icon(Icons.clear_rounded),
                         onPressed: widget.controller.clear,
                         style: appCompactIconButtonStyle(
-                          size: AppPageHeaderMetrics.buttonSize,
+                          size: clearSize,
                           iconSize: AppControlMetrics.buttonIconSize,
-                          shape: HeaderFloatingButton.highlightShape,
+                          shape: isClassic
+                              ? const RoundedRectangleBorder(
+                                  borderRadius: AppRadius.borderSmall,
+                                )
+                              : HeaderFloatingButton.highlightShape,
                           foregroundColor: cs.onSurfaceVariant,
                         ),
                       )
                     : null,
-                suffixIconConstraints: const BoxConstraints.tightFor(
-                  width: 38,
-                  height: 38,
+                suffixIconConstraints: BoxConstraints.tightFor(
+                  width: clearSize,
+                  height: clearSize,
                 ),
                 hintText: widget.hint,
-                hintStyle: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                hintStyle: theme.textTheme.bodyMedium?.copyWith(
                   color: cs.onSurfaceVariant,
-                  fontSize: 14,
+                  fontSize: isClassic ? 13.5 : 14,
                 ),
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -142,14 +146,46 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                 contentPadding: const EdgeInsets.only(right: AppSpacing.xs),
                 isDense: true,
               ),
-                onSubmitted: (value) {
-                  _timer?.cancel();
-                  widget.onChanged(value.trim());
-                },
-              ),
-            ),
+              onSubmitted: (value) {
+                _timer?.cancel();
+                widget.onChanged(value.trim());
+              },
             ),
           ),
+        );
+        if (isClassic) {
+          final isDark = theme.brightness == Brightness.dark;
+          final restBorderColor = appOverlayBorderColor(cs, tokens);
+          final box = SizedBox(
+            height: 34,
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                color: isDark
+                    ? cs.surfaceContainer
+                    : cs.surfaceContainerHigh.withValues(alpha: 0.72),
+                borderRadius: AppRadius.borderSmall,
+                border: Border.all(
+                  color: _focusNode.hasFocus ? cs.primary : restBorderColor,
+                  width: _focusNode.hasFocus ? 1.5 : 1.0,
+                ),
+              ),
+              child: ClipRRect(
+                borderRadius: AppRadius.borderSmall,
+                child: field,
+              ),
+            ),
+          );
+          return ClassicHeaderScope.inBottomBarOf(context)
+              ? Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 2, 12, 6),
+                  child: box,
+                )
+              : box;
+        }
+        return DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: ShapeDecoration(shape: StadiumBorder(side: focusSide)),
+          child: HeaderFloatingSurface(clipContent: true, child: field),
         );
       },
     );

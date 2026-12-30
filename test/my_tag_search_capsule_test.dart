@@ -290,16 +290,20 @@ void main() {
             greaterThanOrEqualTo(tester.getBottomLeft(capsule).dy),
           );
           final capsuleBounds = tester.getRect(capsule);
-          final filter = tester.getRect(find.byType(FilterChip).first);
+          final toggle = find.descendant(
+            of: header,
+            matching: find.byKey(const ValueKey('my_tag_selection_filter')),
+          );
+          expect(tester.widget<IconButton>(toggle).isSelected, isFalse);
+          expect(find.byIcon(Icons.filter_alt_outlined), findsOneWidget);
+          final filter = tester.getRect(toggle);
+          final title = tester.getRect(find.byType(HeaderTopCapsule));
+          expect(filter.width, filter.height);
+          expect(filter.left, greaterThan(title.right));
+          expect(filter.center.dy, closeTo(title.center.dy, .1));
+          expect(filter.right, closeTo(capsuleBounds.right, .1));
           final firstEntry = tester.getRect(find.byType(AppElementChip).first);
-          expect(
-            filter.top - tester.getRect(header).bottom,
-            closeTo(16, .1),
-          );
-          expect(
-            firstEntry.top - filter.bottom,
-            closeTo(8, .1),
-          );
+          expect(firstEntry.top - tester.getRect(header).bottom, closeTo(8, .1));
           expect(firstEntry.left, closeTo(16, .1));
           expect(
             firstEntry.right,
@@ -318,6 +322,13 @@ void main() {
           await tester.tap(find.byIcon(Icons.clear_rounded));
           await tester.pumpAndSettle();
           expect(tester.widget<TextField>(field).controller!.text, isEmpty);
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
+          expect(tester.widget<IconButton>(toggle).isSelected, isTrue);
+          expect(find.byIcon(Icons.filter_alt_rounded), findsOneWidget);
+          expect(find.byType(AppElementChip), findsOneWidget);
+          await tester.tap(toggle);
+          await tester.pumpAndSettle();
           await tester.drag(
             find.byType(CustomScrollView),
             const Offset(0, -180),

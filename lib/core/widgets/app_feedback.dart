@@ -813,13 +813,28 @@ _ActiveFeedback _insertFeedback(
             callback();
           };
 
+          final isClassic = AppDesignTokens.of(overlayContext).isClassicBarStyle;
+          final classicHorizontalInset = isClassic ? 12.0 : null;
+          final resolvedLeftInset = classicHorizontalInset != null
+              ? leftInset - headerPadding.left + classicHorizontalInset
+              : leftInset;
+          final resolvedRightInset = classicHorizontalInset != null
+              ? rightInset - headerPadding.right + classicHorizontalInset
+              : rightInset;
+          final topOffset = isClassic
+              ? headerTop +
+                    AppPageHeaderMetrics.classicPrimaryRowHeightFor(
+                      Theme.of(overlayContext).platform,
+                    ) +
+                    AppSpacing.xs
+              : headerTop +
+                    headerPadding.top +
+                    AppPageHeaderMetrics.secondRowOffset;
+
           return Positioned(
-            top:
-                headerTop +
-                headerPadding.top +
-                AppPageHeaderMetrics.secondRowOffset,
-            left: leftInset,
-            right: rightInset,
+            top: topOffset,
+            left: resolvedLeftInset,
+            right: resolvedRightInset,
             child: Align(
               alignment: Alignment.topCenter,
               child: ConstrainedBox(
@@ -853,12 +868,21 @@ _ActiveFeedback _insertFeedback(
                                   ? '${currentPayload.actionLabel!} (${remainingSeconds}s)'
                                   : currentPayload.actionLabel!)
                             : null;
-                        final buttonStyle = appCompactTextButtonStyle(
+                        final baseButtonStyle = appCompactTextButtonStyle(
                           padding: EdgeInsets.symmetric(
                             horizontal: hasSecondaryAction ? 10 : 12,
                             vertical: 6,
                           ),
                         );
+                        final buttonStyle = isClassic
+                            ? baseButtonStyle.copyWith(
+                                shape: const WidgetStatePropertyAll(
+                                  RoundedRectangleBorder(
+                                    borderRadius: AppRadius.borderSmall,
+                                  ),
+                                ),
+                              )
+                            : baseButtonStyle;
                         final isWindows =
                             Theme.of(context).platform ==
                             TargetPlatform.windows;
@@ -920,6 +944,13 @@ _ActiveFeedback _insertFeedback(
                                                 iconSize:
                                                     AppControlMetrics
                                                         .buttonIconSize,
+                                                shape: isClassic
+                                                    ? const RoundedRectangleBorder(
+                                                        borderRadius:
+                                                            AppRadius
+                                                                .borderSmall,
+                                                      )
+                                                    : const CircleBorder(),
                                               ),
                                               tooltip:
                                                   currentPayload.actionLabel !=
@@ -1525,11 +1556,15 @@ class AppFeedbackSurface extends StatelessWidget {
     final effects = AppInteractionEffects.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
     final accent = iconColor ?? _accentColor(context, tone);
     final chipBackground = accent.withValues(alpha: 0.14);
-    final resolvedBorderRadius = borderRadius ?? tokens.radiusCapsule;
+    final resolvedBorderRadius =
+        borderRadius ?? (isClassic ? tokens.radiusSmall : tokens.radiusCapsule);
 
-    final surfaceColor = appFloatingChromeColor(cs);
+    final surfaceColor = isClassic
+        ? appFloatingSurfaceColor(cs)
+        : appFloatingChromeColor(cs);
 
     final displayMessage = remainingSeconds != null
         ? '$message (${remainingSeconds}s)'
@@ -1542,7 +1577,11 @@ class AppFeedbackSurface extends StatelessWidget {
       curve: Curves.easeOutCubic,
       width: _iconChipSize,
       height: _iconChipSize,
-      decoration: BoxDecoration(color: chipBackground, shape: BoxShape.circle),
+      decoration: BoxDecoration(
+        color: chipBackground,
+        shape: isClassic ? BoxShape.rectangle : BoxShape.circle,
+        borderRadius: isClassic ? BorderRadius.circular(6) : null,
+      ),
       child: Center(
         child: AnimatedSwitcher(
           duration: MediaQuery.disableAnimationsOf(context)
@@ -1596,6 +1635,7 @@ class AppFeedbackSurface extends StatelessWidget {
                 foregroundPainter: _FeedbackCountdownRingPainter(
                   fraction: fraction,
                   color: accent,
+                  cornerRadius: isClassic ? 6 : null,
                 ),
                 child: child,
               ),
@@ -1648,7 +1688,9 @@ class AppFeedbackSurface extends StatelessWidget {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(resolvedBorderRadius),
         border: Border.all(
-          color: appOverlayBorderColor(cs, tokens, elevated: true),
+          color: isClassic
+              ? appClassicBarBorderColor(cs, tokens)
+              : appOverlayBorderColor(cs, tokens, elevated: true),
         ),
       ),
       child: Padding(
@@ -1712,10 +1754,10 @@ class AppFeedbackSurface extends StatelessWidget {
       borderRadius: resolvedRadius,
       boxShadow: [
         BoxShadow(
-          color: cs.shadow.withValues(alpha: 0.14),
-          blurRadius: 18,
-          spreadRadius: -5,
-          offset: const Offset(0, 8),
+          color: cs.shadow.withValues(alpha: isClassic ? 0.12 : 0.14),
+          blurRadius: isClassic ? 14 : 18,
+          spreadRadius: isClassic ? -3 : -5,
+          offset: Offset(0, isClassic ? 6 : 8),
         ),
       ],
     );
@@ -1791,15 +1833,17 @@ class _FeedbackCountdownRingPainter extends CustomPainter {
   const _FeedbackCountdownRingPainter({
     required this.fraction,
     required this.color,
+    this.cornerRadius,
   });
 
   final double fraction;
   final Color color;
+  final double? cornerRadius;
 
   @override
   void paint(Canvas canvas, Size size) {
-    final sweep = (fraction.clamp(0.0, 1.0)) * 2 * math.pi;
-    if (sweep <= 0) return;
+    final clamped = fraction.clamp(0.0, 1.0);
+    if (clamped <= 0) return;
     const strokeWidth = 1.6;
     final rect = (Offset.zero & size).deflate(strokeWidth / 2);
     final trackPaint = Paint()
@@ -1813,13 +1857,27 @@ class _FeedbackCountdownRingPainter extends CustomPainter {
       ..strokeWidth = strokeWidth
       ..strokeCap = StrokeCap.round
       ..isAntiAlias = true;
+    final radius = cornerRadius;
+    if (radius != null) {
+      final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+      canvas.drawRRect(rrect, trackPaint);
+      final path = Path()..addRRect(rrect);
+      for (final metric in path.computeMetrics()) {
+        final extract = metric.extractPath(0, metric.length * clamped);
+        canvas.drawPath(extract, arcPaint);
+      }
+      return;
+    }
+    final sweep = clamped * 2 * math.pi;
     canvas.drawOval(rect, trackPaint);
     canvas.drawArc(rect, -math.pi / 2, sweep, false, arcPaint);
   }
 
   @override
   bool shouldRepaint(covariant _FeedbackCountdownRingPainter oldDelegate) {
-    return oldDelegate.fraction != fraction || oldDelegate.color != color;
+    return oldDelegate.fraction != fraction ||
+        oldDelegate.color != color ||
+        oldDelegate.cornerRadius != cornerRadius;
   }
 }
 

@@ -59,6 +59,9 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
   final ProxyAnimation _progress = ProxyAnimation();
   late Animation<double> _headerProgress;
   late Animation<double> _reverseProgress;
+  final ValueNotifier<int> _classicHeaderTick = ValueNotifier<int>(0);
+  late final Animation<double> _classicIncomingHeaderOpacity;
+  late final Animation<double> _classicOutgoingHeaderOpacity;
   late final List<Animation<Offset>> _incomingPositions;
   late final List<Animation<Offset>> _outgoingPositions;
   late int _currentIndex;
@@ -102,6 +105,16 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     )..addStatusListener(_handleStatusChanged);
     _controller.value = 1;
     _usePageSwitchCurve();
+    _classicIncomingHeaderOpacity = _ClassicHeaderStepAnimation(
+      parent: _controller,
+      listenable: _classicHeaderTick,
+      evaluate: () => _showClassicIncomingHeader ? 1.0 : 0.0,
+    );
+    _classicOutgoingHeaderOpacity = _ClassicHeaderStepAnimation(
+      parent: _controller,
+      listenable: _classicHeaderTick,
+      evaluate: () => _showClassicIncomingHeader ? 0.0 : 1.0,
+    );
     _incomingPositions = [
       for (final direction in [-1.0, 1.0])
         _progress.drive(Tween(begin: Offset(direction, 0), end: Offset.zero)),
@@ -221,6 +234,26 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     _notifyDragPosition(null);
   }
 
+  bool get _showClassicIncomingHeader {
+    if (_isDragging) {
+      return _headerProgress.value >= 0.5;
+    }
+    if (_completingSwipeTarget != null) {
+      if (_completingSwipeTarget == _currentIndex) return false;
+      return _preparedPages.contains(_targetIndex) || _controller.value > 0.0;
+    }
+    if (_controller.status == AnimationStatus.reverse) {
+      return false;
+    }
+    return _preparedPages.contains(_targetIndex) || _controller.value > 0.0;
+  }
+
+  void _notifyClassicHeaderStateChanged({bool inBuild = false}) {
+    if (!inBuild && !_isInBuildPhase) {
+      _classicHeaderTick.value++;
+    }
+  }
+
   void _switchImmediately(int index, {bool inBuild = false}) {
     _controller.stop();
     _clearSwipeState(deferNotifications: inBuild);
@@ -238,6 +271,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     } else {
       setState(applyState);
     }
+    _notifyClassicHeaderStateChanged(inBuild: inBuild);
     _notifyTransitionCompleted(index, deferIfBuilding: inBuild);
     UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
   }
@@ -386,6 +420,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       _isDragging = true;
       _targetIndex = _currentIndex;
     });
+    _notifyClassicHeaderStateChanged();
   }
 
   void _handleHorizontalSwipeUpdate(double deltaDx) {
@@ -529,6 +564,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         _completingSwipeTarget = _currentIndex;
       }
     }
+    _notifyClassicHeaderStateChanged();
     final endValue = commitTarget == _targetIndex ? 1.0 : 0.0;
     if (!targetPrepared) {
       // The entire gesture can arrive before the layout frame is drawn.
@@ -651,6 +687,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         _targetIndex = nextIndex;
         _transitionDirection = direction;
       });
+      _notifyClassicHeaderStateChanged(inBuild: inBuild);
       _controller.forward(from: 0);
       return;
     }
@@ -661,6 +698,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         _isAnimating = false;
         _controller.value = 1;
       });
+      _notifyClassicHeaderStateChanged(inBuild: inBuild);
       _notifyTransitionCompleted(_currentIndex, deferIfBuilding: inBuild);
       UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
       return;
@@ -671,6 +709,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       _transitionDirection = _targetIndex > _currentIndex ? 1 : -1;
       _isAnimating = true;
     });
+    _notifyClassicHeaderStateChanged(inBuild: inBuild);
     _animatePageSwitch();
   }
 
@@ -693,6 +732,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
       _completingSwipeTarget = null;
       _controller.value = 1;
     });
+    _notifyClassicHeaderStateChanged();
     if (pendingIndex != null && pendingIndex != index) {
       _syncIndexChanged();
       return;
@@ -731,6 +771,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     UiInteractionCoordinator.instance.cancelCommit(_pageWarmupKey);
     UiInteractionCoordinator.instance.cancelNavigation(_transitionInteraction);
     _rubberBandOffset.dispose();
+    _classicHeaderTick.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -797,6 +838,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         final boundary = pageKey.currentContext?.findRenderObject();
         if (boundary is! RenderBox || !boundary.hasSize) return;
         _preparedPages.add(index);
+        _notifyClassicHeaderStateChanged();
         if (_warmingIndex == index) {
           setState(() => _warmingIndex = null);
           _scheduleIdlePagePreparation();
@@ -824,6 +866,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         child: RepaintBoundary(key: _pageKeys[index], child: page),
       );
     }
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
     final animation = preparing
         ? const AlwaysStoppedAnimation<double>(0)
         : outgoing || incoming
@@ -832,9 +875,9 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
     final opacity = preparing
         ? const AlwaysStoppedAnimation<double>(0)
         : outgoing
-        ? _reverseProgress
+        ? (isClassic ? _classicOutgoingHeaderOpacity : _reverseProgress)
         : incoming
-        ? _headerProgress
+        ? (isClassic ? _classicIncomingHeaderOpacity : _headerProgress)
         : const AlwaysStoppedAnimation<double>(1);
     final directionIndex = _transitionDirection < 0 ? 0 : 1;
     final Animation<Offset> position;
@@ -903,6 +946,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
           opacity,
           visible,
           pageTransitioning ? _transitionDirection : 0,
+          isClassic,
           parentMotion?.configuration,
         ),
         contentBuilder: (context, content) {

@@ -277,8 +277,12 @@ class _DlsiteMetadataWorkPickerPageState
                   ),
                   Positioned(
                     top: 0,
-                    left: math.max(mediaPadding.left, gutter - 16),
-                    right: math.max(mediaPadding.right, gutter - 16),
+                    left: AppDesignTokens.of(context).isClassicBarStyle
+                        ? 0
+                        : math.max(mediaPadding.left, gutter - 16),
+                    right: AppDesignTokens.of(context).isClassicBarStyle
+                        ? 0
+                        : math.max(mediaPadding.right, gutter - 16),
                     child: TopPageHeader(
                       key: const ValueKey<String>(
                         'batch_metadata_picker_header',

@@ -1,0 +1,946 @@
+import 'dart:async';
+
+import 'package:doujin_audio/app/presentation/app_presentation_providers.dart';
+import 'package:doujin_audio/app/presentation/desktop_main_navigation.dart';
+import 'package:doujin_audio/app/presentation/main_destination.dart';
+import 'package:doujin_audio/app/presentation/main_screen.dart';
+import 'package:doujin_audio/app/presentation/mobile_classic_bottom_dock.dart';
+import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
+import 'package:doujin_audio/app/theme/theme_provider.dart';
+import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
+import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
+import 'package:doujin_audio/core/widgets/app_feedback.dart';
+import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
+import 'package:doujin_audio/core/widgets/app_search_page.dart';
+import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/header_search_field.dart';
+import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
+import 'package:doujin_audio/core/widgets/sliding_selection_indicator.dart';
+import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/features/player/application/playback_notification_service.dart';
+import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
+import 'package:doujin_audio/features/player/presentation/playlist_view_models.dart';
+import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+import 'support/app_runtime_test_fixture.dart';
+import 'support/runtime_test_models.dart';
+
+ThemeData _classicTheme({
+  bool glass = false,
+  Brightness brightness = Brightness.light,
+}) {
+  final base = brightness == Brightness.dark
+      ? ThemeData.dark(useMaterial3: true)
+      : ThemeData.light(useMaterial3: true);
+  final tokens =
+      (brightness == Brightness.dark
+              ? AppDesignTokens.dark
+              : AppDesignTokens.light)
+          .copyWith(barStyle: AppBarStyle.classic, barGlassEnabled: glass);
+  return base.copyWith(extensions: [tokens]);
+}
+
+void main() {
+  group('Classic rectangular TopPageHeader', () {
+    testWidgets(
+      'renders 3-part pinned header without fade mask or scroll collapse',
+      (tester) async {
+        final scrollController = ScrollController();
+        addTearDown(scrollController.dispose);
+        var selectedCategory = 0;
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: StatefulBuilder(
+              builder: (context, setState) => Scaffold(
+                body: Stack(
+                  children: [
+                    ListView.builder(
+                      controller: scrollController,
+                      itemExtent: 80,
+                      itemCount: 40,
+                      itemBuilder: (_, index) => Text('Row $index'),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: TopPageHeader(
+                        icon: Icons.cloud_rounded,
+                        topCapsuleTitle: '在线音频库',
+                        topCapsuleData: '128 作品',
+                        collapseController: scrollController,
+                        titleWidget: HeaderSegmentedCategoryBar<int>(
+                          items: const [0, 1, 2],
+                          selected: selectedCategory,
+                          onSelected: (value) =>
+                              setState(() => selectedCategory = value),
+                          labelBuilder: (i) => ['推荐', '热门', '最新'][i],
+                        ),
+                        trailing: IconButton(
+                          key: const ValueKey('classic_search_btn'),
+                          onPressed: () {},
+                          icon: const Icon(Icons.search_rounded),
+                          tooltip: 'Search',
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('classic_page_header_surface')),
+          findsOneWidget,
+        );
+        expect(find.byType(AppEdgeFadeMask), findsNothing);
+        expect(find.byType(HeaderFloatingSurface), findsNothing);
+        expect(find.text('在线音频库'), findsOneWidget);
+        expect(find.text('128 作品'), findsOneWidget);
+        expect(find.byKey(const ValueKey('classic_search_btn')), findsOneWidget);
+
+        // Verify underline style on classic category strip.
+        final indicatorPaint = tester.widget<CustomPaint>(
+          find.byKey(const ValueKey<String>('header_category_indicator')),
+        );
+        final painter = indicatorPaint.painter! as SlidingSelectionPainter;
+        expect(painter.style, SlidingSelectionStyle.underline);
+
+        // Verify title bar stays pinned (does not collapse) on scroll.
+        final initialHeight = tester.getSize(find.byType(TopPageHeader)).height;
+        final expectedHeight = AppPageHeaderMetrics.headerHeight(
+          tester.element(find.byType(TopPageHeader)),
+          contentHeight: AppPageHeaderMetrics.expandedContentHeight,
+        );
+        expect(initialHeight, closeTo(expectedHeight, 1.0));
+
+        scrollController.jumpTo(320);
+        await tester.pump();
+        expect(
+          tester.getSize(find.byType(TopPageHeader)).height,
+          initialHeight,
+        );
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'displays full stats text whenever horizontal space remains beside title',
+      (tester) async {
+        setTestViewport(tester, const Size(390, 720));
+        const statsText = '4首会话 · 0首播放中';
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: Scaffold(
+              body: TopPageHeader(
+                icon: Icons.queue_music_rounded,
+                topCapsuleTitle: '播放列表',
+                topCapsuleData: statsText,
+                trailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    IconButton(
+                      onPressed: () {},
+                      icon: const Icon(Icons.timer_rounded),
+                    ),
+                    IconButton(
+                      onPressed: () {},
+                      icon: const Icon(Icons.bedtime_rounded),
+                    ),
+                    IconButton(
+                      onPressed: () {},
+                      icon: const Icon(Icons.sort_rounded),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final textWidget = tester.widget<Text>(find.text(statsText));
+        final textElement = tester.element(find.text(statsText));
+        final painter = TextPainter(
+          text: TextSpan(
+            text: statsText,
+            style: DefaultTextStyle.of(textElement).style.merge(textWidget.style),
+          ),
+          textDirection: TextDirection.ltr,
+          maxLines: 1,
+        )..layout();
+        final renderedWidth = tester.getSize(find.text(statsText)).width;
+        expect(renderedWidth, greaterThanOrEqualTo(painter.width - 1.0));
+        painter.dispose();
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'places classicBottomTrailing actions on the bottom-right row beside categories',
+      (tester) async {
+        setTestViewport(tester, const Size(390, 720));
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: Scaffold(
+              body: TopPageHeader(
+                topCapsuleChild: Row(
+                  children: [
+                    const HeaderFloatingButton(child: AppHeaderBackButton()),
+                    TopPageHeader.buttonGap,
+                    Expanded(
+                      child: HeaderTopCapsule(
+                        title: '我的收藏',
+                        data: '24 作品',
+                        trailing: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            IconButton(
+                              key: const ValueKey('top_play'),
+                              onPressed: () {},
+                              icon: const Icon(Icons.play_arrow_rounded),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+                titleWidget: HeaderSegmentedCategoryBar<String>(
+                  items: const ['全部', '本地', '远端', '在线'],
+                  selected: '全部',
+                  onSelected: (_) {},
+                  labelBuilder: (s) => s,
+                ),
+                classicBottomTrailing: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  spacing: AppPageHeaderMetrics.classicButtonSpacing,
+                  children: [
+                    HeaderFloatingButton(
+                      child: IconButton(
+                        key: const ValueKey('bottom_search'),
+                        onPressed: () {},
+                        icon: const Icon(Icons.search_rounded),
+                      ),
+                    ),
+                    HeaderFloatingButton(
+                      child: IconButton(
+                        key: const ValueKey('bottom_sort'),
+                        onPressed: () {},
+                        icon: const Icon(Icons.sort_rounded),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final titleRect = tester.getRect(find.text('我的收藏'));
+        final tabRect = tester.getRect(find.text('全部'));
+        final searchRect = tester.getRect(
+          find.byKey(const ValueKey('bottom_search')),
+        );
+        final sortRect = tester.getRect(
+          find.byKey(const ValueKey('bottom_sort')),
+        );
+        expect(titleRect.width, greaterThan(40));
+        expect(searchRect.center.dy, closeTo(tabRect.center.dy, 2.0));
+        expect(sortRect.center.dy, closeTo(tabRect.center.dy, 2.0));
+        expect(searchRect.left, greaterThan(tabRect.right));
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'keeps transparent media overlay header without opaque bar surface',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: Scaffold(
+              body: TopPageHeader(
+                showFadeMask: false,
+                titleWidget: const SizedBox.shrink(),
+                leading: IconButton(
+                  onPressed: () {},
+                  icon: const Icon(Icons.chevron_left_rounded),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('classic_page_header_surface')),
+          findsNothing,
+        );
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'renders classic rectangular search field and search scaffold without fade mask',
+      (tester) async {
+        final searchController = TextEditingController();
+        final focusNode = FocusNode();
+        addTearDown(() {
+          searchController.dispose();
+          focusNode.dispose();
+        });
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: AppSearchPageScaffold<String>(
+              controller: searchController,
+              focusNode: focusNode,
+              requestInitialFocus: false,
+              hintText: '搜索作品',
+              categories: const [
+                AppSearchCategory(value: 'all', label: '全部'),
+                AppSearchCategory(value: 'tag', label: '标签'),
+              ],
+              selectedCategory: 'all',
+              onCategorySelected: (_) {},
+              onChanged: (_) {},
+              onSubmitted: (_) {},
+              onCloseOrClear: () {},
+              body: const SizedBox.expand(),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(find.byType(AppEdgeFadeMask), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('app_search_field_shell')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('app_search_category_shell')),
+          findsOneWidget,
+        );
+
+        // Also verify standalone HeaderSearchField in classic mode.
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: Scaffold(
+              body: TopPageHeader(
+                title: '编辑库',
+                leading: const AppHeaderBackButton(),
+                additionalChild: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+                  child: HeaderSearchField(
+                    controller: searchController,
+                    onChanged: (_) {},
+                    hint: '搜索音频库',
+                    clearLabel: '清除',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byType(HeaderFloatingSurface), findsNothing);
+        expect(find.text('编辑库'), findsOneWidget);
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'AppFeedbackSurface adopts classic rectangular radius and icon chip in classic mode',
+      (tester) async {
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: const Scaffold(
+              body: AppFeedbackSurface(
+                tone: AppFeedbackTone.info,
+                icon: Icons.info_outline_rounded,
+                title: '已刷新',
+                message: '共加载 128 个作品',
+                countdownFraction: 0.5,
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final glass = tester.widget<AppGlassSurface>(
+          find.byType(AppGlassSurface),
+        );
+        expect(glass.borderRadius, AppRadius.borderSmall);
+        final iconChip = tester.widget<AnimatedContainer>(
+          find.byType(AnimatedContainer),
+        );
+        final chipDecoration = iconChip.decoration! as BoxDecoration;
+        expect(chipDecoration.shape, BoxShape.rectangle);
+        expect(chipDecoration.borderRadius, BorderRadius.circular(6));
+      },
+      variant: kBothPlatforms,
+    );
+  });
+
+  group('Android MobileClassicBottomDock & platform scoping', () {
+    testWidgets(
+      'shows two rows with active sessions and hides playback row when empty',
+      (tester) async {
+        setTestViewport(tester, const Size(340, 720));
+
+        final fixture = AppRuntimeWidgetTestFixture(
+          providedNotificationService: PlaybackNotificationService(
+            notificationsPlatformService: NotificationsPlatformService(
+              isWindowsOverride: false,
+            ),
+          ),
+        );
+        addTearDown(fixture.dispose);
+        final themeProvider = ThemeProvider(
+          loadPersistedState: false,
+          preferenceWriter: (_, _) async => true,
+        );
+        await themeProvider.setBarStyle(AppBarStyle.classic);
+
+        final activeIndex = ValueNotifier<int>(0);
+        final dragPosition = ValueNotifier<double?>(null);
+        final geometryKey = GlobalKey();
+        addTearDown(() {
+          activeIndex.dispose();
+          dragPosition.dispose();
+        });
+
+        final destinations = resolveMainDestinations(
+          showLocalLibrary: true,
+          showAsmrOne: true,
+        );
+        final track = testMusicTrack(
+          name: 'Track One',
+          path: '/music/work/01.mp3',
+          groupKey: '/music/work',
+          groupTitle: 'Work',
+        );
+        final session = PlaybackSession(
+          id: 'session-1',
+          currentTrackPath: '/music/work/01.mp3',
+          loopMode: SessionLoopMode.single,
+          nonSingleLoopMode: SessionLoopMode.single,
+          volume: 1,
+          createdAt: DateTime(2026),
+          customQueueTracks: [track],
+          state: const PlayerState(false, ProcessingState.ready),
+        );
+        addTearDown(session.shutdown);
+        fixture.playbackService.registerSession(session);
+        final snapshot = PlaybackSessionSnapshot.fromRuntime(session);
+
+        Widget buildDock(List<PlaybackSessionSnapshot> sessions) =>
+            fixture.build(
+              Scaffold(
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    const SizedBox.expand(),
+                    MobileClassicBottomDock(
+                      overlaySessions: sessions,
+                      destinations: destinations,
+                      activePageIndex: activeIndex,
+                      pageDragPosition: dragPosition,
+                      i18n: fixture.languageProvider,
+                      mobilePlaybackGeometryKey: geometryKey,
+                      isPlaybackHidden: false,
+                      onSwitchPage: (index) => activeIndex.value = index,
+                      onReportPlaybackCoverRect: () {},
+                    ),
+                  ],
+                ),
+              ),
+              themeProvider: themeProvider,
+            );
+
+        // With active session: two rows visible (playback row + nav row).
+        await tester.pumpWidget(buildDock([snapshot]));
+        await tester.pumpAndSettle();
+
+        expect(
+          find.byKey(const ValueKey<String>('mobile_classic_bottom_dock')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('mobile_classic_playback_row')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('mobile_classic_nav_row')),
+          findsOneWidget,
+        );
+        expect(
+          tester
+              .getSize(
+                find.byKey(
+                  const ValueKey<String>('mobile_classic_playback_row'),
+                ),
+              )
+              .height,
+          kClassicMobilePlaybackBarHeight,
+        );
+        expect(
+          tester
+              .getSize(
+                find.byKey(const ValueKey<String>('mobile_classic_nav_row')),
+              )
+              .height,
+          kClassicMobileNavBarHeight,
+        );
+
+        // Tapping a destination updates activeIndex.
+        await tester.tap(
+          find.byKey(
+            const ValueKey<String>('main_destination_ink_nav_settings'),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(activeIndex.value, destinations.length - 1);
+
+        // Without sessions: playback row automatically hides, leaving only nav row.
+        await tester.pumpWidget(buildDock(const []));
+        await tester.pumpAndSettle();
+        expect(
+          find.byKey(const ValueKey<String>('mobile_classic_playback_row')),
+          findsNothing,
+        );
+        expect(
+          find.byKey(const ValueKey<String>('mobile_classic_nav_row')),
+          findsOneWidget,
+        );
+      },
+      variant: kAndroidPlatform,
+    );
+
+    testWidgets(
+      'classic bottom dock glass keeps its blur sigma while scrolling fast',
+      (tester) async {
+        setTestViewport(tester, const Size(340, 720));
+
+        final fixture = AppRuntimeWidgetTestFixture(
+          providedNotificationService: PlaybackNotificationService(
+            notificationsPlatformService: NotificationsPlatformService(
+              isWindowsOverride: false,
+            ),
+          ),
+        );
+        addTearDown(fixture.dispose);
+        final themeProvider = ThemeProvider(
+          loadPersistedState: false,
+          preferenceWriter: (_, _) async => true,
+        );
+        await themeProvider.setBarStyle(AppBarStyle.classic);
+        await themeProvider.setBarGlassEnabled(true);
+
+        final activeIndex = ValueNotifier<int>(0);
+        final dragPosition = ValueNotifier<double?>(null);
+        final geometryKey = GlobalKey();
+        addTearDown(() {
+          activeIndex.dispose();
+          dragPosition.dispose();
+        });
+
+        final destinations = resolveMainDestinations(
+          showLocalLibrary: true,
+          showAsmrOne: true,
+        );
+
+        late BuildContext listContext;
+        await tester.pumpWidget(
+          fixture.build(
+            Scaffold(
+              body: ScrollActivityGate(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Builder(
+                      builder: (context) {
+                        listContext = context;
+                        return const SizedBox.expand();
+                      },
+                    ),
+                    MobileClassicBottomDock(
+                      overlaySessions: const [],
+                      destinations: destinations,
+                      activePageIndex: activeIndex,
+                      pageDragPosition: dragPosition,
+                      i18n: fixture.languageProvider,
+                      mobilePlaybackGeometryKey: geometryKey,
+                      isPlaybackHidden: false,
+                      onSwitchPage: (index) => activeIndex.value = index,
+                      onReportPlaybackCoverRect: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            themeProvider: themeProvider,
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final glass = find.byKey(
+          const ValueKey<String>('mobile_classic_bottom_dock'),
+        );
+        final backdrop = find.descendant(
+          of: glass,
+          matching: find.byType(BackdropFilter),
+        );
+        final renderFilter = tester.renderObject<RenderBackdropFilter>(
+          backdrop,
+        );
+        final originalFilter = renderFilter.filterConfig;
+        FixedScrollMetrics metrics(double pixels) => FixedScrollMetrics(
+          minScrollExtent: 0,
+          maxScrollExtent: 5000,
+          pixels: pixels,
+          viewportDimension: 600,
+          axisDirection: AxisDirection.down,
+          devicePixelRatio: 1,
+        );
+
+        ScrollStartNotification(
+          metrics: metrics(0),
+          context: listContext,
+        ).dispatch(listContext);
+        await tester.pump(const Duration(milliseconds: 16));
+        ScrollUpdateNotification(
+          metrics: metrics(80),
+          context: listContext,
+          scrollDelta: 80,
+        ).dispatch(listContext);
+        await tester.pump();
+        expect(
+          ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext),
+          isTrue,
+        );
+        expect(
+          tester.widget<AppGlassSurface>(glass).blurSigma,
+          AppGlassSurface.defaultBlurSigma,
+        );
+        expect(renderFilter.filterConfig, originalFilter);
+
+        ScrollEndNotification(
+          metrics: metrics(80),
+          context: listContext,
+        ).dispatch(listContext);
+        await tester.pump(const Duration(milliseconds: 160));
+        expect(
+          tester.widget<AppGlassSurface>(glass).blurSigma,
+          AppGlassSurface.defaultBlurSigma,
+        );
+        expect(renderFilter.filterConfig, originalFilter);
+      },
+      variant: kAndroidPlatform,
+    );
+
+    testWidgets(
+      'Windows classic mode keeps DesktopMainNavigation and applies classic style to title bar only',
+      (tester) async {
+        setTestViewport(tester, const Size(1280, 800));
+        final fixture = AppRuntimeWidgetTestFixture(
+          providedNotificationService: PlaybackNotificationService(
+            notificationsPlatformService: NotificationsPlatformService(
+              isWindowsOverride: false,
+            ),
+          ),
+          configureSettingsRepository: (settings) {
+            settings.showAsmrOne = false;
+            settings.showLocalLibrary = false;
+          },
+        );
+        addTearDown(fixture.dispose);
+        final themeProvider = ThemeProvider(
+          loadPersistedState: false,
+          preferenceWriter: (_, _) async => true,
+        );
+        await themeProvider.setBarStyle(AppBarStyle.classic);
+        fixture.settings.syncSlice(isInitialized: true);
+        fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
+
+        await tester.pumpWidget(
+          fixture.build(
+            const MainScreen(),
+            themeProvider: themeProvider,
+            overrides: [
+              settingsStateProvider.overrideWithValue(
+                AsyncData(fixture.settings.slice.state),
+              ),
+              mainOverlayUiProvider.overrideWithValue(
+                const MainOverlayUiState(
+                  overlaySessions: <PlaybackSessionSnapshot>[],
+                  playingSessionCount: 0,
+                  hasPlayingAudioSession: false,
+                  activeSessionCount: 0,
+                  isInitialized: true,
+                  startupReady: true,
+                ),
+              ),
+            ],
+          ),
+        );
+        await tester.pumpAndSettle();
+        await tester.pump(const Duration(seconds: 1));
+
+        expect(find.byType(DesktopMainNavigation), findsOneWidget);
+        expect(find.byType(MobileClassicBottomDock), findsNothing);
+        expect(
+          find.byKey(const ValueKey<String>('classic_page_header_surface')),
+          findsWidgets,
+        );
+      },
+      variant: kWindowsPlatform,
+    );
+
+    testWidgets(
+      'classic tab switch cuts header content directly without opacity fade',
+      (tester) async {
+        final tabIndex = ValueNotifier<int>(0);
+        addTearDown(tabIndex.dispose);
+
+        double? headerOpacity(Key headerKey) {
+          final header = find.byKey(headerKey);
+          if (header.evaluate().isEmpty) return null;
+          final fade = find.descendant(
+            of: header,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is FadeTransition,
+            ),
+          );
+          expect(fade, findsWidgets);
+          var product = 1.0;
+          for (final element in fade.evaluate()) {
+            final render = element.renderObject;
+            if (render is RenderAnimatedOpacity) {
+              product *= render.opacity.value;
+            }
+          }
+          return product;
+        }
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(glass: true),
+            home: AppFadeThroughIndexedStack.lazy(
+              indexListenable: tabIndex,
+              itemCount: 2,
+              separateHeader: true,
+              itemBuilder: (context, index) => Scaffold(
+                body: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    AppPageContentTransition(
+                      child: Center(child: Text('Body $index')),
+                    ),
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      child: TopPageHeader(
+                        key: ValueKey<String>('classic_tab_header_$index'),
+                        topCapsuleTitle: 'Tab $index',
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        expect(
+          headerOpacity(const ValueKey<String>('classic_tab_header_0')),
+          1.0,
+        );
+
+        tabIndex.value = 1;
+        await tester.pump();
+        // Prepare frame for cold destination, then mid-transition frames.
+        await tester.pump(const Duration(milliseconds: 16));
+        for (final step in const [40, 80, 120]) {
+          await tester.pump(Duration(milliseconds: step));
+          final outgoing = headerOpacity(
+            const ValueKey<String>('classic_tab_header_0'),
+          );
+          final incoming = headerOpacity(
+            const ValueKey<String>('classic_tab_header_1'),
+          );
+          expect(outgoing, 0.0);
+          expect(incoming, 1.0);
+          final activeBackdrops = tester
+              .renderObjectList<RenderBackdropFilter>(
+                find.byType(BackdropFilter),
+              )
+              .where((filter) => filter.enabled)
+              .length;
+          expect(activeBackdrops, 1);
+        }
+
+        await tester.pumpAndSettle();
+        expect(
+          headerOpacity(const ValueKey<String>('classic_tab_header_1')),
+          1.0,
+        );
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'classic route push and pop cut header content directly without fade',
+      (tester) async {
+        final navigatorKey = GlobalKey<NavigatorState>();
+
+        double? headerOpacity(Key headerKey) {
+          final header = find.byKey(headerKey);
+          if (header.evaluate().isEmpty) return null;
+          final fade = find.descendant(
+            of: header,
+            matching: find.byWidgetPredicate(
+              (widget) => widget is FadeTransition,
+            ),
+          );
+          expect(fade, findsWidgets);
+          var product = 1.0;
+          for (final element in fade.evaluate()) {
+            final render = element.renderObject;
+            if (render is RenderAnimatedOpacity) {
+              product *= render.opacity.value;
+            }
+          }
+          return product;
+        }
+
+        Widget buildRoutePage(String name) => Scaffold(
+          body: Stack(
+            fit: StackFit.expand,
+            children: [
+              AppPageContentTransition(child: Center(child: Text(name))),
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                child: TopPageHeader(
+                  key: ValueKey<String>('route_header_$name'),
+                  topCapsuleTitle: name,
+                ),
+              ),
+            ],
+          ),
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            navigatorKey: navigatorKey,
+            theme: _classicTheme(glass: true).copyWith(
+              platform: defaultTargetPlatform,
+              pageTransitionsTheme: const PageTransitionsTheme(
+                builders: {
+                  TargetPlatform.android: AppPageTransitionsBuilder(),
+                  TargetPlatform.windows: AppPageTransitionsBuilder(
+                    platform: TargetPlatform.windows,
+                  ),
+                },
+              ),
+            ),
+            builder: (_, child) => AppPageTransitionHost(child: child!),
+            home: buildRoutePage('home'),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        unawaited(
+          navigatorKey.currentState!.push(
+            buildAppPageRoute<void>(
+              context: navigatorKey.currentContext!,
+              child: buildRoutePage('detail'),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        await tester.pump(const Duration(milliseconds: 80));
+
+        expect(headerOpacity(const ValueKey<String>('route_header_home')), 0.0);
+        expect(
+          headerOpacity(const ValueKey<String>('route_header_detail')),
+          1.0,
+        );
+
+        await tester.pumpAndSettle();
+
+        navigatorKey.currentState!.pop();
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 60));
+
+        expect(headerOpacity(const ValueKey<String>('route_header_home')), 1.0);
+        expect(
+          headerOpacity(const ValueKey<String>('route_header_detail')),
+          0.0,
+        );
+
+        await tester.pumpAndSettle();
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'classic AppHeaderTransition swaps mode immediately without cross-fade',
+      (tester) async {
+        final selecting = ValueNotifier<bool>(false);
+        addTearDown(selecting.dispose);
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: Scaffold(
+              body: ValueListenableBuilder<bool>(
+                valueListenable: selecting,
+                builder: (_, isSelecting, _) => AppHeaderTransition(
+                  child: TopPageHeader(
+                    key: ValueKey<bool>(isSelecting),
+                    topCapsuleTitle: isSelecting ? 'Select' : 'Browse',
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(find.byKey(const ValueKey<bool>(false)), findsOneWidget);
+
+        selecting.value = true;
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(find.byKey(const ValueKey<bool>(false)), findsNothing);
+        expect(find.byKey(const ValueKey<bool>(true)), findsOneWidget);
+      },
+      variant: kBothPlatforms,
+    );
+  });
+}

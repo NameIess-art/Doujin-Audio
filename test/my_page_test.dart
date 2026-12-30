@@ -5,6 +5,7 @@ import 'package:doujin_audio/features/library/presentation/work_detail_page.dart
     show WorkDetailPage;
 import 'package:doujin_audio/features/asmr/application/asmr_api_service.dart'
     show AsmrWorkInfo, AsmrWorkEdition;
+import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/ui/app_design_tokens.dart';
 import 'package:doujin_audio/core/ui/visual_settings_providers.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
@@ -15,6 +16,7 @@ import 'package:doujin_audio/features/asmr/application/asmr_playback_coordinator
 import 'package:doujin_audio/features/work_collection/presentation/collection_providers.dart';
 import 'support/test_collection_store.dart';
 import 'package:doujin_audio/core/ui/app_styles.dart' show AppControlMetrics;
+import 'package:doujin_audio/core/widgets/app_dialog.dart';
 import 'package:doujin_audio/core/widgets/app_entry_ink_well.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_buttons.dart';
@@ -80,12 +82,14 @@ Future<void> _pumpMyPage(
   AppRuntimeWidgetTestFixture fixture, {
   Widget page = const MyPage(tabIndex: 3),
   TargetPlatform? platform,
+  ThemeProvider? themeProvider,
   AsmrLibraryController? controller,
   bool emptyActivity = false,
   List<Override> overrides = const [],
 }) => tester.pumpWidget(
   fixture.build(
     platform == null ? page : Theme(data: ThemeData(platform: platform), child: page),
+    themeProvider: themeProvider,
     overrides: [
       if (controller != null)
         asmrLibraryControllerProvider.overrideWithValue(controller),
@@ -1299,6 +1303,129 @@ void main() {
   );
 
   testWidgets(
+    'classic history header close button collapses search bar instead of reopening it',
+    (tester) async {
+      final activity = ListeningActivityService(
+        repository: _ListeningRepository.withHistory(5),
+        readUsage: () async => [],
+        acknowledgeUsage: (_) async {},
+        resolveTrack: (_) => null,
+        recordInterests: ({required batchId, required contributions}) async {},
+      );
+      final themeProvider = ThemeProvider(
+        loadPersistedState: false,
+        preferenceWriter: (_, _) async => true,
+      );
+      await themeProvider.setBarStyle(AppBarStyle.classic);
+      final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+      addTearDown(fixture.dispose);
+      await _pumpMyPage(
+        tester,
+        fixture,
+        page: const MyHistoryPage(),
+        themeProvider: themeProvider,
+        overrides: [
+          listeningActivityServiceProvider.overrideWithValue(activity),
+        ],
+      );
+      await pumpAndSettleWithAsync(tester);
+
+      final tr = fixture.languageProvider.tr;
+      final searchToggle = find.byTooltip(tr('my_history_search'));
+      final tabs = find.text(tr('work_status_all'));
+      final field = find.descendant(
+        of: find.byType(AppSearchCapsule),
+        matching: find.byType(TextField),
+      );
+
+      expect(field, findsNothing);
+      expect(tabs, findsOneWidget);
+
+      await tester.tap(searchToggle);
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget);
+      expect(tabs, findsNothing);
+      expect(tester.widget<TextField>(field).focusNode!.hasFocus, isTrue);
+      expect(
+        find.descendant(
+          of: searchToggle,
+          matching: find.byIcon(Icons.close_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      await tester.tap(searchToggle);
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(tabs, findsOneWidget);
+      expect(
+        find.descendant(
+          of: searchToggle,
+          matching: find.byIcon(Icons.search_rounded),
+        ),
+        findsOneWidget,
+      );
+
+      // Tapping outside the search field still collapses it.
+      await tester.tap(searchToggle);
+      await tester.pumpAndSettle();
+      expect(field, findsOneWidget);
+      await tester.tapAt(const Offset(10, 400));
+      await tester.pumpAndSettle();
+      expect(field, findsNothing);
+      expect(tabs, findsOneWidget);
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
+    'tapping a listening day updates chart selection without opening a dialog',
+    (tester) async {
+      final now = DateTime.now();
+      final today = DateTime(now.year, now.month, now.day);
+      final yesterday = DateTime(today.year, today.month, today.day - 1);
+      final repository = _ListeningRepository()
+        ..days = [
+          ListeningDay(date: yesterday, duration: const Duration(minutes: 45)),
+          ListeningDay(date: today, duration: const Duration(minutes: 20)),
+        ];
+      final activity = ListeningActivityService(
+        repository: repository,
+        readUsage: () async => [],
+        acknowledgeUsage: (_) async {},
+        resolveTrack: (_) => null,
+        recordInterests: ({required batchId, required contributions}) async {},
+      );
+      final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
+      addTearDown(fixture.dispose);
+
+      await _pumpMyPage(
+        tester,
+        fixture,
+        overrides: [
+          listeningActivityServiceProvider.overrideWithValue(activity),
+        ],
+      );
+      await pumpAndSettleWithAsync(tester);
+
+      final bar = find.byKey(ValueKey(yesterday));
+      expect(bar, findsOneWidget);
+      await tester.tap(bar);
+      await tester.pumpAndSettle();
+
+      expect(find.byType(AppDialog), findsNothing);
+      expect(
+        tester
+            .widget<Text>(find.byKey(const ValueKey('listening-duration')))
+            .textSpan!
+            .toPlainText(),
+        contains('45'),
+      );
+    },
+    variant: kBothPlatforms,
+  );
+
+  testWidgets(
     'history swipe or context menu deletes immediately and supports undo',
     (tester) async {
       final repository = _ListeningRepository.withHistory(
@@ -1813,10 +1940,27 @@ void main() {
           final locked = tester.widget<AppElementChip>(find.byKey(ValueKey(automatic)));
           expect(locked.selected, isTrue);
           expect(locked.onPressed, isNull);
+          expect(
+            find.descendant(
+              of: find.byKey(ValueKey(automatic)),
+              matching: find.byType(VoiceActorLabel),
+            ),
+            type == MyInterestType.voiceActors ? findsOneWidget : findsNothing,
+          );
           expect(find.byTooltip(fixture.languageProvider.tr(type.listenedKey)), findsOneWidget);
           await tester.enterText(find.byType(TextField), 'Other Voice 24');
           await tester.pump();
-          await tester.tap(find.byType(AppElementChip));
+          final avatar = find.descendant(
+            of: find.byType(AppElementChip),
+            matching: find.byType(ClipOval),
+          );
+          if (type == MyInterestType.voiceActors) {
+            expect(tester.getSize(avatar), const Size.square(20));
+            await tester.tap(avatar);
+          } else {
+            expect(avatar, findsNothing);
+            await tester.tap(find.byType(AppElementChip));
+          }
           await tester.pumpAndSettle();
           expect(controller.voiceSaves + controller.circleSaves, 0);
           expect(controller.manualInterestVoiceActorKeys, isEmpty);

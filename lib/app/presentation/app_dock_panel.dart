@@ -1,7 +1,6 @@
 import 'package:flutter/material.dart';
 
 import '../../core/widgets/app_glass_surface.dart';
-import '../../core/widgets/scroll_activity_gate.dart';
 import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 
@@ -75,23 +74,13 @@ class AppDockPanel extends StatelessWidget {
         ],
       ),
     );
-    Widget buildGlass(bool fastScrolling) => AppGlassSurface(
+    return AppGlassSurface(
       enabled: glassEnabled,
-      blurSigma: fastScrolling && blurSigma > 8 ? 8 : blurSigma,
+      blurSigma: blurSigma,
       blurProgress: blurProgress,
       borderRadius: borderRadius,
       backgroundColor: bgColor,
       child: decoratedContent,
-    );
-    final fastScroll = glassEnabled && blurSigma > 8
-        ? ScrollActivityGate.fastScrollingListenableOf(context)
-        : null;
-    if (fastScroll == null) {
-      return buildGlass(false);
-    }
-    return ValueListenableBuilder<bool>(
-      valueListenable: fastScroll,
-      builder: (context, fast, _) => buildGlass(fast),
     );
   }
 }

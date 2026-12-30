@@ -2,8 +2,9 @@ import 'package:flutter/material.dart';
 
 enum PlaylistIconVariant { play, add }
 
-/// Custom vector icon for the playlist destination and add-to-playlist actions,
-/// transitioning between an outlined card and a solid filled card.
+/// Custom vector icon for the playlist destination (outlined or solid filled
+/// card) and add-to-playlist actions (frameless left plus with three bars on
+/// the right).
 class PlaylistIcon extends StatelessWidget {
   const PlaylistIcon({
     super.key,
@@ -14,10 +15,10 @@ class PlaylistIcon extends StatelessWidget {
 
   const PlaylistIcon.add({
     super.key,
-    this.filled = true,
     this.size,
     this.color,
-  }) : variant = PlaylistIconVariant.add;
+  }) : variant = PlaylistIconVariant.add,
+       filled = false;
 
   final PlaylistIconVariant variant;
   final bool filled;
@@ -98,22 +99,25 @@ class PlaylistIconPainter extends CustomPainter {
     0.7,
   );
 
-  static const Offset _plusCenter = Offset(8.6, 12.0);
-  static const double _plusHalf = 2.45;
   static const _barXs = (12.9, 17.9);
   static const _barYs = [8.6, 12.0, 15.4];
   static const double _filledCutoutRadius = 1.75 / 2;
+
+  static const Offset _addPlusCenter = Offset(6.0, 12.0);
+  static const double _addPlusHalf = 3.0;
+  static const _addBarXs = (13.0, 21.0);
+  static const _addBarYs = [7.0, 12.0, 17.0];
 
   static final RRect _filledCardRRect = RRect.fromRectAndRadius(
     const Rect.fromLTRB(1.8, 3.2, 22.2, 20.8),
     const Radius.circular(3.5),
   );
 
-  static Path _buildFilledPath(Path leftCutout) {
+  static final Path _filledPlayPath = () {
     final path = Path()
       ..fillType = PathFillType.evenOdd
       ..addRRect(_filledCardRRect)
-      ..addPath(leftCutout, Offset.zero);
+      ..addPath(_playTrianglePath, Offset.zero);
     for (final y in _barYs) {
       path.addRRect(
         RRect.fromRectAndRadius(
@@ -128,59 +132,7 @@ class PlaylistIconPainter extends CustomPainter {
       );
     }
     return path;
-  }
-
-  static final Path _filledPlayPath = _buildFilledPath(_playTrianglePath);
-
-  static final Path _filledAddPath = _buildFilledPath(
-    Path.combine(
-      PathOperation.union,
-      Path()..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(
-            _plusCenter.dx - _plusHalf - _filledCutoutRadius,
-            _plusCenter.dy - _filledCutoutRadius,
-            _plusCenter.dx + _plusHalf + _filledCutoutRadius,
-            _plusCenter.dy + _filledCutoutRadius,
-          ),
-          const Radius.circular(_filledCutoutRadius),
-        ),
-      ),
-      Path()..addRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(
-            _plusCenter.dx - _filledCutoutRadius,
-            _plusCenter.dy - _plusHalf - _filledCutoutRadius,
-            _plusCenter.dx + _filledCutoutRadius,
-            _plusCenter.dy + _plusHalf + _filledCutoutRadius,
-          ),
-          const Radius.circular(_filledCutoutRadius),
-        ),
-      ),
-    ),
-  );
-
-  void _paintLeftGlyph(
-    Canvas canvas, {
-    required Paint fillPaint,
-    required Paint strokePaint,
-  }) {
-    switch (variant) {
-      case PlaylistIconVariant.play:
-        canvas.drawPath(_playTrianglePath, fillPaint);
-      case PlaylistIconVariant.add:
-        canvas.drawLine(
-          Offset(_plusCenter.dx - _plusHalf, _plusCenter.dy),
-          Offset(_plusCenter.dx + _plusHalf, _plusCenter.dy),
-          strokePaint,
-        );
-        canvas.drawLine(
-          Offset(_plusCenter.dx, _plusCenter.dy - _plusHalf),
-          Offset(_plusCenter.dx, _plusCenter.dy + _plusHalf),
-          strokePaint,
-        );
-    }
-  }
+  }();
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -192,6 +144,37 @@ class PlaylistIconPainter extends CustomPainter {
     canvas.save();
     canvas.translate(dx, dy);
     canvas.scale(scale, scale);
+
+    if (variant == PlaylistIconVariant.add) {
+      final strokePaint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..isAntiAlias = true;
+
+      canvas.drawLine(
+        Offset(_addPlusCenter.dx - _addPlusHalf, _addPlusCenter.dy),
+        Offset(_addPlusCenter.dx + _addPlusHalf, _addPlusCenter.dy),
+        strokePaint,
+      );
+      canvas.drawLine(
+        Offset(_addPlusCenter.dx, _addPlusCenter.dy - _addPlusHalf),
+        Offset(_addPlusCenter.dx, _addPlusCenter.dy + _addPlusHalf),
+        strokePaint,
+      );
+      for (final y in _addBarYs) {
+        canvas.drawLine(
+          Offset(_addBarXs.$1, y),
+          Offset(_addBarXs.$2, y),
+          strokePaint,
+        );
+      }
+      canvas.restore();
+      return;
+    }
+
     // Optical normalization inside the 24x24 viewBox to match neighboring nav icons.
     canvas.translate(12.0, 12.0);
     canvas.scale(1.04, 1.04);
@@ -218,15 +201,12 @@ class PlaylistIconPainter extends CustomPainter {
         ),
         strokePaint,
       );
-      _paintLeftGlyph(canvas, fillPaint: fillPaint, strokePaint: strokePaint);
+      canvas.drawPath(_playTrianglePath, fillPaint);
       for (final y in _barYs) {
         canvas.drawLine(Offset(_barXs.$1, y), Offset(_barXs.$2, y), strokePaint);
       }
     } else {
-      canvas.drawPath(
-        variant == PlaylistIconVariant.play ? _filledPlayPath : _filledAddPath,
-        fillPaint,
-      );
+      canvas.drawPath(_filledPlayPath, fillPaint);
     }
 
     canvas.restore();
@@ -234,7 +214,7 @@ class PlaylistIconPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant PlaylistIconPainter oldDelegate) =>
-      oldDelegate.filled != filled ||
       oldDelegate.color != color ||
-      oldDelegate.variant != variant;
+      oldDelegate.variant != variant ||
+      (variant == PlaylistIconVariant.play && oldDelegate.filled != filled);
 }

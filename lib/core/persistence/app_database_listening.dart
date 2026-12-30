@@ -107,31 +107,6 @@ extension AppDatabaseListening on AppDatabase {
       );
 
   Future<List<({String workKey, MusicTrack track, int milliseconds})>>
-  loadWorkDurationsForDate(DateTime date) {
-    final day = date.toLocal().toIso8601String().split('T').first;
-    return _runDatabaseReadSync((db) {
-      final rows = db.select(
-        '''
-        SELECT h.*, w.milliseconds AS heard_ms
-        FROM listening_work_days w
-        JOIN listening_history h ON h.work_key = w.work_key
-        WHERE w.date = ? AND w.milliseconds > 0
-        ORDER BY w.milliseconds DESC, w.work_key
-      ''',
-        [day],
-      );
-      return [
-        for (final row in rows)
-          (
-            workKey: row['work_key'] as String,
-            track: _listeningHistoryTrackFromRow(row),
-            milliseconds: row['heard_ms'] as int,
-          ),
-      ];
-    });
-  }
-
-  Future<List<({String workKey, MusicTrack track, int milliseconds})>>
   loadWorkDurationsInRange({DateTime? start, DateTime? endExclusive}) {
     String dayText(DateTime value) =>
         value.toLocal().toIso8601String().split('T').first;

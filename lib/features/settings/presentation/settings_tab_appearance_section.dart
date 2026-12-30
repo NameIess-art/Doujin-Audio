@@ -85,6 +85,36 @@ List<_SettingsSectionCard> _buildSettingsAppearanceSection({
             },
           ),
         Consumer(
+          builder: (tileContext, ref, _) {
+            final barStyle = ref.watch(
+              themeProviderInstanceProvider.select((t) => t.barStyle),
+            );
+            final isWindows =
+                Theme.of(tileContext).platform == TargetPlatform.windows;
+            return _settingsChoice<AppBarStyle>(
+              key: const ValueKey<String>('bar_style_tile'),
+              leading: _settingsIcon(Icons.view_agenda_outlined, cs.primary),
+              title: i18n.tr(isWindows ? 'bar_style_windows' : 'bar_style'),
+              value: barStyle,
+              values: AppBarStyle.values,
+              labelFor: (style) => i18n.tr('bar_style_${style.name}'),
+              onChanged: (value) {
+                if (value == barStyle) return;
+                unawaited(
+                  _applyThemeChange(
+                    context: tileContext,
+                    i18n: i18n,
+                    globalOrigin: _trailingSwitchOrigin(tileContext),
+                    change: () => ref
+                        .read(themeProviderInstanceProvider)
+                        .setBarStyle(value),
+                  ),
+                );
+              },
+            );
+          },
+        ),
+        Consumer(
           builder: (context, ref, _) {
             final barGlassEnabled = ref.watch(
               themeProviderInstanceProvider.select((t) => t.barGlassEnabled),

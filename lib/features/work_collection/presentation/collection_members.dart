@@ -398,6 +398,35 @@ class _MembersState extends ConsumerState<_Members> {
       onPressed: _pickSort,
     );
     final cs = Theme.of(context).colorScheme;
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final memberActions = isWindows
+        ? HeaderActionPill(
+            children: [
+              searchButton,
+              const WorkPageTranslationButton(
+                buttonKey: 'collection_translation',
+                compact: true,
+                grouped: true,
+              ),
+              addButton,
+              sortButton,
+            ],
+          )
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            spacing: isClassic
+                ? AppPageHeaderMetrics.classicButtonSpacing
+                : AppPageHeaderMetrics.buttonSpacing,
+            children: [
+              HeaderFloatingButton(child: searchButton),
+              const WorkPageTranslationButton(
+                buttonKey: 'collection_translation',
+                compact: true,
+              ),
+              HeaderFloatingButton(child: addButton),
+              HeaderFloatingButton(child: sortButton),
+            ],
+          );
     final header = TopPageHeader(
       topCapsuleChild: Row(
         children: [
@@ -415,16 +444,24 @@ class _MembersState extends ConsumerState<_Members> {
               dataCount: activeItems.length,
               compactData: '${activeItems.length}',
               trailing: Padding(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: HeaderFloatingButton.highlightInset,
+                padding: EdgeInsets.symmetric(
+                  horizontal: isClassic ? 0 : HeaderFloatingButton.highlightInset,
                 ),
                 child: IconButtonTheme(
                   data: IconButtonThemeData(
                     style: appButtonPressInk(
                       appCompactIconButtonStyle(
-                        size:
-                            AppPageHeaderMetrics.buttonSize -
-                            HeaderFloatingButton.highlightInset * 2,
+                        size: isClassic
+                            ? AppPageHeaderMetrics.classicButtonSizeFor(
+                                Theme.of(context).platform,
+                              )
+                            : AppPageHeaderMetrics.buttonSize -
+                                  HeaderFloatingButton.highlightInset * 2,
+                        shape: isClassic
+                            ? const RoundedRectangleBorder(
+                                borderRadius: AppRadius.borderSmall,
+                              )
+                            : const CircleBorder(),
                         foregroundColor: cs.onSurface,
                       ),
                       appPressedTint(cs),
@@ -455,34 +492,8 @@ class _MembersState extends ConsumerState<_Members> {
         ],
       ),
       titleWidget: categoryBar,
-      trailing: isWindows
-          ? HeaderActionPill(
-              children: [
-                searchButton,
-                const WorkPageTranslationButton(
-                  buttonKey: 'collection_translation',
-                  compact: true,
-                  grouped: true,
-                ),
-                addButton,
-                sortButton,
-              ],
-            )
-          : Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                HeaderFloatingButton(child: searchButton),
-                TopPageHeader.buttonGap,
-                const WorkPageTranslationButton(
-                  buttonKey: 'collection_translation',
-                  compact: true,
-                ),
-                TopPageHeader.buttonGap,
-                HeaderFloatingButton(child: addButton),
-                TopPageHeader.buttonGap,
-                HeaderFloatingButton(child: sortButton),
-              ],
-            ),
+      trailing: isClassic ? null : memberActions,
+      classicBottomTrailing: isClassic ? memberActions : null,
     );
     final itemOrder = [for (final item in items) item.work.id];
     final itemIndices = {

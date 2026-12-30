@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../core/media/time_text_formatters.dart';
+import '../../../../core/ui/app_design_tokens.dart';
 import '../../../../core/ui/app_styles.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/target_countdown_builder.dart';
@@ -26,6 +27,8 @@ class TimerCountdownCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final radius = isClassic ? AppRadius.borderSmall : AppRadius.borderCapsule;
 
     // When auto-resume is pending, show the auto-resume countdown instead.
     final showAutoResume = autoResumeAt != null;
@@ -40,14 +43,17 @@ class TimerCountdownCapsule extends StatelessWidget {
 
         final content = Material(
           color: showBackground
-              ? cs.primary.withValues(alpha: 0.14)
+              ? cs.primary.withValues(alpha: isClassic ? 0.12 : 0.14)
               : Colors.transparent,
-          borderRadius: AppRadius.borderCapsule,
+          borderRadius: radius,
           child: AppEntryInkWell(
-            borderRadius: AppRadius.borderCapsule,
+            borderRadius: radius,
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+              padding: EdgeInsets.symmetric(
+                horizontal: isClassic ? 8 : 8,
+                vertical: isClassic ? 4 : 4,
+              ),
               child: Center(
                 widthFactor: 1,
                 child: FittedBox(
@@ -84,6 +90,9 @@ class TimerCountdownCapsule extends StatelessWidget {
             ),
           ),
         );
+        if (isClassic) {
+          return SizedBox(height: 30, child: content);
+        }
         return showBackground
             ? HeaderFloatingSurface(
                 padding: const EdgeInsets.all(3),

@@ -30,7 +30,7 @@ Doujin Audio 不集成分析、广告、远程遥测或崩溃上报 SDK。用户
 
 ## 网络请求
 
-“我的”、收听统计报告和作品详情页会按需向 Bangumi（api.bgm.tv）查询声优名称及已有别名，并从 lain.bgm.tv 下载匹配的头像。该查询不发送作品列表或收听记录。头像在本地缓存 30 天，未匹配结果缓存 24 小时。
+“我的”（含声优选择页）、收听统计报告和作品详情页会按需向 Bangumi（api.bgm.tv）查询声优名称及已有别名，并从 lain.bgm.tv 下载匹配的头像。Bangumi 未匹配到头像时，应用会用这些名称查询 VTuber Ranking（www.vtuberranking.com），从 yt3.ggpht.com 或 yt3.googleusercontent.com 下载频道头像。查询不发送作品列表或收听记录。头像在本地缓存 30 天，未匹配结果缓存 24 小时。
 
 应用在使用以下功能时发送对应的网络请求。Android 与 Windows 局域网共享使用 HTTP。WebDAV 和自定义翻译可使用用户配置的 HTTP 或 HTTPS 地址。
 

@@ -158,7 +158,6 @@ class ListeningTimeChart extends StatefulWidget {
     this.leading,
     this.style = ListeningChartStyle.bar,
     this.onStyleChanged,
-    this.onDaySelected,
   }) : _skeleton = false;
 
   const ListeningTimeChart.skeleton({
@@ -169,10 +168,8 @@ class ListeningTimeChart extends StatefulWidget {
     this.style = ListeningChartStyle.bar,
   }) : days = const [],
        onStyleChanged = null,
-       onDaySelected = null,
        _skeleton = true;
 
-  final ValueChanged<DateTime>? onDaySelected;
   final bool _skeleton;
   final ListeningChartStyle style;
   final ValueChanged<ListeningChartStyle>? onStyleChanged;
@@ -389,7 +386,6 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
 
   void _selectPeriod(DateTime start) {
     setState(() => _selected = start);
-    if (_interval == ListeningInterval.day) widget.onDaySelected?.call(start);
   }
 
   @override

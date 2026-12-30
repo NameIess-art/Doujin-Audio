@@ -240,7 +240,6 @@ class _SettingsSwitchTile extends ConsumerStatefulWidget {
   const _SettingsSwitchTile({
     this.tileKey,
     required this.title,
-    this.subtitle,
     required this.icon,
     required this.iconColor,
     required this.select,
@@ -251,7 +250,6 @@ class _SettingsSwitchTile extends ConsumerStatefulWidget {
 
   final Key? tileKey;
   final String title;
-  final String? subtitle;
   final IconData icon;
   final Color iconColor;
   final bool Function(SettingsState? state) select;
@@ -313,7 +311,6 @@ class _SettingsSwitchTileState extends ConsumerState<_SettingsSwitchTile> {
       key: widget.tileKey,
       value: _optimisticValue ?? value,
       onChanged: _showSaving ? null : _save,
-      subtitle: widget.subtitle == null ? null : Text(widget.subtitle!),
       title: _settingsTitle(widget.title),
       secondary: _showSaving
           ? _savingIcon
@@ -471,13 +468,18 @@ class _SettingsSectionTitlePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
     return Semantics(
       header: true,
       child: Align(
         alignment: Alignment.centerLeft,
         child: HeaderFloatingSurface(
           followBarGlass: true,
-          padding: const EdgeInsets.symmetric(horizontal: 16),
+          radius: isClassic
+              ? AppRadius.small
+              : AppPageHeaderMetrics.buttonSize / 2,
+          height: isClassic ? 32 : AppPageHeaderMetrics.contentHeight,
+          padding: EdgeInsets.symmetric(horizontal: isClassic ? 12 : 16),
           child: ConstrainedBox(
             constraints: BoxConstraints(
               maxWidth:

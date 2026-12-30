@@ -4,6 +4,7 @@ import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
+import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
@@ -234,4 +235,79 @@ void main() {
       },
     );
   }
+
+  testWidgets('dock glass keeps its blur sigma while scrolling fast', (
+    tester,
+  ) async {
+    late BuildContext listContext;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ThemeData(
+          extensions: [AppDesignTokens.light.copyWith(barGlassEnabled: true)],
+        ),
+        home: Scaffold(
+          body: ScrollActivityGate(
+            child: Stack(
+              children: [
+                Builder(
+                  builder: (context) {
+                    listContext = context;
+                    return const SizedBox.expand();
+                  },
+                ),
+                const Align(
+                  alignment: Alignment.bottomCenter,
+                  child: AppDockPanel(child: SizedBox(width: 320, height: 64)),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    final glass = find.byType(AppGlassSurface);
+    final backdrop = find.byType(BackdropFilter);
+    final renderFilter = tester.renderObject<RenderBackdropFilter>(backdrop);
+    final originalFilter = renderFilter.filterConfig;
+    FixedScrollMetrics metrics(double pixels) => FixedScrollMetrics(
+      minScrollExtent: 0,
+      maxScrollExtent: 5000,
+      pixels: pixels,
+      viewportDimension: 600,
+      axisDirection: AxisDirection.down,
+      devicePixelRatio: 1,
+    );
+
+    ScrollStartNotification(
+      metrics: metrics(0),
+      context: listContext,
+    ).dispatch(listContext);
+    await tester.pump(const Duration(milliseconds: 16));
+    ScrollUpdateNotification(
+      metrics: metrics(80),
+      context: listContext,
+      scrollDelta: 80,
+    ).dispatch(listContext);
+    await tester.pump();
+    expect(
+      ScrollActivityGate.isFastScrollingWithoutDependencyOf(listContext),
+      isTrue,
+    );
+    expect(
+      tester.widget<AppGlassSurface>(glass).blurSigma,
+      AppGlassSurface.defaultBlurSigma,
+    );
+    expect(renderFilter.filterConfig, originalFilter);
+
+    ScrollEndNotification(
+      metrics: metrics(80),
+      context: listContext,
+    ).dispatch(listContext);
+    await tester.pump(const Duration(milliseconds: 160));
+    expect(
+      tester.widget<AppGlassSurface>(glass).blurSigma,
+      AppGlassSurface.defaultBlurSigma,
+    );
+    expect(renderFilter.filterConfig, originalFilter);
+  }, variant: kBothPlatforms);
 }

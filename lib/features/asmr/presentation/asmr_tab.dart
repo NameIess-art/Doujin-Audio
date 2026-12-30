@@ -1407,118 +1407,173 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                                   onPlaylistFinished: _onPlaylistFinished,
                                   onExit: _exitSelectionMode,
                                 )
-                              : TopPageHeader(
-                                  key: headerKey,
-                                  icon: Icons.cloud_rounded,
-                                  iconColor: Theme.of(
+                              : () {
+                                  final isClassic = AppDesignTokens.of(
                                     context,
-                                  ).colorScheme.primary,
-                                  collapseController: _scrollController,
-                                  topCapsuleTitle: i18n.tr(
-                                    'online_audio_library',
-                                  ),
-                                  topCapsuleData: asmrStatsText,
-                                  title: i18n.tr('online_audio_library'),
-                                  titleWidget: _buildCategorySwitcher(i18n),
-                                  trailing: () {
-                                    final isWindows =
-                                        Theme.of(context).platform ==
-                                        TargetPlatform.windows;
-                                    final refreshBusy = stats?.isBusy == true;
-                                    final refreshButton = IconButton(
-                                      key: const ValueKey(
-                                        'asmr_refresh_button',
-                                      ),
-                                      onPressed:
-                                          globalInitialized && !refreshBusy
-                                          ? () => unawaited(
-                                              _refreshCategoryWithFeedback(
-                                                showSnackbar: true,
+                                  ).isClassicBarStyle;
+                                  final isWindows =
+                                      Theme.of(context).platform ==
+                                      TargetPlatform.windows;
+                                  final refreshBusy = stats?.isBusy == true;
+                                  final refreshButton = IconButton(
+                                    key: const ValueKey('asmr_refresh_button'),
+                                    onPressed: globalInitialized && !refreshBusy
+                                        ? () => unawaited(
+                                            _refreshCategoryWithFeedback(
+                                              showSnackbar: true,
+                                            ),
+                                          )
+                                        : null,
+                                    icon: refreshBusy
+                                        ? const SizedBox.square(
+                                            dimension: 18,
+                                            child: CircularProgressIndicator(
+                                              strokeWidth: 2.2,
+                                            ),
+                                          )
+                                        : const Icon(Icons.refresh_rounded),
+                                    tooltip: i18n.tr('refresh'),
+                                  );
+                                  final searchButton = IconButton(
+                                    key: const ValueKey<String>(
+                                      'asmr_search_button',
+                                    ),
+                                    onPressed: _openSearchPage,
+                                    icon: const Icon(Icons.search_rounded),
+                                    tooltip: i18n.tr('search'),
+                                  );
+                                  final accountButton = _AsmrAccountButton(
+                                    onPressed: _showAccountDialog,
+                                  );
+                                  final Widget headerTrailing;
+                                  final Widget? classicBottomTrailing;
+                                  if (isClassic) {
+                                    headerTrailing = Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      mainAxisAlignment: MainAxisAlignment.end,
+                                      spacing: AppPageHeaderMetrics
+                                          .classicButtonSpacing,
+                                      children: [
+                                        HeaderFloatingButton(
+                                          child: accountButton,
+                                        ),
+                                        if (hasDownloadManager)
+                                          const _AsmrDownloadProgressInlineButton(),
+                                      ],
+                                    );
+                                    classicBottomTrailing = isWindows
+                                        ? HeaderActionPill(
+                                            shrinkSpacingToFit: true,
+                                            forceStandardButtons: true,
+                                            dividerBefore: const {1},
+                                            children: [
+                                              refreshButton,
+                                              searchButton,
+                                              const WorkPageTranslationButton(
+                                                buttonKey: 'asmr_translation',
+                                                compact: true,
+                                                grouped: true,
                                               ),
-                                            )
-                                          : null,
-                                      icon: refreshBusy
-                                          ? const SizedBox.square(
-                                              dimension: 18,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2.2,
+                                            ],
+                                          )
+                                        : Row(
+                                            mainAxisSize: MainAxisSize.min,
+                                            spacing: AppPageHeaderMetrics
+                                                .classicButtonSpacing,
+                                            children: [
+                                              if (isLandscape)
+                                                HeaderFloatingButton(
+                                                  child: refreshButton,
+                                                ),
+                                              HeaderFloatingButton(
+                                                child: searchButton,
                                               ),
-                                            )
-                                          : const Icon(Icons.refresh_rounded),
-                                      tooltip: i18n.tr('refresh'),
-                                    );
-                                    final searchButton = IconButton(
-                                      key: const ValueKey<String>(
-                                        'asmr_search_button',
-                                      ),
-                                      onPressed: _openSearchPage,
-                                      icon: const Icon(Icons.search_rounded),
-                                      tooltip: i18n.tr('search'),
-                                    );
-                                    final accountButton = _AsmrAccountButton(
-                                      onPressed: _showAccountDialog,
-                                    );
-                                    if (isWindows) {
-                                      return SizedBox(
-                                        height: 38,
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          mainAxisAlignment:
-                                              MainAxisAlignment.end,
-                                          children: [
-                                            HeaderActionPill(
-                                              shrinkSpacingToFit: true,
-                                              forceStandardButtons: true,
-                                              dividerBefore: const {1, 3},
+                                              const WorkPageTranslationButton(
+                                                buttonKey: 'asmr_translation',
+                                                compact: true,
+                                              ),
+                                            ],
+                                          );
+                                  } else {
+                                    classicBottomTrailing = null;
+                                    headerTrailing = isWindows
+                                        ? SizedBox(
+                                            height: 38,
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
                                               children: [
-                                                refreshButton,
-                                                searchButton,
+                                                HeaderActionPill(
+                                                  shrinkSpacingToFit: true,
+                                                  forceStandardButtons: true,
+                                                  dividerBefore: const {1, 3},
+                                                  children: [
+                                                    refreshButton,
+                                                    searchButton,
+                                                    const WorkPageTranslationButton(
+                                                      buttonKey:
+                                                          'asmr_translation',
+                                                      compact: true,
+                                                      grouped: true,
+                                                    ),
+                                                    accountButton,
+                                                  ],
+                                                ),
+                                                if (hasDownloadManager)
+                                                  const _AsmrDownloadProgressInlineButton(),
+                                              ],
+                                            ),
+                                          )
+                                        : SizedBox(
+                                            height: 38,
+                                            child: Row(
+                                              mainAxisSize: MainAxisSize.min,
+                                              mainAxisAlignment:
+                                                  MainAxisAlignment.end,
+                                              children: [
+                                                if (isLandscape) ...[
+                                                  HeaderFloatingButton(
+                                                    child: refreshButton,
+                                                  ),
+                                                  TopPageHeader.buttonGap,
+                                                ],
+                                                HeaderFloatingButton(
+                                                  child: searchButton,
+                                                ),
+                                                TopPageHeader.buttonGap,
                                                 const WorkPageTranslationButton(
                                                   buttonKey: 'asmr_translation',
                                                   compact: true,
-                                                  grouped: true,
                                                 ),
-                                                accountButton,
+                                                TopPageHeader.buttonGap,
+                                                HeaderFloatingButton(
+                                                  child: accountButton,
+                                                ),
+                                                if (hasDownloadManager)
+                                                  const _AsmrDownloadProgressInlineButton(),
                                               ],
                                             ),
-                                            if (hasDownloadManager)
-                                              const _AsmrDownloadProgressInlineButton(),
-                                          ],
-                                        ),
-                                      );
-                                    }
-                                    return SizedBox(
-                                      height: 38,
-                                      child: Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        mainAxisAlignment:
-                                            MainAxisAlignment.end,
-                                        children: [
-                                          if (isLandscape) ...[
-                                            HeaderFloatingButton(
-                                              child: refreshButton,
-                                            ),
-                                            TopPageHeader.buttonGap,
-                                          ],
-                                          HeaderFloatingButton(
-                                            child: searchButton,
-                                          ),
-                                          TopPageHeader.buttonGap,
-                                          const WorkPageTranslationButton(
-                                            buttonKey: 'asmr_translation',
-                                            compact: true,
-                                          ),
-                                          TopPageHeader.buttonGap,
-                                          HeaderFloatingButton(
-                                            child: accountButton,
-                                          ),
-                                          if (hasDownloadManager)
-                                            const _AsmrDownloadProgressInlineButton(),
-                                        ],
-                                      ),
-                                    );
-                                  }(),
-                                ),
+                                          );
+                                  }
+                                  return TopPageHeader(
+                                    key: headerKey,
+                                    icon: Icons.cloud_rounded,
+                                    iconColor: Theme.of(
+                                      context,
+                                    ).colorScheme.primary,
+                                    collapseController: _scrollController,
+                                    topCapsuleTitle: i18n.tr(
+                                      'online_audio_library',
+                                    ),
+                                    topCapsuleData: asmrStatsText,
+                                    title: i18n.tr('online_audio_library'),
+                                    titleWidget: _buildCategorySwitcher(i18n),
+                                    trailing: headerTrailing,
+                                    classicBottomTrailing:
+                                        classicBottomTrailing,
+                                  );
+                                }(),
                         );
                       },
                     );

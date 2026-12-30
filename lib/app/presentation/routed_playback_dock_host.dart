@@ -21,8 +21,16 @@ import '../../features/settings/presentation/settings_providers.dart';
 import '../../features/work_collection/presentation/collection_actions.dart'
     show workCollectionRouteName;
 import '../../core/widgets/app_edge_fade_mask.dart';
-import '../theme/app_styles.dart' show AppShellMetrics, AppSpacing;
+import '../../core/widgets/app_glass_surface.dart';
+import '../theme/app_design_tokens.dart';
+import '../theme/app_styles.dart'
+    show
+        AppShellMetrics,
+        AppSpacing,
+        appClassicBarBorderColor,
+        appClassicBarSurfaceColor;
 import 'main_destination.dart';
+import 'mobile_classic_bottom_dock.dart';
 
 const _playbackDockRouteNames = {
   workDetailRouteName,
@@ -311,12 +319,15 @@ class _RoutedPlaybackDockHostState
             final bar =
                 defaultTargetPlatform == TargetPlatform.windows ||
                 MediaQuery.orientationOf(context) == Orientation.landscape;
-            final baseDockInset =
-                (bar
-                    ? landscapePlaybackHeight
-                    : kActiveSessionCarouselDockHeight) +
-                dockBottom +
-                6;
+            final classicPortrait =
+                !bar && AppDesignTokens.of(context).isClassicBarStyle;
+            final baseDockInset = classicPortrait
+                ? kClassicMobilePlaybackBarHeight + padding.bottom
+                : (bar
+                          ? landscapePlaybackHeight
+                          : kActiveSessionCarouselDockHeight) +
+                      dockBottom +
+                      6;
             return _RoutedMobileOverlayInset(
               baseDockInset: baseDockInset,
               hasInlineKeyboard: hasInlineKeyboard,
@@ -828,6 +839,8 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
 
     final isRaised = widget.geometry.mainDockRaised;
+    final tokens = AppDesignTokens.of(context);
+    final classicPortrait = !isLandscapeDock && tokens.isClassicBarStyle;
     const dockBorderRadius = BorderRadius.all(
       Radius.circular(kActiveSessionCarouselDockHeight / 2),
     );
@@ -837,9 +850,11 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
       i18n: i18n,
       expandedDockWidth: contentWidth,
       viewportFraction: 1,
-      retainDockPages: landscapeBar,
+      retainDockPages: landscapeBar || classicPortrait,
       presentation: landscapeBar
           ? ActiveSessionCarouselPresentation.landscapeBar
+          : classicPortrait
+          ? ActiveSessionCarouselPresentation.classicBar
           : ActiveSessionCarouselPresentation.embedded,
       isRoutedDock: true,
       onOpenSession: (sessionId, coverOrigin) {
@@ -951,6 +966,109 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
               ),
             ],
           ),
+        ),
+      );
+      return reveal(dock);
+    }
+
+    if (classicPortrait) {
+      final theme = Theme.of(context);
+      final cs = theme.colorScheme;
+      final isDark = theme.brightness == Brightness.dark;
+      final surfaceColor = appClassicBarSurfaceColor(cs, tokens);
+      final topBorder = Border(
+        top: BorderSide(color: appClassicBarBorderColor(cs, tokens)),
+      );
+      final targetHeight = kClassicMobilePlaybackBarHeight + padding.bottom;
+      final target = Rect.fromLTWH(
+        0,
+        size.height - targetHeight,
+        size.width,
+        targetHeight,
+      );
+      final source = _returnTarget(
+        localMainDockRect != null
+            ? Rect.fromLTWH(
+                0,
+                localMainDockRect.top,
+                size.width,
+                kClassicMobilePlaybackBarHeight,
+              )
+            : target,
+        size,
+      );
+      final animation = stationary
+          ? kAlwaysCompleteAnimation
+          : widget.routeAnimation ??
+                (widget.departing
+                    ? kAlwaysDismissedAnimation
+                    : kAlwaysCompleteAnimation);
+      final barChild = RepaintBoundary(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            SizedBox(
+              height: kClassicMobilePlaybackBarHeight,
+              child: carousel(),
+            ),
+            if (padding.bottom > 0) SizedBox(height: padding.bottom),
+          ],
+        ),
+      );
+      final classicSurface = tokens.barGlassEnabled
+          ? AppGlassSurface(
+              backgroundColor: surfaceColor.withValues(
+                alpha: isDark ? 0.82 : 0.86,
+              ),
+              child: DecoratedBox(
+                decoration: BoxDecoration(border: topBorder),
+                child: barChild,
+              ),
+            )
+          : DecoratedBox(
+              decoration: BoxDecoration(color: surfaceColor, border: topBorder),
+              child: barChild,
+            );
+      final dock = dockInteraction(
+        AnimatedBuilder(
+          animation: animation,
+          child: classicSurface,
+          builder: (context, child) {
+            final progress = disableAnimations
+                ? 1.0
+                : Curves.easeOutCubic.transform(
+                    _returnProgressStart > 0
+                        ? (animation.value / _returnProgressStart).clamp(
+                            0.0,
+                            1.0,
+                          )
+                        : animation.value,
+                  );
+            final top =
+                source.top + (target.top - source.top) * progress;
+            return Stack(
+              fit: StackFit.expand,
+              children: [
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  top: top,
+                  height: targetHeight,
+                  child: SizedBox.expand(
+                    key: const ValueKey<String>('routed_playback_dock_width'),
+                    child: Listener(
+                      behavior: HitTestBehavior.opaque,
+                      child: KeyedSubtree(
+                        key: const ValueKey('routed_playback_dock'),
+                        child: child!,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            );
+          },
         ),
       );
       return reveal(dock);

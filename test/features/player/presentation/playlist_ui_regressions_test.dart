@@ -1603,6 +1603,24 @@ Dialogue: 0,0:00:10.00,0:00:14.00,Default,,0,0,0,,Middle line
           38.0,
         );
 
+        final resultTile = find
+            .descendant(of: panel, matching: find.byType(ListTile))
+            .first;
+        final tileMaterial = find
+            .ancestor(of: resultTile, matching: find.byType(Material))
+            .first;
+        final tileClip = find
+            .ancestor(of: tileMaterial, matching: find.byType(ClipRect))
+            .first;
+        expect(
+          tester.getRect(tileMaterial).top,
+          greaterThanOrEqualTo(capsuleRect.bottom),
+        );
+        expect(
+          tester.getRect(tileClip).top,
+          greaterThanOrEqualTo(capsuleRect.bottom),
+        );
+
         expect(
           tester
               .widget<Text>(

@@ -1024,17 +1024,7 @@ class _TopWorkTile extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final entry = item.entry;
-    final source = ref.watch(_historySourceProvider(entry)).value;
-    final track = source?.local ?? entry.track;
-    final title =
-        source?.linked?.displayTitle(ref.watch(workNameDisplayProvider)) ??
-        (track.path.isEmpty
-            ? null
-            : ref.watch(_historyWorkTitleProvider(track)).value) ??
-        (track.groupTitle.trim().isEmpty
-            ? track.displayName
-            : track.groupTitle);
+    final title = _watchHistoryEntryTitle(ref, item.entry, i18n);
     return _ReportRankEntry(
       rank: rank,
       title: title,

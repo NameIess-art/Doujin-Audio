@@ -17,6 +17,26 @@ Color appFloatingChromeColor(ColorScheme colors) =>
         ? colors.surfaceBright
         : colors.surfaceContainerHigh;
 
+/// Docked surface color for classic rectangular title and bottom bars.
+Color appClassicBarSurfaceColor(ColorScheme colors, AppDesignTokens tokens) {
+  if (colors.brightness == Brightness.dark) {
+    return tokens.pureBlack ? Colors.black : colors.surface;
+  }
+  return colors.surface;
+}
+
+/// Hairline divider color for classic rectangular title and bottom bars.
+Color appClassicBarBorderColor(ColorScheme colors, AppDesignTokens tokens) {
+  if (tokens.highContrast) {
+    return colors.outlineVariant.withValues(alpha: tokens.standardBorderAlpha);
+  }
+  return colors.outlineVariant.withValues(
+    alpha: colors.brightness == Brightness.dark
+        ? (tokens.pureBlack ? 0.34 : 0.24)
+        : 0.36,
+  );
+}
+
 /// Modal dialogs and menus use the brightest elevated surface.
 Color appFloatingSurfaceColor(ColorScheme colors) {
   if (colors.brightness == Brightness.dark) {
@@ -302,6 +322,13 @@ abstract final class AppPageHeaderMetrics {
   static const double rowSpacing = 6;
   static const double secondRowOffset = contentHeight + rowSpacing;
   static const double expandedContentHeight = secondRowOffset + contentHeight;
+  static const double classicPrimaryRowHeightWindows = 42;
+  static const double classicPrimaryRowHeightMobile = 44;
+  static const double classicBottomRowHeight = 36;
+  static const double classicDividerThickness = 1;
+  static const double classicButtonSizeWindows = 34;
+  static const double classicButtonSizeMobile = 36;
+  static const double classicButtonSpacing = 2;
   static const EdgeInsets padding = EdgeInsets.fromLTRB(
     AppSpacing.md,
     6,
@@ -318,15 +345,45 @@ abstract final class AppPageHeaderMetrics {
   static const double toolbarHeight = 62;
   static const double expandedToolbarHeight = 88;
 
+  static double classicPrimaryRowHeightFor(TargetPlatform platform) =>
+      platform == TargetPlatform.windows
+      ? classicPrimaryRowHeightWindows
+      : classicPrimaryRowHeightMobile;
+
+  static double classicButtonSizeFor(TargetPlatform platform) =>
+      platform == TargetPlatform.windows
+      ? classicButtonSizeWindows
+      : classicButtonSizeMobile;
+
   static double headerHeight(
     BuildContext context, {
     double? contentHeight,
     double additionalHeight = 0,
-  }) =>
-      MediaQuery.paddingOf(context).top +
-      padding.vertical +
-      (contentHeight ?? AppPageHeaderMetrics.contentHeight) +
-      additionalHeight;
+  }) {
+    final tokens = AppDesignTokens.of(context);
+    if (tokens.isClassicBarStyle) {
+      final primaryHeight = classicPrimaryRowHeightFor(
+        Theme.of(context).platform,
+      );
+      final double resolvedContentHeight;
+      if (contentHeight == null ||
+          contentHeight == AppPageHeaderMetrics.contentHeight) {
+        resolvedContentHeight = primaryHeight;
+      } else if (contentHeight == expandedContentHeight) {
+        resolvedContentHeight = primaryHeight + classicBottomRowHeight;
+      } else {
+        resolvedContentHeight = contentHeight;
+      }
+      return MediaQuery.paddingOf(context).top +
+          resolvedContentHeight +
+          additionalHeight +
+          classicDividerThickness;
+    }
+    return MediaQuery.paddingOf(context).top +
+        padding.vertical +
+        (contentHeight ?? AppPageHeaderMetrics.contentHeight) +
+        additionalHeight;
+  }
 
   static double contentTopInset(
     BuildContext context, {

@@ -308,7 +308,7 @@ class SessionDetailLayout extends StatelessWidget {
     return LayoutBuilder(
       builder: (context, constraints) {
         final disableAnimations = MediaQuery.disableAnimationsOf(context);
-        const coverHorizontalInset = 16.0;
+        const coverHorizontalInset = portraitDetailPanelInset;
         final expandedCoverHeight = min(
           max(
             0.0,
@@ -563,7 +563,7 @@ class _PortraitDetailLayoutDelegate extends MultiChildLayoutDelegate {
 
     // Let the console use the remaining height above the bottom inset. Its
     // animated height leaves a shrinking viewport for the mounted subtitles.
-    const panelInset = 16.0;
+    const panelInset = portraitDetailPanelInset;
     final panel = layoutChild(
       _PortraitDetailSlot.segments,
       BoxConstraints.tightFor(

@@ -86,7 +86,7 @@ class _AsmrWorkTreeCardState extends ConsumerState<_AsmrWorkTreeCard> {
         : ref.watch(asmrPlaybackCoordinatorProvider.select((c) => c != null));
     final actionsEnabled =
         !widget.isSelectionMode && !_runningAction && playbackAvailable;
-    const cardShape = LibraryLikeCardMetrics.cardShape;
+    final cardShape = LibraryLikeCardMetrics.cardShapeOf(context);
     final isGrid = widget.displayMode == WorkLibraryDisplayMode.grid;
     final actions = LibraryLikeCardActions(
       compact: isGrid,

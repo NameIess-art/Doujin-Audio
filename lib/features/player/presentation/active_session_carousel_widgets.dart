@@ -43,8 +43,7 @@ class _ActiveSessionCard extends ConsumerWidget {
     final cardHeight = embedded ? kActiveSessionCarouselDockHeight : 56.0;
     const coverDistance = 4.0;
     final coverDimension = cardHeight - 2 * coverDistance;
-    const coverRadius = LibraryLikeCardMetrics.coverRadius;
-    final cardRadius = embedded ? cardHeight / 2 : coverRadius + coverDistance;
+    final cardRadius = embedded ? cardHeight / 2 : tokens.radiusCard;
     final cardBorderRadius = BorderRadius.circular(cardRadius);
     final contentPadding = embedded
         ? const EdgeInsets.fromLTRB(4, 4, 6, 4)
@@ -138,7 +137,6 @@ class _ActiveSessionCard extends ConsumerWidget {
                               track: currentTrack,
                               dimension: 40,
                               activeColor: activeColor,
-                              squareCover: true,
                             ),
                             const SizedBox(width: 10),
                             Expanded(
@@ -176,9 +174,7 @@ class _ActiveSessionCard extends ConsumerWidget {
                       activeColor: activeColor,
                       size: 36,
                       iconSize: 26,
-                      shape: const RoundedRectangleBorder(
-                        borderRadius: AppRadius.borderSmall,
-                      ),
+                      shape: tokens.iconButtonShape,
                       semanticLabel: i18n.tr(
                         view.error != null
                             ? 'retry_playback'
@@ -274,7 +270,7 @@ class _ActiveSessionCard extends ConsumerWidget {
           height: cardHeight,
           decoration: BoxDecoration(
             color: embedded ? Colors.transparent : floatingSurface,
-            borderRadius: BorderRadius.circular(cardRadius),
+            borderRadius: cardBorderRadius,
             border: embedded
                 ? null
                 : Border.all(
@@ -580,6 +576,9 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
         );
         final tight = constraints.maxWidth < _landscapeCompactWidth;
         final windows = Theme.of(context).platform == TargetPlatform.windows;
+        final coverBorderRadius = windows
+            ? BorderRadius.circular(LibraryLikeCardMetrics.coverRadiusOf(context))
+            : BorderRadius.circular(cover.width / 2);
         final gap = tight ? 4.0 : (windows ? _windowsBarInset : 10.0);
         final fullWidth = windows ? _windowsControlsWidth : 192.0;
         final controlsWidth = tight && windows ? 140.0 : fullWidth;
@@ -603,21 +602,13 @@ class _LandscapePlaybackCardState extends ConsumerState<_LandscapePlaybackCard>
                     Positioned.fill(
                       child: Material(
                         type: MaterialType.transparency,
-                        borderRadius: windows
-                            ? BorderRadius.circular(
-                                LibraryLikeCardMetrics.coverRadius,
-                              )
-                            : BorderRadius.circular(cover.width / 2),
+                        borderRadius: coverBorderRadius,
                         clipBehavior: Clip.antiAlias,
                         child: AppEntryInkWell(
                           key: ValueKey<String>(
                             'active_session_cover_ink_${session.id}',
                           ),
-                          borderRadius: windows
-                              ? BorderRadius.circular(
-                                  LibraryLikeCardMetrics.coverRadius,
-                                )
-                              : BorderRadius.circular(cover.width / 2),
+                          borderRadius: coverBorderRadius,
                           onTap: () => widget.onOpen(context),
                         ),
                       ),
@@ -922,7 +913,7 @@ class _ActiveSessionPlayPauseButton extends StatelessWidget {
       style: appCompactIconButtonStyle(
         size: size,
         iconSize: iconSize,
-        shape: shape ?? const CircleBorder(),
+        shape: shape,
         foregroundColor: showPauseIcon ? activeColor : cs.onSurface,
       ),
       icon: AppPlaybackIconTransition(
@@ -1090,7 +1081,6 @@ class _ActiveSessionCover extends ConsumerStatefulWidget {
     this.dimension,
     this.activeColor,
     this.landscapeBuilder,
-    this.squareCover = false,
   });
 
   final Widget Function(Widget artwork)? landscapeBuilder;
@@ -1100,7 +1090,6 @@ class _ActiveSessionCover extends ConsumerStatefulWidget {
 
   final double? dimension;
   final Color? activeColor;
-  final bool squareCover;
 
   @override
   ConsumerState<_ActiveSessionCover> createState() =>
@@ -1200,11 +1189,11 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     final effectiveColor = widget.activeColor ?? cs.primary;
     final d = widget.dimension ?? 48.0;
     final landscapeBuilder = widget.landscapeBuilder;
-    final radius = widget.squareCover
-        ? 6.0
-        : landscapeBuilder == null
-        ? coverProgressInnerDimension(d) / 2
-        : LibraryLikeCardMetrics.coverRadius;
+    final windowsBar =
+        landscapeBuilder != null && theme.platform == TargetPlatform.windows;
+    final radius = windowsBar
+        ? LibraryLikeCardMetrics.coverRadiusOf(context)
+        : coverProgressInnerDimension(d) / 2;
     final resolution = ref.watch(coverImageResolutionProvider);
     final initialPath = library.resolvedPlaybackCoverPathForTrack(widget.track);
     final trackPath = widget.session.currentTrackPath;
@@ -1274,7 +1263,7 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
     final thumbnail = SizedBox.square(
       key: ValueKey<String>('active_session_cover_${widget.session.id}'),
       dimension: d,
-      child: landscapeBuilder != null || widget.squareCover
+      child: windowsBar
           ? artwork
           : SessionCoverProgressRing(
               session: widget.session,

@@ -535,8 +535,10 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
                     ),
                     minVerticalPadding:
                         AppControlMetrics.modalTileMinVerticalPadding,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.borderCard,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusCard,
+                      ),
                     ),
                     child: Column(
                       children: [
@@ -960,7 +962,9 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
       ),
       codeblockDecoration: BoxDecoration(
         color: cs.surfaceContainerHighest,
-        borderRadius: AppRadius.borderSmall,
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusSmall,
+        ),
       ),
     );
     final mediaPadding = MediaQuery.paddingOf(context);
@@ -1042,14 +1046,10 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     AppLanguageProvider i18n,
   ) {
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
     final switcherInset = HeaderFloatingSurface.innerInsetOf(context);
     final innerSize = AppPageHeaderMetrics.buttonSize - switcherInset * 2;
-    final classicControlShape = RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
-    );
-    final buttonShape = isClassic ? classicControlShape : const CircleBorder();
-    final labelShape = isClassic ? classicControlShape : const StadiumBorder();
+    final buttonShape = tokens.iconButtonShape;
+    final labelShape = tokens.buttonShape;
     return HeaderFloatingSurface(
       followBarGlass: true,
       padding: EdgeInsets.symmetric(horizontal: switcherInset),

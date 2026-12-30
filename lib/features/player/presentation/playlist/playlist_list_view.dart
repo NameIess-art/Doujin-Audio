@@ -736,6 +736,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
     bool pinnedOf(BuildContext context) =>
         PlaylistPinnedScope.maybeIsPinnedOf(context, sessionId) ?? isPinned;
 
+    final rowShape = playlistRowShapeOf(context);
     final cardBody = MarqueePauseScope(
       isPaused: false,
       hoverToRun: defaultTargetPlatform == TargetPlatform.windows,
@@ -746,11 +747,11 @@ class PlaylistSessionCardFrame extends StatelessWidget {
               ? ValueKey<String>('playback_queue_row_surface_$sessionId')
               : null,
           type: MaterialType.card,
-          shape: playlistRowShape,
+          shape: rowShape,
           color: Colors.transparent,
           shadowColor: Colors.transparent,
           child: AppEntryInkWell(
-            customBorder: playlistRowShape,
+            customBorder: rowShape,
             excludeFromSemantics: true,
             lightweight: true,
             onTap: () {
@@ -856,7 +857,7 @@ class PlaylistSessionCardFrame extends StatelessWidget {
             buildMenu: buildItemMenu == null
                 ? null
                 : () => buildItemMenu!(pinned),
-            shape: playlistRowShape,
+            shape: rowShape,
             swipeEnabled: false,
             leadingSwipeEnabled: false,
             closedColor: closedColor ?? cs.surface,

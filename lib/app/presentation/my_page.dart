@@ -1630,7 +1630,7 @@ class _PersonalWorkTile extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     return UnifiedContextMenuRegion(
-      shape: LibraryLikeCardMetrics.cardShape,
+      shape: LibraryLikeCardMetrics.cardShapeOf(context),
       enabled: !selecting && work.available,
       buildEntries: () => _sourceActions(context, ref),
       child: CollectionWorkTile(
@@ -1707,8 +1707,9 @@ class _ListeningOverview extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     if (_skeleton) {
-      return const Column(
-        key: ValueKey('listening-overview'),
+      final microRadius = AppDesignTokens.of(context).radiusMicro;
+      return Column(
+        key: const ValueKey('listening-overview'),
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         spacing: AppSpacing.xs,
@@ -1720,12 +1721,12 @@ class _ListeningOverview extends ConsumerWidget {
               ShimmerContainer(
                 width: 48,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
               ShimmerContainer(
                 width: 56,
                 height: 16,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),
@@ -1736,12 +1737,12 @@ class _ListeningOverview extends ConsumerWidget {
               ShimmerContainer(
                 width: 48,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
               ShimmerContainer(
                 width: 52,
                 height: 16,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),
@@ -1752,12 +1753,12 @@ class _ListeningOverview extends ConsumerWidget {
               ShimmerContainer(
                 width: 60,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
               ShimmerContainer(
                 width: 32,
                 height: 16,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),
@@ -1768,12 +1769,12 @@ class _ListeningOverview extends ConsumerWidget {
               ShimmerContainer(
                 width: 60,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
               ShimmerContainer(
                 width: 44,
                 height: 16,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),

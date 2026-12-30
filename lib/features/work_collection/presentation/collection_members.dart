@@ -212,7 +212,7 @@ class _MembersState extends ConsumerState<_Members> {
         remove: () => _remove([work]),
       ),
       enabled: !selecting,
-      shape: LibraryLikeCardMetrics.cardShape,
+      shape: LibraryLikeCardMetrics.cardShapeOf(context),
       skipTraversal: true,
       child: CollectionWorkTile(
         work: work,
@@ -399,7 +399,7 @@ class _MembersState extends ConsumerState<_Members> {
     );
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final memberActions = isWindows
         ? HeaderActionPill(
             children: [
@@ -458,13 +458,7 @@ class _MembersState extends ConsumerState<_Members> {
                               )
                             : AppPageHeaderMetrics.buttonSize -
                                   HeaderFloatingButton.highlightInset * 2,
-                        shape: isClassic
-                            ? RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(
-                                  tokens.classicRadiusControl,
-                                ),
-                              )
-                            : const CircleBorder(),
+                        shape: tokens.iconButtonShape,
                         foregroundColor: cs.onSurface,
                       ),
                       appPressedTint(cs),

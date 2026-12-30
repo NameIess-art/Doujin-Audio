@@ -635,7 +635,9 @@ class _FieldStatusState extends State<_FieldStatus> {
               child: Material(
                 type: MaterialType.transparency,
                 child: AppEntryInkWell(
-                  borderRadius: AppRadius.borderCard,
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCard,
+                  ),
                   onTap: () => setState(() => _expanded = !_expanded),
                   child: ConstrainedBox(
                     constraints: BoxConstraints(

@@ -799,44 +799,109 @@ void main() {
     );
   });
 
-  test('bar style preference persists, lerps, and rolls back on failure', () async {
-    SharedPreferences.setMockInitialValues(const <String, Object>{});
-    await AppPreferences.init();
-    final provider = ThemeProvider();
-    addTearDown(provider.dispose);
+  test(
+    'modular shape settings persist, migrate legacy barStyle, lerp, reset, and roll back on failure',
+    () async {
+      SharedPreferences.setMockInitialValues(const <String, Object>{
+        'barStyle': 'classic',
+      });
+      await AppPreferences.init();
+      final migrated = ThemeProvider();
+      addTearDown(migrated.dispose);
+      expect(migrated.shapeSettings, AppShapeSettings.classicSoft);
+      expect(migrated.headerBarStyle, AppBarStyle.classic);
+      expect(migrated.menuBarStyle, AppBarStyle.classic);
+      expect(migrated.cardRadiusLevel, 1);
+      expect(migrated.coverRadiusLevel, 1);
+      expect(migrated.inputRadiusLevel, 1);
+      expect(migrated.overlayRadiusLevel, 1);
+      expect(migrated.toastRadiusLevel, 1);
+      expect(migrated.buttonRadiusLevel, 3);
+      expect(migrated.iconButtonRadiusLevel, 3);
+      expect(migrated.badgeRadiusLevel, 3);
 
-    expect(provider.barStyle, AppBarStyle.capsule);
-    expect(
-      provider.lightTheme.extension<AppDesignTokens>()!.isClassicBarStyle,
-      isFalse,
-    );
+      SharedPreferences.setMockInitialValues(const <String, Object>{});
+      await AppPreferences.init();
+      final provider = ThemeProvider();
+      addTearDown(provider.dispose);
 
-    expect(await provider.setBarStyle(AppBarStyle.classic), isTrue);
-    final preferences = await SharedPreferences.getInstance();
-    expect(preferences.getString('barStyle'), 'classic');
+      expect(provider.shapeSettings, AppShapeSettings.defaults);
+      expect(provider.hasCustomShapeSettings, isFalse);
+      final defaultTokens = provider.lightTheme.extension<AppDesignTokens>()!;
+      expect(defaultTokens.isClassicHeaderBarStyle, isFalse);
+      expect(defaultTokens.isClassicMenuBarStyle, isFalse);
 
-    final restored = ThemeProvider();
-    addTearDown(restored.dispose);
-    expect(restored.barStyle, AppBarStyle.classic);
-    for (final theme in [restored.lightTheme, restored.darkTheme]) {
-      final tokens = theme.extension<AppDesignTokens>()!;
-      expect(tokens.barStyle, AppBarStyle.classic);
-      expect(tokens.isClassicBarStyle, isTrue);
-      final capsule = tokens.copyWith(barStyle: AppBarStyle.capsule);
-      expect(tokens.lerp(capsule, 0.49).barStyle, AppBarStyle.classic);
-      expect(tokens.lerp(capsule, 0.5).barStyle, AppBarStyle.capsule);
-    }
+      expect(await provider.setHeaderBarStyle(AppBarStyle.classic), isTrue);
+      expect(await provider.setMenuBarStyle(AppBarStyle.capsule), isTrue);
+      expect(await provider.setButtonRadiusLevel(1), isTrue);
+      expect(await provider.setIconButtonRadiusLevel(2), isTrue);
+      expect(await provider.setBadgeRadiusLevel(0), isTrue);
+      expect(await provider.setInputRadiusLevel(3), isTrue);
+      expect(await provider.setCardRadiusLevel(0), isTrue);
+      expect(await provider.setCoverRadiusLevel(3), isTrue);
+      expect(await provider.setOverlayRadiusLevel(3), isTrue);
+      expect(await provider.setToastRadiusLevel(1), isTrue);
 
-    expect(await provider.setBarStyle(AppBarStyle.capsule), isTrue);
-    expect(preferences.getString('barStyle'), 'capsule');
-    await restored.reloadPersistedState();
-    expect(restored.barStyle, AppBarStyle.capsule);
+      final preferences = await SharedPreferences.getInstance();
+      expect(preferences.getString('headerBarStyle'), 'classic');
+      expect(preferences.getInt('buttonRadiusLevel'), 1);
+      expect(preferences.getInt('iconButtonRadiusLevel'), 2);
+      expect(preferences.getInt('badgeRadiusLevel'), 0);
+      expect(preferences.getInt('inputRadiusLevel'), 3);
+      expect(preferences.getInt('cardRadiusLevel'), 0);
+      expect(preferences.getInt('coverRadiusLevel'), 3);
+      expect(preferences.getInt('overlayRadiusLevel'), 3);
+      expect(preferences.getInt('toastRadiusLevel'), 1);
 
-    final failing = ThemeProvider(preferenceWriter: (_, _) async => false);
-    addTearDown(failing.dispose);
-    expect(await failing.setBarStyle(AppBarStyle.classic), isFalse);
-    expect(failing.barStyle, AppBarStyle.capsule);
-  });
+      final restored = ThemeProvider();
+      addTearDown(restored.dispose);
+      expect(restored.headerBarStyle, AppBarStyle.classic);
+      expect(restored.menuBarStyle, AppBarStyle.capsule);
+      expect(restored.buttonRadiusLevel, 1);
+      expect(restored.iconButtonRadiusLevel, 2);
+      expect(restored.badgeRadiusLevel, 0);
+      expect(restored.inputRadiusLevel, 3);
+      expect(restored.cardRadiusLevel, 0);
+      expect(restored.coverRadiusLevel, 3);
+      expect(restored.overlayRadiusLevel, 3);
+      expect(restored.toastRadiusLevel, 1);
+      expect(restored.hasCustomShapeSettings, isTrue);
+
+      for (final theme in [restored.lightTheme, restored.darkTheme]) {
+        final tokens = theme.extension<AppDesignTokens>()!;
+        expect(tokens.isClassicHeaderBarStyle, isTrue);
+        expect(tokens.isClassicMenuBarStyle, isFalse);
+        expect(tokens.radiusCard, 6.0);
+        expect(tokens.coverRadius, 12.0);
+        expect(tokens.radiusControl, 16.0);
+        expect(tokens.radiusOverlay, 26.0);
+        expect(tokens.toastRadius, 10.0);
+        expect(tokens.badgeRadius, 4.0);
+        expect(
+          tokens.buttonShape,
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.0)),
+        );
+        expect(
+          tokens.iconButtonShape,
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+        );
+        final capsule = tokens.copyWith(shapeSettings: AppShapeSettings.defaults);
+        expect(tokens.lerp(capsule, 0.49).headerBarStyle, AppBarStyle.classic);
+        expect(tokens.lerp(capsule, 0.5).headerBarStyle, AppBarStyle.capsule);
+      }
+
+      expect(await provider.resetShapeSettings(), isTrue);
+      await restored.reloadPersistedState();
+      expect(restored.shapeSettings, AppShapeSettings.defaults);
+
+      final failing = ThemeProvider(preferenceWriter: (_, _) async => false);
+      addTearDown(failing.dispose);
+      expect(await failing.setHeaderBarStyle(AppBarStyle.classic), isFalse);
+      expect(failing.headerBarStyle, AppBarStyle.capsule);
+      expect(await failing.setShapeSettings(AppShapeSettings.classicCrisp), isFalse);
+      expect(failing.shapeSettings, AppShapeSettings.defaults);
+    },
+  );
 
   test(
     'an older failed bar glass write keeps the latest optimistic value',
@@ -973,15 +1038,50 @@ void main() {
       ],
       <double>[4, 6, 8, 10, 12, 16, 20],
     );
+    final classicTokens = AppDesignTokens.light.copyWith(
+      shapeSettings: AppShapeSettings.classicSoft,
+    );
     expect(
       <double>[
-        AppDesignTokens.light.classicRadiusMicro,
-        AppDesignTokens.light.classicRadiusControl,
-        AppDesignTokens.light.classicRadiusField,
-        AppDesignTokens.light.classicRadiusSurface,
+        classicTokens.radiusMicro,
+        classicTokens.radiusCompact,
+        classicTokens.radiusSmall,
+        classicTokens.radiusControl,
+        classicTokens.radiusCard,
+        classicTokens.radiusSection,
+        classicTokens.radiusOverlay,
+        classicTokens.radiusCapsule,
+      ],
+      <double>[4, 6, 6, 8, 10, 12, 16, 999],
+    );
+    expect(
+      <double>[
+        classicTokens.classicRadiusMicro,
+        classicTokens.classicRadiusControl,
+        classicTokens.classicRadiusField,
+        classicTokens.classicRadiusSurface,
       ],
       <double>[4, 6, 8, 10],
     );
+    final overriddenClassic = AppDesignTokens.light.copyWith(
+      shapeSettings: AppShapeSettings.classicSoft,
+      radiusCard: 9,
+    );
+    expect(overriddenClassic.radiusCard, 9);
+    expect(overriddenClassic.radiusControl, 8);
+    final backToCapsule = classicTokens.copyWith(
+      shapeSettings: AppShapeSettings.defaults,
+    );
+    expect(backToCapsule.radiusCard, 12);
+    expect(backToCapsule.radiusOverlay, 20);
+    final midpoint = classicTokens.lerp(AppDesignTokens.light, 0.5);
+    expect(midpoint.radiusMicro, closeTo(4.0, 1e-6));
+    expect(midpoint.radiusCompact, closeTo(6.0, 1e-6));
+    expect(midpoint.radiusSmall, closeTo(7.0, 1e-6));
+    expect(midpoint.radiusControl, closeTo(9.0, 1e-6));
+    expect(midpoint.radiusCard, closeTo(11.0, 1e-6));
+    expect(midpoint.radiusSection, closeTo(14.0, 1e-6));
+    expect(midpoint.radiusOverlay, closeTo(18.0, 1e-6));
     final customCompact = AppDesignTokens.light.copyWith(radiusCompact: 5);
     expect(customCompact.radiusCompact, 5);
     expect(customCompact.classicRadiusControl, 5);

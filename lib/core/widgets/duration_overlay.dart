@@ -25,13 +25,14 @@ class CoverOverlayLabel extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
     final highContrast =
         WorkCardThemeScope.maybeOf(context)?.highContrast ??
-        AppDesignTokens.of(context).highContrast;
+        tokens.highContrast;
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: highContrast ? 0.9 : 0.68),
-        borderRadius: BorderRadius.circular(AppRadius.micro),
+        borderRadius: BorderRadius.circular(tokens.radiusMicro),
         border: Border.all(
           color: Colors.white.withValues(alpha: highContrast ? 0.45 : 0.14),
           width: 0,

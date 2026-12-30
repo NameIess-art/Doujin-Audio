@@ -166,8 +166,8 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
     final loopActive = selected != null && selected.id == widget.loopSegmentId;
     const pageTopInset = 12.0;
     final panelRadius = BorderRadius.only(
-      topLeft: SegmentPanelPageHeader._corner,
-      topRight: SegmentPanelPageHeader._corner,
+      topLeft: SegmentPanelPageHeader._corner(tokens),
+      topRight: SegmentPanelPageHeader._corner(tokens),
       bottomLeft: Radius.circular(tokens.radiusSection),
       bottomRight: Radius.circular(tokens.radiusSection),
     );
@@ -420,7 +420,7 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
                             return Center(
                               key: ValueKey(label.id),
                               child: UnifiedContextMenuRegion(
-                                shape: const StadiumBorder(),
+                                shape: AppDesignTokens.of(context).buttonShape,
                                 skipTraversal: true,
                                 openOnAndroidLongPress: true,
                                 buildEntries: () =>
@@ -566,8 +566,9 @@ class _TimeSegmentPanelState extends State<TimeSegmentPanel> {
 }
 
 class SegmentPanelPageHeader extends StatelessWidget {
-  // The flush 38 px tab strip and the panel share the same semicircular edge.
-  static const _corner = Radius.circular(AppRadius.dialog - 1);
+  static const _height = 38.0;
+  static Radius _corner(AppDesignTokens tokens) =>
+      Radius.circular(tokens.radiusOverlay - 1);
 
   const SegmentPanelPageHeader({
     super.key,
@@ -586,16 +587,16 @@ class SegmentPanelPageHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final corner = _corner(AppDesignTokens.of(context));
     return SizedBox(
-      height: _corner.y * 2,
+      height: _height,
       child: Material(
         type: MaterialType.transparency,
         child: Row(
           children: [
             Expanded(
-              // Scrolled tabs end in a semicircle instead of a flat cut.
               child: ClipRRect(
-                borderRadius: const BorderRadius.horizontal(right: _corner),
+                borderRadius: BorderRadius.horizontal(right: corner),
                 child: SegmentedCategoryPillStrip<int>(
                   items: List<int>.generate(labels.length, (index) => index),
                   selected: pageIndex,
@@ -664,7 +665,7 @@ class TimeSegmentChip extends StatelessWidget {
           background: color.withValues(alpha: selected ? 0.34 : 0.2),
         ),
         label: Text(label.name),
-        shape: const StadiumBorder(),
+        shape: AppDesignTokens.of(context).buttonShape,
       ),
     );
   }

@@ -127,19 +127,21 @@ void main() {
               matching: find.byIcon(Icons.push_pin_rounded),
             );
             if (pin) {
+              final pinLabel = fixture.languageProvider.tr('pin_to_top');
               if (platform == TargetPlatform.android) {
                 await tester.longPress(moved);
                 await pumpAndSettleWithAsync(tester);
+                final byText = find.text(pinLabel);
                 await tester.tap(
-                  find.byTooltip(fixture.languageProvider.tr('pin_to_top')),
+                  byText.evaluate().isNotEmpty
+                      ? byText
+                      : find.byTooltip(pinLabel),
                 );
                 await tester.pump();
               } else {
                 await tester.tap(moved, buttons: 2);
                 await pumpAndSettleWithAsync(tester);
-                await tester.tap(
-                  find.text(fixture.languageProvider.tr('pin_to_top')),
-                );
+                await tester.tap(find.text(pinLabel));
               }
             } else if (libraryPage) {
               library.addOrReplaceTracks(

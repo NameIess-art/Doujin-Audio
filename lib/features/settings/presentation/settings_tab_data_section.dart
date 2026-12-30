@@ -64,7 +64,9 @@ List<_SettingsSectionCard> _buildSettingsDataSection({
             final enabled = !cacheOperation.isBusy;
             final disabledColor = cs.onSurface.withValues(alpha: 0.38);
             return AppEntryInkWell(
-              borderRadius: AppRadius.borderCard,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
               onTap: enabled ? onClearApplicationCache : null,
               child: ListTile(
                 enabled: enabled,

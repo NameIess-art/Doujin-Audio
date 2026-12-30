@@ -390,7 +390,7 @@ class PermissionStatusBadge extends StatelessWidget {
         key: const ValueKey('permission_status_badge_content'),
         decoration: ShapeDecoration(
           color: backgroundColor,
-          shape: StadiumBorder(
+          shape: AppDesignTokens.of(context).badgeShape.copyWith(
             side: tokens.highContrast || tokens.pureBlack
                 ? BorderSide(color: appOverlayBorderColor(cs, tokens))
                 : BorderSide.none,
@@ -445,7 +445,7 @@ class _PermissionStatusPlaceholder extends StatelessWidget {
           padding: AppControlMetrics.chipPadding,
           decoration: BoxDecoration(
             color: baseColor,
-            borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+            borderRadius: BorderRadius.circular(tokens.badgeRadius),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,

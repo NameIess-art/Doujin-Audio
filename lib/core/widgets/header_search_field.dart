@@ -75,7 +75,7 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final clearSize = isClassic
         ? AppSearchCapsule.classicHeight
         : AppPageHeaderMetrics.buttonSize;

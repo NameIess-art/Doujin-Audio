@@ -143,7 +143,7 @@ class _UnifiedDropdownButtonState<T> extends State<UnifiedDropdownButton<T>> {
             dropdownColor: appFloatingSurfaceColor(
               Theme.of(context).colorScheme,
             ),
-            borderRadius: AppRadius.borderMedium,
+            borderRadius: _dropdownOverlayBorderRadius(context),
           ),
         ),
       ),
@@ -254,7 +254,7 @@ class _UnifiedDropdownButtonFormFieldState<T>
             dropdownColor: appFloatingSurfaceColor(
               Theme.of(context).colorScheme,
             ),
-            borderRadius: AppRadius.borderMedium,
+            borderRadius: _dropdownOverlayBorderRadius(context),
           ),
         );
       },
@@ -375,7 +375,9 @@ class _UnifiedDropdownPointerShell extends StatelessWidget {
                     ),
               curve: Curves.easeOutCubic,
               decoration: BoxDecoration(
-                borderRadius: AppRadius.borderMedium,
+                borderRadius: BorderRadius.circular(
+                  AppDesignTokens.of(context).radiusControl,
+                ),
                 color: appSurfaceHighlight(
                   theme.colorScheme,
                   Colors.transparent,
@@ -455,11 +457,13 @@ class _DropdownBackdropTheme extends InheritedTheme {
         if (onOpen case final notify?) {
           WidgetsBinding.instance.addPostFrameCallback((_) => notify(route));
         }
+        final tokens = AppDesignTokens.of(context);
         final borderColor = appOverlayBorderColor(
           Theme.of(context).colorScheme,
-          AppDesignTokens.of(context),
+          tokens,
           elevated: true,
         );
+        final overlayRadius = _dropdownOverlayBorderRadius(context);
         return AnimatedBuilder(
           animation: animation,
           child: child,
@@ -472,7 +476,7 @@ class _DropdownBackdropTheme extends InheritedTheme {
             return DecoratedBox(
               position: DecorationPosition.foreground,
               decoration: BoxDecoration(
-                borderRadius: AppRadius.borderMedium,
+                borderRadius: overlayRadius,
                 border: Border.all(
                   color: borderColor.withValues(alpha: borderColor.a * opacity),
                 ),
@@ -490,3 +494,6 @@ class _DropdownBackdropTheme extends InheritedTheme {
   bool updateShouldNotify(_DropdownBackdropTheme oldWidget) =>
       oldWidget.onOpen != onOpen;
 }
+
+BorderRadius _dropdownOverlayBorderRadius(BuildContext context) =>
+    BorderRadius.circular(AppDesignTokens.of(context).radiusControl);

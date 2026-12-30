@@ -84,15 +84,20 @@ Future<String?> _chooseArchiveDestination(
             for (var i = 0; i < watchedLibraries.length; i++) ...[
               if (i > 0) const SizedBox(height: AppSpacing.xxs),
               AppEntryInkWell(
-                borderRadius: AppRadius.borderCard,
-                onTap: () => Navigator.of(dialogContext).pop(watchedLibraries[i]),
+                borderRadius: BorderRadius.circular(
+                  AppDesignTokens.of(context).radiusCard,
+                ),
+                onTap: () =>
+                    Navigator.of(dialogContext).pop(watchedLibraries[i]),
                 child: ListTile(
                   contentPadding: AppControlMetrics.modalTilePadding,
                   minTileHeight: AppControlMetrics.modalTileMinHeight(
                     tilePlatform,
                   ),
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AppRadius.borderCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCard,
+                    ),
                   ),
                   leading: Icon(Icons.folder_rounded, color: cs.primary),
                   title: Text(
@@ -110,7 +115,9 @@ Future<String?> _chooseArchiveDestination(
             ],
             const SizedBox(height: AppSpacing.xxs),
             AppEntryInkWell(
-              borderRadius: AppRadius.borderCard,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
               onTap: () =>
                   Navigator.of(dialogContext).pop(_chooseOtherFolderSentinel),
               child: ListTile(
@@ -118,8 +125,10 @@ Future<String?> _chooseArchiveDestination(
                 minTileHeight: AppControlMetrics.modalTileMinHeight(
                   tilePlatform,
                 ),
-                shape: const RoundedRectangleBorder(
-                  borderRadius: AppRadius.borderCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCard,
+                  ),
                 ),
                 leading: Icon(
                   Icons.create_new_folder_rounded,

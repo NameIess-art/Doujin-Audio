@@ -200,7 +200,7 @@ class _AsmrWorkCoverState extends ConsumerState<AsmrWorkCover> {
                   showBorder: true,
                   borderColor: borderColor,
                   borderRadius: BorderRadius.circular(
-                    LibraryLikeCardMetrics.coverRadius,
+                    LibraryLikeCardMetrics.coverRadiusOf(context),
                   ),
                   child: Stack(
                     children: [

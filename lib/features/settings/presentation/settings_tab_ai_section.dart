@@ -797,8 +797,10 @@ class _AiSettingsControlsState extends ConsumerState<_AiSettingsControls> {
                   SwitchListTile(
                     key: const ValueKey('translation_fallback_google_switch'),
                     contentPadding: AppControlMetrics.modalTilePadding,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.borderCard,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusCard,
+                      ),
                     ),
                     title: Text(i18n.tr('translation_fallback_google')),
                     value: _fallbackToGoogle,

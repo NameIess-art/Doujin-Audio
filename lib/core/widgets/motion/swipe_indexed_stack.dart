@@ -866,7 +866,7 @@ class _AppFadeThroughIndexedStackState extends State<AppFadeThroughIndexedStack>
         child: RepaintBoundary(key: _pageKeys[index], child: page),
       );
     }
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final isClassic = AppDesignTokens.of(context).isClassicHeaderBarStyle;
     final animation = preparing
         ? const AlwaysStoppedAnimation<double>(0)
         : outgoing || incoming

@@ -1,16 +1,17 @@
 import 'dart:async';
 
-import '../../../../core/widgets/app_transitions.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../app/localization/app_language_provider.dart';
-import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/presentation/app_presentation_providers.dart';
+import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/ui/app_design_tokens.dart';
 import '../../../../core/widgets/app_bottom_sheet.dart';
 import '../../../../core/widgets/app_dialog.dart';
 import '../../../../core/widgets/app_feedback.dart';
+import '../../../../core/widgets/app_transitions.dart';
 import '../../../../core/widgets/interaction_effects.dart';
 import '../../../../core/widgets/windows_smooth_scroll_controller.dart';
 import '../../application/playback_facade.dart';
@@ -448,6 +449,7 @@ class SessionLoopModeButton extends ConsumerWidget {
       padding: EdgeInsets.zero,
       tooltip: tooltipBuilder == null ? tooltip : null,
       style: playbackSecondaryControlButtonStyle(
+        tokens: AppDesignTokens.of(context),
         foregroundColor: sessionDetailForeground(
           Theme.of(context).colorScheme,
           SessionDetailForegroundLevel.muted,

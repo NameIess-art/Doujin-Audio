@@ -794,7 +794,7 @@ void main() {
       tester.getTopLeft(
         find.byKey(const ValueKey<String>('app_search_field_shell')),
       ),
-      const Offset(16, 6),
+      const Offset(12, 6),
     );
     for (final transitionType in [
       SlideTransition,

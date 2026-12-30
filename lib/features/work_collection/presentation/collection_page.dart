@@ -489,7 +489,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
 
     final isSelectionSelected = _selectedGroups.contains(g.id);
     final card = UnifiedContextMenuRegion(
-      shape: LibraryLikeCardMetrics.cardShape,
+      shape: LibraryLikeCardMetrics.cardShapeOf(context),
       buildEntries: () => _groupActions([g]),
       enabled: _selectedGroups.isEmpty,
       skipTraversal: true,
@@ -1114,7 +1114,9 @@ class _GroupArt extends StatelessWidget {
       child: CoverArtworkFrame(
         showShadow: false,
         showBorder: true,
-        borderRadius: BorderRadius.circular(LibraryLikeCardMetrics.coverRadius),
+        borderRadius: BorderRadius.circular(
+          LibraryLikeCardMetrics.coverRadiusOf(context),
+        ),
         child: switch (covers.length) {
           0 => ColoredBox(
             color: cs.primaryContainer,

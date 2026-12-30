@@ -155,7 +155,7 @@ class AppUpdateFlow {
                 decoration: BoxDecoration(
                   color: cs.surfaceContainerHighest,
                   borderRadius: BorderRadius.circular(
-                    AppDesignTokens.of(dialogContext).radiusCapsule,
+                    AppDesignTokens.of(dialogContext).badgeRadius,
                   ),
                 ),
                 child: Padding(

@@ -1185,7 +1185,7 @@ class _LibraryTabState extends ConsumerState<LibraryTab>
                                       }));
                           final isClassic = AppDesignTokens.of(
                             context,
-                          ).isClassicBarStyle;
+                          ).isClassicHeaderBarStyle;
                           final isWindows =
                               Theme.of(context).platform ==
                               TargetPlatform.windows;

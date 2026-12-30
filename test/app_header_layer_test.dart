@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:ui' as ui;
 
 import 'package:doujin_audio/app/theme/app_design_tokens.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
@@ -522,11 +523,16 @@ void main() {
         var headerPaints = 0;
         final backdrop = showFadeMask
             ? const ColoredBox(color: Colors.blue)
-            : const Row(
+            : Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SizedBox(width: 35, child: ColoredBox(color: Colors.black)),
-                  Expanded(child: ColoredBox(color: Colors.white)),
+                  SizedBox(
+                    width:
+                        AppPageHeaderMetrics.padding.left +
+                        AppPageHeaderMetrics.buttonSize / 2,
+                    child: const ColoredBox(color: Colors.black),
+                  ),
+                  const Expanded(child: ColoredBox(color: Colors.white)),
                 ],
               );
         await tester.pumpWidget(

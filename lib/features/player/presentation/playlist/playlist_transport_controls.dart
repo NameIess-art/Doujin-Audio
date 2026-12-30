@@ -453,6 +453,7 @@ class _PrimaryPlaybackControlsState
                   primaryColor,
                   enabled: enabled,
                   compactShadow: widget.dock,
+                  buttonSize: playButtonSize,
                 ).copyWith(boxShadow: widget.flatPlayButton ? const [] : null),
                 child: AppPlaybackTooltip(
                   message: playPauseLabel,
@@ -466,7 +467,12 @@ class _PrimaryPlaybackControlsState
                     ),
                     padding: EdgeInsets.zero,
                     style: appTransportIconButtonStyle(
-                      const ButtonStyle(
+                      ButtonStyle(
+                        shape: WidgetStatePropertyAll(
+                          AppDesignTokens.of(
+                            context,
+                          ).iconButtonShapeFor(playButtonSize),
+                        ),
                         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
                     ),
@@ -693,7 +699,9 @@ class _PlaybackSecondaryControlsState
                 tooltipTheme.decoration ??
                 BoxDecoration(
                   color: cs.inverseSurface.withValues(alpha: 0.92),
-                  borderRadius: AppRadius.borderMicro,
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusMicro,
+                  ),
                 ),
             child: Center(
               widthFactor: 1,
@@ -839,6 +847,7 @@ class _PlaybackSecondaryControlsState
                             children: [
                               for (final button in verticalButtons)
                                 _buildSecondaryControlSlot(
+                                  context,
                                   button,
                                   axis: Axis.vertical,
                                 ),
@@ -849,6 +858,7 @@ class _PlaybackSecondaryControlsState
                 ),
               ),
               _buildSecondaryControlSlot(
+                context,
                 MouseRegion(
                   onEnter: (event) {
                     if (event.kind == PointerDeviceKind.mouse &&
@@ -909,7 +919,7 @@ class _PlaybackSecondaryControlsState
                 mainAxisAlignment: MainAxisAlignment.center,
                 children: [
                   for (final button in buttons)
-                    _buildSecondaryControlSlot(button),
+                    _buildSecondaryControlSlot(context, button),
                 ],
               ),
             ),
@@ -999,9 +1009,8 @@ class PlaybackSecondaryControlSurface extends StatelessWidget {
         ? cs.surfaceBright
         : cs.surfaceContainerHigh;
     final glassEnabled = tokens.barGlassEnabled;
-    const capsuleThickness = height;
-    const borderRadius = BorderRadius.all(
-      Radius.circular(capsuleThickness / 2),
+    final borderRadius = BorderRadius.circular(
+      tokens.secondaryControlBarRadius(height),
     );
     final borderedChild = DecoratedBox(
       decoration: BoxDecoration(
@@ -1030,8 +1039,8 @@ class PlaybackSecondaryControlSurface extends StatelessWidget {
           )
         : buildSurface(glassEnabled);
     return axis == Axis.horizontal
-        ? SizedBox(height: capsuleThickness, child: surface)
-        : SizedBox(width: capsuleThickness, child: surface);
+        ? SizedBox(height: height, child: surface)
+        : SizedBox(width: height, child: surface);
   }
 }
 
@@ -1283,6 +1292,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
           ),
         );
         final muteSlot = _buildSecondaryControlSlot(
+          context,
           _SecondaryControlButton(
             buttonKey: const ValueKey('session_volume_mute_button'),
             axis: widget.axis,
@@ -1300,6 +1310,7 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
         final backSlot = widget.onBack == null
             ? null
             : _buildSecondaryControlSlot(
+                context,
                 _SecondaryControlButton(
                   buttonKey: const ValueKey('session_volume_exit_button'),
                   axis: widget.axis,
@@ -1486,13 +1497,28 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
           );
 
     final iconWidget = Icon(widget.icon, size: widget.iconSize);
+    final tokens = AppDesignTokens.of(context);
+    final buttonSize = max(
+      widget.constraints.maxWidth.isFinite ? widget.constraints.maxWidth : 44.0,
+      widget.constraints.maxHeight.isFinite
+          ? widget.constraints.maxHeight
+          : 44.0,
+    );
+    final cornerRadius = tokens.iconButtonRadiusFor(buttonSize);
+    final buttonShape = tokens.iconButtonShapeFor(buttonSize);
 
     final button = AppPlaybackTooltip(
       message: widget.tooltip,
       shortcut: widget.shortcut,
       child: Container(
         constraints: widget.constraints,
-        decoration: BoxDecoration(shape: BoxShape.circle, color: plateColor),
+        decoration: BoxDecoration(
+          shape: cornerRadius == null ? BoxShape.circle : BoxShape.rectangle,
+          borderRadius: cornerRadius == null
+              ? null
+              : BorderRadius.circular(cornerRadius),
+          color: plateColor,
+        ),
         child: IconButton(
           tooltip: widget.tooltip,
           constraints: widget.constraints,
@@ -1501,7 +1527,10 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
             playbackIconColors(
               foregroundColor: iconColor,
               disabledForegroundColor: iconColor.withValues(alpha: 0.35),
-            ).copyWith(tapTargetSize: MaterialTapTargetSize.shrinkWrap),
+            ).copyWith(
+              shape: WidgetStatePropertyAll(buttonShape),
+              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+            ),
           ),
           onPressed: widget.enabled ? _handlePressed : null,
           onLongPress: widget.enabled && widget.onHold != null
@@ -1549,6 +1578,7 @@ class _PrimaryTransportButtonState extends State<PrimaryTransportButton>
 }
 
 Widget _buildSecondaryControlSlot(
+  BuildContext context,
   Widget child, {
   Axis axis = Axis.horizontal,
 }) => SizedBox(
@@ -1559,8 +1589,8 @@ Widget _buildSecondaryControlSlot(
   child: ClipPath(
     clipper: ShapeBorderClipper(
       shape: axis == Axis.horizontal
-          ? const StadiumBorder()
-          : const CircleBorder(),
+          ? AppDesignTokens.of(context).buttonShape
+          : AppDesignTokens.of(context).iconButtonShape,
     ),
     child: child,
   ),
@@ -1614,6 +1644,7 @@ class _SecondaryControlButton extends StatelessWidget {
       padding: EdgeInsets.zero,
       tooltip: tooltipBuilder == null ? tooltip : null,
       style: playbackSecondaryControlButtonStyle(
+        tokens: AppDesignTokens.of(context),
         axis: axis,
         backgroundColor: active
             ? cs.primaryContainer.withValues(alpha: 0.65)

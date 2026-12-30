@@ -563,7 +563,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
                   left: widget.isLandscape ? landscapeDetailTextInset : 0,
                 ),
                 child: Material(
-                  shape: StadiumBorder(
+                  shape: AppDesignTokens.of(context).buttonShape.copyWith(
                     side: BorderSide(
                       color: appOverlayBorderColor(
                         Theme.of(context).colorScheme,
@@ -577,9 +577,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
                     context,
                   ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
                   child: AppEntryInkWell(
-                    borderRadius: BorderRadius.circular(
-                      AppDesignTokens.of(context).radiusCapsule,
-                    ),
+                    customBorder: AppDesignTokens.of(context).buttonShape,
                     onTap: onOpenSubtitleMenu,
                     child: Padding(
                       padding: AppControlMetrics.pillPadding,
@@ -636,7 +634,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
             left: widget.isLandscape ? landscapeDetailTextInset : 0,
           ),
           child: Material(
-            shape: StadiumBorder(
+            shape: AppDesignTokens.of(context).buttonShape.copyWith(
               side: BorderSide(
                 color: appOverlayBorderColor(
                   Theme.of(context).colorScheme,
@@ -650,9 +648,7 @@ class _SessionSubtitlePanelState extends ConsumerState<SessionSubtitlePanel> {
               context,
             ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.42),
             child: AppEntryInkWell(
-              borderRadius: BorderRadius.circular(
-                AppDesignTokens.of(context).radiusCapsule,
-              ),
+              customBorder: AppDesignTokens.of(context).buttonShape,
               onTap: () => ref
                   .read(subtitleSettingsProvider.notifier)
                   .ensureSubtitlesEnabled(widget.session.id),

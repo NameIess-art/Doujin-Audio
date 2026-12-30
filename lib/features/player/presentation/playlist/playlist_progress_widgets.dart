@@ -964,6 +964,7 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
     final cs = Theme.of(context).colorScheme;
     final sliderHeight = widget.seekTargetHeight;
     final showFineScrubBadge = _sliderDragging && _scrubScale < 1.0;
@@ -1073,7 +1074,9 @@ class _ProgressSliderFrameState extends State<_ProgressSliderFrame>
                           color: cs.surfaceContainerHigh.withValues(
                             alpha: 0.94,
                           ),
-                          borderRadius: AppRadius.borderCapsule,
+                          borderRadius: BorderRadius.circular(
+                            tokens.radiusCapsule,
+                          ),
                           border: Border.all(
                             color: widget.primaryColor.withValues(alpha: 0.35),
                           ),
@@ -1311,6 +1314,7 @@ class _ProgressBarStaticLayer extends StatelessWidget {
         return RepaintBoundary(
           child: CustomPaint(
             painter: _TimeSegmentProgressPainter(
+              radius: AppDesignTokens.of(context).radiusMicro,
               waveform:
                   SliderTheme.of(context).trackShape is AudioWaveformTrack,
               labels: paintLabels,
@@ -1350,6 +1354,7 @@ class _ProgressTooltipState {
 
 class _TimeSegmentProgressPainter extends CustomPainter {
   _TimeSegmentProgressPainter({
+    required this.radius,
     required this.waveform,
     required this.labels,
     required this.duration,
@@ -1357,6 +1362,7 @@ class _TimeSegmentProgressPainter extends CustomPainter {
     required this.colorScheme,
   });
 
+  final double radius;
   final bool waveform;
   final List<TimeSegmentLabel> labels;
   final Duration duration;
@@ -1464,7 +1470,7 @@ class _TimeSegmentProgressPainter extends CustomPainter {
       final segmentRect = Rect.fromLTRB(left, trackY - 3, right, trackY + 3);
       final rrect = RRect.fromRectAndRadius(
         segmentRect,
-        const Radius.circular(AppRadius.micro),
+        Radius.circular(radius),
       );
       canvas.drawRRect(
         rrect,
@@ -1516,7 +1522,8 @@ class _TimeSegmentProgressPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _TimeSegmentProgressPainter oldDelegate) {
-    return oldDelegate.waveform != waveform ||
+    return oldDelegate.radius != radius ||
+        oldDelegate.waveform != waveform ||
         oldDelegate.labels != labels ||
         oldDelegate.duration != duration ||
         oldDelegate.selectedSegmentId != selectedSegmentId ||
@@ -1589,7 +1596,7 @@ class _TimeSegmentDragTooltip extends StatelessWidget {
                       Color(label.colorValue),
                       appFloatingSurfaceColor(cs),
                     ).withValues(alpha: 0.22),
-                    borderRadius: AppRadius.borderCapsule,
+                    borderRadius: BorderRadius.circular(tokens.radiusCapsule),
                   ),
                   child: Padding(
                     padding: const EdgeInsets.symmetric(

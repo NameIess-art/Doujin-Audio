@@ -733,7 +733,11 @@ class _AsmrCategoryListState extends ConsumerState<_AsmrCategoryList>
                         )
                       : 0.0;
                   final prefetchCoverLogicalWidth = isGridMode
-                      ? math.max(1.0, gridCardWidth - AppSpacing.xs * 2)
+                      ? math.max(
+                          1.0,
+                          gridCardWidth -
+                              LibraryLikeCardMetrics.coverDistance * 2,
+                        )
                       : LibraryLikeCardMetrics.coverHeight *
                             LibraryLikeCardMetrics.coverAspectRatio;
                   if (!showPlaceholder && visibleWorks.isNotEmpty) {

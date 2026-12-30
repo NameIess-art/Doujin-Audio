@@ -40,8 +40,10 @@ class WorkDetailEntryTile extends StatefulWidget {
 }
 
 class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
-  static const _shape = RoundedRectangleBorder(
-    borderRadius: AppRadius.borderSmall,
+  RoundedRectangleBorder get _shape => RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(
+      AppDesignTokens.of(context).radiusSmall,
+    ),
   );
   bool _isMenuOpen = false;
   ValueNotifier<bool>? _menuDismissal;
@@ -237,6 +239,7 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
                     'work_entry_more_${item.relativePath}',
                   ),
                   style: appCompactIconButtonStyle(
+                    shape: tokens.iconButtonShape,
                     foregroundColor: cs.onSurfaceVariant.withValues(alpha: 0.7),
                   ),
                   icon: const Icon(Icons.more_vert_rounded),
@@ -276,7 +279,9 @@ class _WorkDetailEntryTileState extends State<WorkDetailEntryTile> {
       surfaceTintColor: Colors.transparent,
       shape: _shape,
       child: AppEntryInkWell(
-        borderRadius: AppRadius.borderSmall,
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusSmall,
+        ),
         onTap: widget.enabled ? onTap : null,
         child: widget.enabled ? tile : Opacity(opacity: 0.55, child: tile),
       ),

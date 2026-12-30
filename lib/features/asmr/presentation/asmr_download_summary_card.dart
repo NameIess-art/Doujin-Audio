@@ -70,25 +70,25 @@ class AsmrDownloadSummaryCard extends ConsumerWidget {
             if (initialRjCode != null && initialRjCode!.trim().isNotEmpty)
               Text(
                 initialRjCode!.trim(),
-                style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+                style: Theme.of(
+                  context,
+                ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w800),
               )
             else
               const ShimmerLoader(
                 child: ShimmerContainer(width: 200, height: 18),
               ),
             const SizedBox(height: AppSpacing.xs),
-            const ShimmerLoader(
+            ShimmerLoader(
               child: Row(
                 children: [
                   ShimmerContainer(
                     width: 16,
                     height: 16,
-                    borderRadius: AppRadius.small,
+                    borderRadius: AppDesignTokens.of(context).radiusSmall,
                   ),
-                  SizedBox(width: AppSpacing.tight),
-                  ShimmerContainer(width: 140, height: 12),
+                  const SizedBox(width: AppSpacing.tight),
+                  const ShimmerContainer(width: 140, height: 12),
                 ],
               ),
             ),

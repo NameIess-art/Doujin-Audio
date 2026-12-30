@@ -1069,8 +1069,10 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                 minTileHeight: AppControlMetrics.modalTileMinHeight(platform),
                 minVerticalPadding:
                     AppControlMetrics.modalTileMinVerticalPadding,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: AppRadius.borderCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCard,
+                  ),
                 ),
                 child: ListView.builder(
                   key: ObjectKey(matches),
@@ -1212,7 +1214,12 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
           ),
         ),
       );
+      final horizontalInset = widget.isLandscape
+          ? 0.0
+          : portraitDetailPanelInset;
       return Positioned.fill(
+        left: horizontalInset,
+        right: horizontalInset,
         child: platform == TargetPlatform.windows
             ? panel
             : ScrollConfiguration(
@@ -1254,7 +1261,7 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
       ];
       final pillDecoration = BoxDecoration(
         color: pillBackgroundColor,
-        borderRadius: AppRadius.borderCapsule,
+        borderRadius: BorderRadius.circular(tokens.radiusCapsule),
         border: Border.fromBorderSide(pillBorderSide),
         boxShadow: pillShadows,
       );
@@ -1559,7 +1566,13 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
         );
         return Stack(
           children: [
-            timeline,
+            IgnorePointer(
+              ignoring: _matches != null,
+              child: ExcludeSemantics(
+                excluding: _matches != null,
+                child: timeline,
+              ),
+            ),
             if (_matches case final matches?)
               searchPanel(matches)
             else
@@ -1641,13 +1654,19 @@ class _TimelineSubtitleSeekButtonState
           pressed: pressed,
           hovered: hovered,
         );
+        final playCorner = AppDesignTokens.of(
+          context,
+        ).iconButtonRadiusFor(playButtonSize);
         return AnimatedContainer(
           key: const ValueKey('subtitle_timeline_seek_play_button'),
           duration: duration,
           width: playButtonSize,
           height: playButtonSize,
           decoration: BoxDecoration(
-            shape: BoxShape.circle,
+            shape: playCorner == null ? BoxShape.circle : BoxShape.rectangle,
+            borderRadius: playCorner == null
+                ? null
+                : BorderRadius.circular(playCorner),
             color: fillColor,
             border: focused ? Border.all(color: cs.onSurface, width: 2) : null,
           ),
@@ -1852,7 +1871,9 @@ class _TimelineSubtitleRowState extends State<_TimelineSubtitleRow> {
           mouseCursor: isFocused && !canTapToSeek
               ? SystemMouseCursors.basic
               : SystemMouseCursors.click,
-          borderRadius: AppRadius.borderSmall,
+          borderRadius: BorderRadius.circular(
+            AppDesignTokens.of(context).radiusSmall,
+          ),
           hoverColor: Colors.transparent,
           onHover: (hovered) => setState(() => _isHovered = hovered),
           splashFactory: AppTapHighlightFactory.button,

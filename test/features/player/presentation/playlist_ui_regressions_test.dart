@@ -33,6 +33,7 @@ import 'package:doujin_audio/features/player/presentation/playlist/playlist_list
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_progress_widgets.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_shared_helpers.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_subtitle_panel.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/playlist_time_segments.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_transport_controls.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/playlist_video_widgets.dart';
 import 'package:doujin_audio/features/player/presentation/playlist/session_detail_page.dart';
@@ -306,6 +307,52 @@ void main() {
       variant: kBothPlatforms,
     );
   }
+
+  testWidgets(
+    'portrait subtitle search panel matches console panel horizontal bounds',
+    (tester) async {
+      setTestViewport(tester, const Size(390, 844));
+      final fixture = _fixture();
+      final track = _musicTrack('Track', '/music/track.mp3');
+      fixture.library.addTracks([track], persist: false);
+      final session = fixture.playback.createTrackSession(track)
+        ..loadedPath = track.path;
+      addTearDown(session.shutdown);
+      fixture.playback.publishSessionState(session.id);
+      final subtitles = PlaybackSubtitleService(
+        trackResolver: fixture.library.trackByPath,
+        subtitleLoader: (_, _) async => SubtitleTrack(
+          sourcePath: '/music/track.srt',
+          cues: [cue(0, 'First'), cue(1, 'Second')],
+        ),
+      );
+      addTearDown(subtitles.dispose);
+      await tester.runAsync(() => subtitles.load(track.path));
+      await tester.pumpWidget(
+        fixture.build(
+          SessionDetailPage(sessionId: session.id),
+          subtitleService: subtitles,
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await openSearch(tester);
+      final searchRect = tester.getRect(searchPanel);
+      await tester.tap(
+        find.byKey(const ValueKey('subtitle_search_close_button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byIcon(Icons.tune_rounded));
+      await tester.pumpAndSettle();
+
+      final consoleRect = tester.getRect(find.byType(TimeSegmentPanel));
+      expect(searchRect.left, closeTo(consoleRect.left, 0.01));
+      expect(searchRect.right, closeTo(consoleRect.right, 0.01));
+      expect(searchRect.width, closeTo(consoleRect.width, 0.01));
+      await tester.pumpWidget(const SizedBox.shrink());
+    },
+    variant: kAndroidPlatform,
+  );
 
   testWidgets(
     'bilingual timeline shows the original once above the translation',

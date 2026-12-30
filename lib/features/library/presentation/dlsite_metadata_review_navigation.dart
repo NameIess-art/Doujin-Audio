@@ -43,7 +43,7 @@ class ReviewWorkNavigation extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final textTheme = Theme.of(context).textTheme;
     final labelStyle = textTheme.labelMedium?.copyWith(
       color: Theme.of(context).colorScheme.onSurface,
@@ -54,16 +54,12 @@ class ReviewWorkNavigation extends StatelessWidget {
     final minHeight = isClassic
         ? AppControlMetrics.rowIconButtonSize + inset * 2
         : 46.0;
-    final buttonShape = isClassic
-        ? RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
-          )
-        : const CircleBorder();
+    final buttonShape = tokens.iconButtonShape;
 
-    Widget iconPlaceholder() => const ShimmerContainer(
+    Widget iconPlaceholder() => ShimmerContainer(
       width: 20,
       height: 20,
-      borderRadius: AppRadius.pill,
+      borderRadius: tokens.radiusCapsule,
     );
 
     Widget navigationButton({
@@ -122,10 +118,12 @@ class ReviewWorkNavigation extends StatelessWidget {
                                 style: labelStyle,
                               ),
                             ),
-                            const Positioned.fill(
+                            Positioned.fill(
                               child: ShimmerContainer(
                                 height: 14,
-                                borderRadius: AppRadius.micro,
+                                borderRadius: AppDesignTokens.of(
+                                  context,
+                                ).radiusMicro,
                               ),
                             ),
                           ],

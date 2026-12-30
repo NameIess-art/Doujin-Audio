@@ -307,10 +307,16 @@ class _AboutLinkTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    const shape = RoundedRectangleBorder(borderRadius: AppRadius.borderCard);
+    final shape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
+    );
 
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderCard,
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
       onTap: onTap,
       child: ListTile(
         shape: shape,

@@ -9,18 +9,25 @@ import 'package:doujin_audio/app/theme/app_design_tokens.dart';
 import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/app/theme/theme_provider.dart';
 import 'package:doujin_audio/core/platform/notifications_platform_service.dart';
+import 'package:doujin_audio/core/widgets/app_buttons.dart';
 import 'package:doujin_audio/core/widgets/app_edge_fade_mask.dart';
 import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_glass_surface.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
+import 'package:doujin_audio/core/widgets/file_tree_row.dart';
 import 'package:doujin_audio/core/widgets/header_search_field.dart';
+import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/sliding_selection_indicator.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
 import 'package:doujin_audio/features/library/presentation/dlsite_metadata_review_navigation.dart';
 import 'package:doujin_audio/features/player/application/playback_notification_service.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/playlist_shared_helpers.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/playlist_transport_controls.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_theme.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_view_models.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_providers.dart';
 import 'package:flutter/foundation.dart';
@@ -43,7 +50,10 @@ ThemeData _classicTheme({
       (brightness == Brightness.dark
               ? AppDesignTokens.dark
               : AppDesignTokens.light)
-          .copyWith(barStyle: AppBarStyle.classic, barGlassEnabled: glass);
+          .copyWith(
+            shapeSettings: AppShapeSettings.classicSoft,
+            barGlassEnabled: glass,
+          );
   return base.copyWith(extensions: [tokens]);
 }
 
@@ -396,22 +406,23 @@ void main() {
         final tokens = AppDesignTokens.of(
           tester.element(find.byType(AppFeedbackSurface)),
         );
+        expect(tokens.classicRadiusMicro, 4.0);
+        expect(tokens.classicRadiusControl, 6.0);
+        expect(tokens.classicRadiusField, 8.0);
+        expect(tokens.classicRadiusSurface, 10.0);
         final glass = tester.widget<AppGlassSurface>(
           find.byType(AppGlassSurface),
         );
         expect(
           glass.borderRadius,
-          BorderRadius.circular(tokens.classicRadiusSurface),
+          BorderRadius.circular(tokens.toastRadius),
         );
         final iconChip = tester.widget<AnimatedContainer>(
           find.byType(AnimatedContainer),
         );
         final chipDecoration = iconChip.decoration! as BoxDecoration;
-        expect(chipDecoration.shape, BoxShape.rectangle);
-        expect(
-          chipDecoration.borderRadius,
-          BorderRadius.circular(tokens.classicRadiusControl),
-        );
+        expect(chipDecoration.shape, BoxShape.circle);
+        expect(chipDecoration.borderRadius, isNull);
         final countdownPaint = find.descendant(
           of: find.byType(AppFeedbackSurface),
           matching: find.byWidgetPredicate(
@@ -422,19 +433,8 @@ void main() {
         expect(
           countdownPaint,
           paints
-            ..rrect(
-              rrect: RRect.fromRectAndRadius(
-                const Rect.fromLTWH(0, 0, 24, 24),
-                Radius.circular(tokens.classicRadiusControl),
-              ),
-            )
-            ..rrect(
-              rrect: RRect.fromRectAndRadius(
-                const Rect.fromLTWH(0, 0, 24, 24),
-                Radius.circular(tokens.classicRadiusControl),
-              ).deflate(0.8),
-            )
-            ..path(),
+            ..circle()
+            ..arc(),
         );
       },
       variant: kBothPlatforms,
@@ -590,21 +590,10 @@ void main() {
                 .descendant(of: pillFinder, matching: find.byType(InkWell))
                 .first,
           );
-          expect(
-            pillMaterial.shape,
-            isClassic
-                ? RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(
-                      tokens.classicRadiusSurface,
-                    ),
-                  )
-                : const StadiumBorder(),
-          );
+          expect(pillMaterial.shape, const StadiumBorder());
           expect(
             pillInk.borderRadius,
-            BorderRadius.circular(
-              isClassic ? tokens.classicRadiusSurface : tokens.radiusCapsule,
-            ),
+            BorderRadius.circular(tokens.radiusCapsule),
           );
 
           final navFinder = find.byKey(
@@ -633,6 +622,112 @@ void main() {
       },
       variant: kBothPlatforms,
     );
+
+    testWidgets(
+      'whole-app classic theme softens container radii while preserving circular icon buttons and capsule action buttons',
+      (tester) async {
+        final scheme = ColorScheme.fromSeed(seedColor: Colors.blue);
+        for (final style in AppBarStyle.values) {
+          final isClassic = style == AppBarStyle.classic;
+          final theme = buildAppTheme(
+            scheme: scheme,
+            platform: defaultTargetPlatform,
+            pureBlack: false,
+            barGlassEnabled: false,
+            shapeSettings: isClassic
+                ? AppShapeSettings.classicSoft
+                : AppShapeSettings.defaults,
+          );
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Builder(
+                  builder: (context) => Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      AppPrimaryButton(
+                        key: const ValueKey<String>('sample_primary_btn'),
+                        label: '确定',
+                        onPressed: () {},
+                      ),
+                      IconButton(
+                        key: const ValueKey<String>('sample_icon_btn'),
+                        onPressed: () {},
+                        icon: const Icon(Icons.play_arrow_rounded),
+                      ),
+                      UnifiedDropdownButton<String>(
+                        key: const ValueKey<String>('sample_dropdown'),
+                        value: 'a',
+                        items: const [
+                          DropdownMenuItem(value: 'a', child: Text('A')),
+                          DropdownMenuItem(value: 'b', child: Text('B')),
+                        ],
+                        onChanged: (_) {},
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final ctx = tester.element(find.byKey(const ValueKey<String>('sample_primary_btn')));
+          expect(
+            LibraryLikeCardMetrics.cardRadiusOf(ctx),
+            isClassic ? 10.0 : 12.0,
+          );
+          expect(
+            LibraryLikeCardMetrics.coverRadiusOf(ctx),
+            isClassic ? 6.0 : 8.0,
+          );
+          expect(
+            FileTreeRow.borderRadiusOf(ctx),
+            BorderRadius.circular(isClassic ? 10.0 : 12.0),
+          );
+          expect(
+            playlistRowShapeOf(ctx),
+            RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(isClassic ? 6.0 : 8.0),
+            ),
+          );
+
+          final filledBtn = tester.widget<FilledButton>(
+            find.descendant(
+              of: find.byKey(const ValueKey<String>('sample_primary_btn')),
+              matching: find.byType(FilledButton),
+            ),
+          );
+          expect(
+            filledBtn.style?.shape?.resolve(const <WidgetState>{}),
+            const StadiumBorder(),
+          );
+          expect(
+            theme.iconButtonTheme.style?.shape?.resolve(const <WidgetState>{}),
+            const CircleBorder(),
+          );
+          expect(
+            theme.segmentedButtonTheme.style?.shape?.resolve(
+              const <WidgetState>{},
+            ),
+            const StadiumBorder(),
+          );
+
+          final dropdown = tester.widget<DropdownButton<String>>(
+            find.descendant(
+              of: find.byKey(const ValueKey<String>('sample_dropdown')),
+              matching: find.byType(DropdownButton<String>),
+            ),
+          );
+          expect(
+            dropdown.borderRadius,
+            BorderRadius.circular(isClassic ? 8.0 : 10.0),
+          );
+        }
+      },
+      variant: kBothPlatforms,
+    );
   });
 
   group('Android MobileClassicBottomDock & platform scoping', () {
@@ -653,7 +748,7 @@ void main() {
           loadPersistedState: false,
           preferenceWriter: (_, _) async => true,
         );
-        await themeProvider.setBarStyle(AppBarStyle.classic);
+        await themeProvider.setShapeSettings(AppShapeSettings.classicSoft);
 
         final activeIndex = ValueNotifier<int>(0);
         final dragPosition = ValueNotifier<double?>(null);
@@ -814,7 +909,7 @@ void main() {
           loadPersistedState: false,
           preferenceWriter: (_, _) async => true,
         );
-        await themeProvider.setBarStyle(AppBarStyle.classic);
+        await themeProvider.setShapeSettings(AppShapeSettings.classicSoft);
         await themeProvider.setBarGlassEnabled(true);
 
         final activeIndex = ValueNotifier<int>(0);
@@ -920,7 +1015,7 @@ void main() {
     );
 
     testWidgets(
-      'Windows classic mode keeps DesktopMainNavigation and applies classic style to title bar only',
+      'Windows classic mode keeps DesktopMainNavigation structure with sharp classic radii',
       (tester) async {
         setTestViewport(tester, const Size(1280, 800));
         final fixture = AppRuntimeWidgetTestFixture(
@@ -939,7 +1034,7 @@ void main() {
           loadPersistedState: false,
           preferenceWriter: (_, _) async => true,
         );
-        await themeProvider.setBarStyle(AppBarStyle.classic);
+        await themeProvider.setShapeSettings(AppShapeSettings.classicSoft);
         fixture.settings.syncSlice(isInitialized: true);
         fixture.libraryService.syncSlice(isInitialized: true, detailRevision: 0);
 
@@ -973,6 +1068,19 @@ void main() {
           find.byKey(const ValueKey<String>('classic_page_header_surface')),
           findsWidgets,
         );
+        final railPaint = tester.widget<CustomPaint>(
+          find
+              .descendant(
+                of: find.byKey(
+                  const ValueKey<String>('desktop_navigation_indicator'),
+                ),
+                matching: find.byType(CustomPaint),
+              )
+              .first,
+        );
+        final railPainter = railPaint.painter! as SlidingSelectionPainter;
+        expect(railPainter.style, SlidingSelectionStyle.roundedRect);
+        expect(railPainter.cornerRadius, 10.0);
       },
       variant: kWindowsPlatform,
     );
@@ -1199,6 +1307,207 @@ void main() {
         await tester.pump(const Duration(milliseconds: 16));
         expect(find.byKey(const ValueKey<bool>(false)), findsNothing);
         expect(find.byKey(const ValueKey<bool>(true)), findsOneWidget);
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'classic mode preserves circular hero playback, overlay icon buttons, and capsule primary buttons',
+      (tester) async {
+        late BoxDecoration playDecoration;
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: _classicTheme(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) {
+                  playDecoration = sessionDetailPlayButtonDecoration(
+                    context,
+                    Theme.of(context).colorScheme.primary,
+                    enabled: true,
+                  );
+                  return Row(
+                    children: [
+                      AppPrimaryButton(
+                        key: const ValueKey('classic_primary_btn'),
+                        onPressed: () {},
+                        label: 'OK',
+                        expanded: false,
+                      ),
+                      AppOverlayIconButton(
+                        key: const ValueKey('classic_overlay_btn'),
+                        tooltip: 'Close',
+                        icon: const Icon(Icons.close_rounded),
+                        onPressed: () {},
+                      ),
+                    ],
+                  );
+                },
+              ),
+            ),
+          ),
+        );
+
+        expect(playDecoration.shape, BoxShape.circle);
+
+        final overlayButton = tester.widget<IconButton>(
+          find.descendant(
+            of: find.byKey(const ValueKey('classic_overlay_btn')),
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(
+          overlayButton.style?.shape?.resolve(const <WidgetState>{}),
+          const CircleBorder(),
+        );
+
+        final primaryButton = tester.widget<FilledButton>(
+          find.descendant(
+            of: find.byKey(const ValueKey('classic_primary_btn')),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(
+          primaryButton.style?.shape?.resolve(const <WidgetState>{}),
+          const StadiumBorder(),
+        );
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'header bar, menu bar, buttons, icon buttons, cards, and overlays customize independently',
+      (tester) async {
+        final scheme = ColorScheme.fromSeed(seedColor: Colors.teal);
+        const mixed = AppShapeSettings(
+          headerBarStyle: AppBarStyle.classic,
+          buttonRadiusLevel: 1,
+          iconButtonRadiusLevel: 2,
+          badgeRadiusLevel: 0,
+          inputRadiusLevel: 3,
+          cardRadiusLevel: 3,
+          coverRadiusLevel: 0,
+          overlayRadiusLevel: 0,
+          toastRadiusLevel: 1,
+        );
+        final theme = buildAppTheme(
+          scheme: scheme,
+          platform: defaultTargetPlatform,
+          pureBlack: false,
+          barGlassEnabled: false,
+          shapeSettings: mixed,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            theme: theme,
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const TopPageHeader(title: 'Mixed'),
+                    AppPrimaryButton(
+                      key: const ValueKey<String>('mixed_primary_btn'),
+                      label: '保存',
+                      onPressed: () {},
+                    ),
+                    IconButton(
+                      key: const ValueKey<String>('mixed_icon_btn'),
+                      onPressed: () {},
+                      icon: const Icon(Icons.favorite_rounded),
+                    ),
+                    PrimaryTransportButton(
+                      key: const ValueKey<String>('mixed_transport_btn'),
+                      tooltip: 'Rewind 5s',
+                      constraints: const BoxConstraints.tightFor(
+                        width: 44,
+                        height: 44,
+                      ),
+                      enabled: true,
+                      icon: Icons.replay_5_rounded,
+                      iconSize: 24,
+                      onPressed: () {},
+                    ),
+                    AppOverlayIconButton(
+                      key: const ValueKey<String>('mixed_overlay_btn'),
+                      tooltip: 'Close',
+                      icon: const Icon(Icons.close_rounded),
+                      onPressed: () {},
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+
+        final ctx = tester.element(
+          find.byKey(const ValueKey<String>('mixed_primary_btn')),
+        );
+        final tokens = AppDesignTokens.of(ctx);
+        expect(tokens.isClassicHeaderBarStyle, isTrue);
+        expect(tokens.isClassicMenuBarStyle, isFalse);
+        expect(
+          find.byKey(const ValueKey<String>('classic_page_header_surface')),
+          findsOneWidget,
+        );
+        expect(theme.navigationRailTheme.indicatorShape, const CircleBorder());
+        expect(LibraryLikeCardMetrics.cardRadiusOf(ctx), 16.0);
+        expect(LibraryLikeCardMetrics.coverRadiusOf(ctx), 4.0);
+        expect(tokens.radiusControl, 16.0);
+        expect(tokens.badgeRadius, 4.0);
+        expect(tokens.radiusOverlay, 10.0);
+        expect(tokens.toastRadius, 10.0);
+        expect(
+          theme.iconButtonTheme.style?.shape?.resolve(const <WidgetState>{}),
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+        );
+        final playDecoration = sessionDetailPlayButtonDecoration(
+          ctx,
+          theme.colorScheme.primary,
+          enabled: true,
+          buttonSize: 64,
+        );
+        expect(playDecoration.shape, BoxShape.rectangle);
+        expect(playDecoration.borderRadius, BorderRadius.circular(17.0));
+        final transportPlate =
+            tester
+                    .widget<Container>(
+                      find
+                          .descendant(
+                            of: find.byKey(
+                              const ValueKey<String>('mixed_transport_btn'),
+                            ),
+                            matching: find.byType(Container),
+                          )
+                          .first,
+                    )
+                    .decoration!
+                as BoxDecoration;
+        expect(transportPlate.shape, BoxShape.rectangle);
+        expect(transportPlate.borderRadius, BorderRadius.circular(12.0));
+        final overlayBtn = tester.widget<IconButton>(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('mixed_overlay_btn')),
+            matching: find.byType(IconButton),
+          ),
+        );
+        expect(
+          overlayBtn.style?.shape?.resolve(const <WidgetState>{}),
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.0)),
+        );
+        final primaryBtn = tester.widget<FilledButton>(
+          find.descendant(
+            of: find.byKey(const ValueKey<String>('mixed_primary_btn')),
+            matching: find.byType(FilledButton),
+          ),
+        );
+        expect(
+          primaryBtn.style?.shape?.resolve(const <WidgetState>{}),
+          RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.0)),
+        );
       },
       variant: kBothPlatforms,
     );

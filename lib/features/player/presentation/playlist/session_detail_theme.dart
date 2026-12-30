@@ -907,6 +907,7 @@ ThemeData _applyDetailColorScheme(ThemeData base, ColorScheme scheme) {
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
       style: appSegmentedButtonStyle(
+        tokens: base.extension<AppDesignTokens>(),
         colorScheme: scheme,
         platform: base.platform,
       ),
@@ -999,10 +1000,18 @@ BoxDecoration sessionDetailPlayButtonDecoration(
   Color primaryColor, {
   required bool enabled,
   bool compactShadow = false,
+  double? buttonSize,
 }) {
   final theme = Theme.of(context);
+  final tokens = AppDesignTokens.of(context);
+  final cornerRadius = buttonSize == null
+      ? tokens.iconButtonCornerRadius
+      : tokens.iconButtonRadiusFor(buttonSize);
   return BoxDecoration(
-    shape: BoxShape.circle,
+    shape: cornerRadius == null ? BoxShape.circle : BoxShape.rectangle,
+    borderRadius: cornerRadius == null
+        ? null
+        : BorderRadius.circular(cornerRadius),
     color: enabled ? primaryColor : theme.colorScheme.surfaceContainerHighest,
     boxShadow: enabled
         ? [

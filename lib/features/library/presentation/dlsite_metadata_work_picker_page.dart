@@ -277,10 +277,10 @@ class _DlsiteMetadataWorkPickerPageState
                   ),
                   Positioned(
                     top: 0,
-                    left: AppDesignTokens.of(context).isClassicBarStyle
+                    left: AppDesignTokens.of(context).isClassicHeaderBarStyle
                         ? 0
                         : math.max(mediaPadding.left, gutter - 16),
-                    right: AppDesignTokens.of(context).isClassicBarStyle
+                    right: AppDesignTokens.of(context).isClassicHeaderBarStyle
                         ? 0
                         : math.max(mediaPadding.right, gutter - 16),
                     child: TopPageHeader(

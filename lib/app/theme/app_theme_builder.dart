@@ -16,7 +16,7 @@ ThemeData buildAppTheme({
   required TargetPlatform platform,
   required bool pureBlack,
   required bool barGlassEnabled,
-  AppBarStyle barStyle = AppBarStyle.capsule,
+  AppShapeSettings shapeSettings = AppShapeSettings.defaults,
   bool highContrast = false,
   Locale? locale,
 }) {
@@ -44,12 +44,13 @@ ThemeData buildAppTheme({
   };
   final tokens = baseTokens.copyWith(
     barGlassEnabled: barGlassEnabled,
-    barStyle: barStyle,
+    shapeSettings: shapeSettings,
     pureBlack: effectivePureBlack,
   );
   final floatingSurface = appFloatingSurfaceColor(scheme);
 
-  const buttonShape = StadiumBorder();
+  final buttonShape = tokens.buttonShape;
+  final iconButtonShape = tokens.iconButtonShape;
   final textTheme = applyAppTextThemeColors(
     bodyText,
     scheme,
@@ -75,7 +76,8 @@ ThemeData buildAppTheme({
     borderRadius: BorderRadius.circular(tokens.radiusOverlay),
     side: overlayBorder,
   );
-  final pickerActionStyle = appEditPanelActionStyle(platform: platform);
+  final pickerActionStyle = appEditPanelActionStyle(platform: platform)
+      .copyWith(shape: WidgetStatePropertyAll(buttonShape));
   final pickerTitleStyle = textTheme.titleMedium?.copyWith(
     fontWeight: strongWeight,
   );
@@ -166,7 +168,11 @@ ThemeData buildAppTheme({
     ),
     navigationRailTheme: NavigationRailThemeData(
       useIndicator: true,
-      indicatorShape: const CircleBorder(),
+      indicatorShape: tokens.isClassicMenuBarStyle
+          ? RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(tokens.radiusCard),
+            )
+          : const CircleBorder(),
       minWidth: 88,
       minExtendedWidth: isWindows ? 208 : 250,
       selectedIconTheme: IconThemeData(color: scheme.primary, size: 22),
@@ -197,6 +203,7 @@ ThemeData buildAppTheme({
             padding: const WidgetStatePropertyAll(
               AppControlMetrics.pillPadding,
             ),
+            shape: WidgetStatePropertyAll(buttonShape),
             side: windowsFocusSide,
           ),
         ),
@@ -251,13 +258,17 @@ ThemeData buildAppTheme({
           IconButton.styleFrom(
             minimumSize: Size(tokens.minimumTapTarget, tokens.minimumTapTarget),
             visualDensity: VisualDensity.standard,
-            shape: const CircleBorder(),
+            shape: iconButtonShape,
           ).copyWith(side: windowsFocusSide),
         ),
       ),
     ),
     segmentedButtonTheme: SegmentedButtonThemeData(
-      style: appSegmentedButtonStyle(colorScheme: scheme, platform: platform),
+      style: appSegmentedButtonStyle(
+        colorScheme: scheme,
+        platform: platform,
+        tokens: tokens,
+      ),
     ),
     chipTheme: appChipTheme(
       colorScheme: scheme,
@@ -441,7 +452,7 @@ ThemeData buildAppTheme({
       trackColor: WidgetStateProperty.all(Colors.transparent),
       crossAxisMargin: 4,
       mainAxisMargin: 4,
-      radius: const Radius.circular(AppRadius.small),
+      radius: Radius.circular(tokens.radiusSmall),
     ),
   );
 }

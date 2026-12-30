@@ -219,8 +219,8 @@ void main() {
 
   for (final (width, showAsmr, expectedWidth) in [
     (350.0, true, 342.0),
-    (350.0, false, 326.0 * 0.96),
-    (360.0, true, 336.0 * 0.96),
+    (350.0, false, 326.0),
+    (360.0, true, 336.0),
   ]) {
     testWidgets('portrait dock at $width with ASMR enabled = $showAsmr', (
       tester,
@@ -1444,8 +1444,7 @@ void main() {
         );
         await tester.pumpAndSettle();
 
-        final expectedWidth =
-            (viewportSize.width - 24).clamp(0.0, 430.0) * 0.96;
+        final expectedWidth = (viewportSize.width - 24).clamp(0.0, 430.0);
         final expectedLeft = (viewportSize.width - expectedWidth) / 2;
 
         // Raw localToGlobal on MainScreen's dock is shifted left by parallax.

@@ -251,7 +251,7 @@ class CoverArtworkFrame extends StatelessWidget {
   const CoverArtworkFrame({
     super.key,
     required this.child,
-    this.borderRadius = AppRadius.borderSmall,
+    this.borderRadius,
     this.clipBehavior = Clip.antiAlias,
     this.showShadow = true,
     this.showBorder = false,
@@ -259,7 +259,7 @@ class CoverArtworkFrame extends StatelessWidget {
   });
 
   final Widget child;
-  final BorderRadius borderRadius;
+  final BorderRadius? borderRadius;
   final Clip clipBehavior;
   final bool showShadow;
   final bool showBorder;
@@ -267,8 +267,11 @@ class CoverArtworkFrame extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final resolvedBorderRadius =
+        borderRadius ??
+        BorderRadius.circular(AppDesignTokens.of(context).coverRadius);
     final clipped = ClipRRect(
-      borderRadius: borderRadius,
+      borderRadius: resolvedBorderRadius,
       clipBehavior: clipBehavior,
       child: child,
     );
@@ -277,7 +280,7 @@ class CoverArtworkFrame extends StatelessWidget {
         : DecoratedBox(
             position: DecorationPosition.foreground,
             decoration: BoxDecoration(
-              borderRadius: borderRadius,
+              borderRadius: resolvedBorderRadius,
               border: Border.all(
                 color:
                     borderColor ??
@@ -293,7 +296,7 @@ class CoverArtworkFrame extends StatelessWidget {
     if (!showShadow) return framed;
     return DecoratedBox(
       decoration: BoxDecoration(
-        borderRadius: borderRadius,
+        borderRadius: resolvedBorderRadius,
         boxShadow: [
           BoxShadow(
             color: Theme.of(context).brightness == Brightness.dark

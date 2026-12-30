@@ -333,15 +333,15 @@ abstract final class AppPageHeaderMetrics {
   static const double classicButtonSizeMobile = 36;
   static const double classicButtonSpacing = 2;
   static const EdgeInsets padding = EdgeInsets.fromLTRB(
-    AppSpacing.md,
+    AppSpacing.sm,
     6,
-    AppSpacing.md,
+    AppSpacing.sm,
     0,
   );
   static const EdgeInsets mainTabPadding = EdgeInsets.fromLTRB(
-    AppSpacing.md,
+    AppSpacing.sm,
     6,
-    AppSpacing.md,
+    AppSpacing.sm,
     0,
   );
   static const double firstContentSpacing = AppSpacing.xs;
@@ -364,7 +364,7 @@ abstract final class AppPageHeaderMetrics {
     double additionalHeight = 0,
   }) {
     final tokens = AppDesignTokens.of(context);
-    if (tokens.isClassicBarStyle) {
+    if (tokens.isClassicHeaderBarStyle) {
       final primaryHeight = classicPrimaryRowHeightFor(
         Theme.of(context).platform,
       );
@@ -405,7 +405,7 @@ abstract final class AppShellMetrics {
   static const double desktopBreakpoint = 980;
   static const double minShellDimension = 300;
   static const double mobileDockMaxWidth = 430;
-  static const double mobileDockWidthFactor = 0.96;
+  static const double mobileDockWidthFactor = 1.0;
 
   static bool supportsShellChrome(Size size) =>
       size.width >= minShellDimension && size.height >= minShellDimension;

@@ -182,7 +182,7 @@ class OnboardingPage extends ConsumerWidget {
                             decoration: BoxDecoration(
                               color: cs.primaryContainer,
                               borderRadius: BorderRadius.circular(
-                                AppRadius.section,
+                                AppDesignTokens.of(context).radiusSection,
                               ),
                             ),
                               child: const AppBrandIcon(size: 72),
@@ -261,7 +261,9 @@ class _TrustPoint extends StatelessWidget {
             alignment: Alignment.center,
             decoration: BoxDecoration(
               color: cs.surfaceContainerHigh,
-              borderRadius: AppRadius.borderCard,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
             ),
             child: Icon(
               icon,

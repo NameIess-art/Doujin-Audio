@@ -10,29 +10,34 @@ class AppSettingsActionTile extends StatelessWidget {
     required this.title,
     required this.icon,
     required this.onTap,
+    this.subtitle,
     this.busy = false,
     this.trailing,
-    this.borderRadius = AppRadius.borderCard,
+    this.borderRadius,
   });
 
   final String title;
+  final String? subtitle;
   final IconData icon;
   final VoidCallback? onTap;
   final bool busy;
   final Widget? trailing;
-  final BorderRadius borderRadius;
+  final BorderRadius? borderRadius;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final resolvedBorderRadius =
+        borderRadius ??
+        BorderRadius.circular(AppDesignTokens.of(context).radiusCard);
     final enabled = onTap != null;
     final disabledColor = cs.onSurface.withValues(alpha: 0.38);
     return AppEntryInkWell(
-      borderRadius: borderRadius,
+      borderRadius: resolvedBorderRadius,
       onTap: onTap,
       child: ListTile(
         enabled: enabled,
-        shape: RoundedRectangleBorder(borderRadius: borderRadius),
+        shape: RoundedRectangleBorder(borderRadius: resolvedBorderRadius),
         leading: SizedBox(
           width: 40,
           child: Icon(
@@ -42,6 +47,9 @@ class AppSettingsActionTile extends StatelessWidget {
           ),
         ),
         title: Text(title, maxLines: 2, overflow: TextOverflow.ellipsis),
+        subtitle: subtitle == null
+            ? null
+            : Text(subtitle!, maxLines: 1, overflow: TextOverflow.ellipsis),
         trailing:
             trailing ??
             (busy

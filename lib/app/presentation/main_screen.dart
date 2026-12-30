@@ -146,7 +146,7 @@ class _MainScreenState extends ConsumerState<MainScreen>
           _mobilePlaybackGeometryKey.currentContext?.findRenderObject()
               as RenderBox?;
       if (box == null || !box.hasSize) return;
-      final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+      final isClassic = AppDesignTokens.of(context).isClassicMenuBarStyle;
       final origin = unshiftedPageGlobalOrigin(box);
       if (isClassic) {
         geometry.updateMainGeometry(
@@ -1332,12 +1332,14 @@ class _MainScreenState extends ConsumerState<MainScreen>
     final isDesktop =
         isWindows || orientation == Orientation.landscape || isLargeScreen;
     final isLandscape = isWindows || orientation == Orientation.landscape;
-    const sectionCorner = Radius.circular(AppRadius.section);
+    final sectionCorner = Radius.circular(
+      AppDesignTokens.of(context).radiusSection,
+    );
     final contentRadius = !isLandscape
         ? BorderRadius.zero
         : isWindows
-        ? const BorderRadius.only(topLeft: sectionCorner)
-        : const BorderRadius.all(sectionCorner);
+        ? BorderRadius.only(topLeft: sectionCorner)
+        : BorderRadius.all(sectionCorner);
     final detailNavigation = WorkDetailNavigationScope.maybeOf(context);
     final isTinyWindow = !AppShellMetrics.supportsShellChrome(
       Size(width, layoutSize.height),

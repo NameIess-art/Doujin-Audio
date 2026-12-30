@@ -1579,7 +1579,7 @@ void main() {
     final bottomCapsule = tester.widget<FractionallySizedBox>(
       find.byKey(const ValueKey<String>('mobile_bottom_capsule_panel')),
     );
-    expect(bottomCapsule.widthFactor, 0.96);
+    expect(bottomCapsule.widthFactor, 1.0);
     final fadeMaskFinder = find.byKey(
       const ValueKey<String>('mobile_bottom_capsule_fade_mask'),
     );
@@ -4274,8 +4274,18 @@ void main() {
       findsOneWidget,
     );
 
+    final collectLabel = harness.languageProvider.tr('collection_choose');
+    final batchHeader = find.byKey(
+      const ValueKey<String>('asmr_search_batch_selection_header'),
+    );
+    final collectByText = find.descendant(
+      of: batchHeader,
+      matching: find.text(collectLabel),
+    );
     expect(
-      find.byTooltip(harness.languageProvider.tr('collection_choose')),
+      collectByText.evaluate().isNotEmpty
+          ? collectByText
+          : find.byTooltip(collectLabel),
       findsOneWidget,
     );
     await tester.tap(
@@ -6457,7 +6467,14 @@ void main() {
     final menuButton = tester.widget<IconButton>(
       find.ancestor(of: expandedMenuButton, matching: find.byType(IconButton)),
     );
-    expect(menuButton.style?.shape?.resolve({}) is CircleBorder, isTrue);
+    expect(
+      (menuButton.style?.shape ??
+              IconButtonTheme.of(
+                tester.element(expandedMenuButton),
+              ).style?.shape)
+          ?.resolve({}) is CircleBorder,
+      isTrue,
+    );
     final expandedMenuX = tester.getCenter(expandedMenuButton).dx;
     final viewport = find.byKey(
       const ValueKey('landscape_navigation_viewport'),
@@ -6977,7 +6994,10 @@ void main() {
       );
       await tester.pumpAndSettle();
       final standardBackRect = tester.getRect(find.byType(HeaderFloatingButton));
-      expect(standardBackRect.topLeft, const Offset(16, 30));
+      expect(
+        standardBackRect.topLeft,
+        Offset(AppPageHeaderMetrics.padding.left, 30),
+      );
       expect(standardBackRect.size, closeRect.size);
       navigator.pop();
       await tester.pumpAndSettle();
@@ -7022,7 +7042,10 @@ void main() {
         );
         await tester.pumpAndSettle();
         final referenceRect = tester.getRect(referenceButton);
-        expect(referenceRect.topLeft, const Offset(16, 30));
+        expect(
+          referenceRect.topLeft,
+          Offset(AppPageHeaderMetrics.padding.left, 30),
+        );
 
         if (hideBeforeOpen) {
           tester.view.padding = FakeViewPadding.zero;

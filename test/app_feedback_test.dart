@@ -1279,9 +1279,15 @@ void main() {
       final canvas = tester.getRect(
         find.byKey(const ValueKey<String>('main_page_canvas')),
       );
-      final availableWidth = canvas.width - 32;
-      expect(surfaceRect.left, greaterThanOrEqualTo(canvas.left + 16));
-      expect(surfaceRect.right, lessThanOrEqualTo(canvas.right - 16));
+      final availableWidth = canvas.width - AppPageHeaderMetrics.padding.horizontal;
+      expect(
+        surfaceRect.left,
+        greaterThanOrEqualTo(canvas.left + AppPageHeaderMetrics.padding.left),
+      );
+      expect(
+        surfaceRect.right,
+        lessThanOrEqualTo(canvas.right - AppPageHeaderMetrics.padding.right),
+      );
       expect(surfaceRect.width, closeTo(availableWidth.clamp(0.0, 500.0), 0.5));
       expect(surfaceRect.center.dx, closeTo(canvas.center.dx, 0.5));
       expect(tester.takeException(), isNull);
@@ -1367,9 +1373,16 @@ void main() {
         void expectPageBounds(String key) {
           final page = tester.getRect(find.byKey(ValueKey(key)));
           final rect = tester.getRect(surface);
-          final availableWidth = page.width - 32;
-          expect(rect.left, greaterThanOrEqualTo(page.left + 16));
-          expect(rect.right, lessThanOrEqualTo(page.right - 16));
+          final availableWidth =
+              page.width - AppPageHeaderMetrics.padding.horizontal;
+          expect(
+            rect.left,
+            greaterThanOrEqualTo(page.left + AppPageHeaderMetrics.padding.left),
+          );
+          expect(
+            rect.right,
+            lessThanOrEqualTo(page.right - AppPageHeaderMetrics.padding.right),
+          );
           expect(rect.width, closeTo(availableWidth.clamp(0.0, 500.0), 0.5));
           expect(rect.center.dx, closeTo(page.center.dx, 0.5));
         }
@@ -1438,7 +1451,16 @@ void main() {
 
         final surface = find.byType(AppFeedbackSurface);
         final rect = tester.getRect(surface);
-        expect(rect.width, closeTo((size.width - 32).clamp(0.0, 500.0), 0.5));
+        expect(
+          rect.width,
+          closeTo(
+            (size.width - AppPageHeaderMetrics.padding.horizontal).clamp(
+              0.0,
+              500.0,
+            ),
+            0.5,
+          ),
+        );
         expect(rect.center.dx, closeTo(size.width / 2, 0.5));
         expect(tester.takeException(), isNull);
         await tester.pump(const Duration(seconds: 3));

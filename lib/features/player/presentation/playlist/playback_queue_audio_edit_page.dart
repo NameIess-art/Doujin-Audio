@@ -980,7 +980,9 @@ class _PlaybackQueueAudioEditPageState
                                               ),
                                               shape: RoundedRectangleBorder(
                                                 borderRadius:
-                                                    FileTreeRow.borderRadius,
+                                                    FileTreeRow.borderRadiusOf(
+                                                      context,
+                                                    ),
                                                 side: isWindows
                                                     ? BorderSide(
                                                         color: cs.primary
@@ -1903,7 +1905,7 @@ class _QueueSectionCapsule extends StatelessWidget {
       followBarGlass: true,
       backgroundOpacity: backgroundOpacity,
       height: height,
-      radius: tokens.isClassicBarStyle ? tokens.classicRadiusField : height / 2,
+      radius: tokens.isClassicHeaderBarStyle ? tokens.classicRadiusField : height / 2,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Center(
         widthFactor: 1.0,
@@ -2860,7 +2862,9 @@ class _QueueAudioRowState extends ConsumerState<_QueueAudioRow> {
       final folderPath = widget.folderCoverPath;
       cover = CoverArtworkFrame(
         showShadow: false,
-        borderRadius: AppRadius.borderDialog,
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusOverlay,
+        ),
         child: representative == null
             ? const CoverFallbackArtwork()
             : QueueTrackCover(

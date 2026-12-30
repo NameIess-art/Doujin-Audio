@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../application/playback_facade.dart';
+import '../../../../core/ui/app_design_tokens.dart';
 import '../../../../core/ui/undoable_removal_service.dart';
 import '../../../../core/widgets/app_buttons.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -37,6 +38,7 @@ BoxConstraints playbackSecondaryControlButtonConstraintsForAxis(Axis axis) =>
 const double playlistRowHeight = 64;
 const double playlistCoverInset = (playlistRowHeight - playlistCoverSize) / 2;
 const double landscapeDetailTextInset = 4;
+const double portraitDetailPanelInset = 16;
 // Keep the scrollbar at the panel edge and its hover area clear of controls.
 const consoleContentPadding = EdgeInsets.symmetric(horizontal: 16);
 const EdgeInsets playlistRowPadding = EdgeInsets.all(playlistCoverInset);
@@ -45,6 +47,16 @@ const RoundedRectangleBorder playlistRowShape = RoundedRectangleBorder(
     Radius.circular(LibraryLikeCardMetrics.coverRadius),
   ),
 );
+
+RoundedRectangleBorder playlistRowShapeOf(BuildContext context) {
+  final tokens = AppDesignTokens.of(context);
+  if (tokens.radiusSmall == LibraryLikeCardMetrics.coverRadius) {
+    return playlistRowShape;
+  }
+  return RoundedRectangleBorder(
+    borderRadius: BorderRadius.circular(tokens.radiusSmall),
+  );
+}
 
 Color playlistTemporaryCardColor(BuildContext context) {
   final cs = Theme.of(context).colorScheme;
@@ -258,6 +270,7 @@ ButtonStyle playbackIconColors({
 );
 
 ButtonStyle playbackSecondaryControlButtonStyle({
+  required AppDesignTokens tokens,
   required Color foregroundColor,
   Color backgroundColor = Colors.transparent,
   Color? disabledForegroundColor,
@@ -281,7 +294,7 @@ ButtonStyle playbackSecondaryControlButtonStyle({
       visualDensity: VisualDensity.standard,
       tapTargetSize: MaterialTapTargetSize.shrinkWrap,
       shape: WidgetStatePropertyAll<OutlinedBorder>(
-        axis == Axis.horizontal ? const StadiumBorder() : const CircleBorder(),
+        axis == Axis.horizontal ? tokens.buttonShape : tokens.iconButtonShape,
       ),
     ),
   );

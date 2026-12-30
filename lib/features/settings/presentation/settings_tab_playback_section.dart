@@ -223,11 +223,17 @@ class _WindowsAudioOutputDeviceTile extends ConsumerWidget {
     }
 
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderCard,
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
       onTap: () => _showOutputDeviceDialog(context, ref),
       child: ListTile(
         key: const ValueKey<String>('windows_audio_output_device_tile'),
-        shape: const RoundedRectangleBorder(borderRadius: AppRadius.borderCard),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(
+            AppDesignTokens.of(context).radiusCard,
+          ),
+        ),
         leading: _settingsIcon(Icons.speaker_group_rounded, iconColor),
         title: _settingsTitle(i18n.tr('windows_audio_output_device')),
         subtitle: Text(
@@ -317,7 +323,9 @@ class _WindowsAudioOutputDeviceDialogState
     }) {
       return AppEntryInkWell(
         key: key,
-        borderRadius: AppRadius.borderCard,
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusCard,
+        ),
         onTap: _saving ? null : onTap,
         child: ListTile(
           enabled: !_saving,
@@ -325,8 +333,10 @@ class _WindowsAudioOutputDeviceDialogState
           minTileHeight: AppControlMetrics.modalTileMinHeight(
             Theme.of(context).platform,
           ),
-          shape: const RoundedRectangleBorder(
-            borderRadius: AppRadius.borderCard,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(
+              AppDesignTokens.of(context).radiusCard,
+            ),
           ),
           selected: selected,
           selectedTileColor: cs.primaryContainer.withValues(alpha: 0.35),

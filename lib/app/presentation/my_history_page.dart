@@ -474,7 +474,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
     bool loading,
   ) {
     final enabled = !_deleting && _activity != null;
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final isClassic = AppDesignTokens.of(context).isClassicHeaderBarStyle;
     final clearAllButton = HeaderFloatingButton(
       child: IconButton(
         tooltip: i18n.tr('my_clear_history'),
@@ -1169,8 +1169,8 @@ class _HistoryWorkRowState extends ConsumerState<_HistoryWorkRow> {
         ref.watch(listeningActivityServiceProvider) == null) {
       return row;
     }
-    const shape = RoundedRectangleBorder(
-      borderRadius: FileTreeRow.borderRadius,
+    final shape = RoundedRectangleBorder(
+      borderRadius: FileTreeRow.borderRadiusOf(context),
     );
     final label = i18n.tr('my_history_delete');
     void remove() => unawaited(widget.onRemove(entry.workKey));

@@ -369,7 +369,7 @@ class _CollectionSearchPageState extends ConsumerState<CollectionSearchPage> {
         remove: () => _remove(group, [work]),
       ),
       enabled: !selecting,
-      shape: LibraryLikeCardMetrics.cardShape,
+      shape: LibraryLikeCardMetrics.cardShapeOf(context),
       skipTraversal: true,
       child: CollectionWorkTile(
         work: work,

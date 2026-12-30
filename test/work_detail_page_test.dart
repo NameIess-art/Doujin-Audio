@@ -3749,7 +3749,10 @@ void main() {
         tester.getRect(statusIndicator).top,
         greaterThan(tester.getRect(translationButton).bottom),
       );
-      expect(tester.getRect(translationButton).right, 304);
+      expect(
+        tester.getRect(translationButton).right,
+        320 - AppPageHeaderMetrics.padding.right,
+      );
       final dlsiteButton = find.byKey(const ValueKey('work_detail_dlsite'));
       expect(tester.getSize(dlsiteButton), const Size.square(38));
       final dlsiteLabel = find.descendant(

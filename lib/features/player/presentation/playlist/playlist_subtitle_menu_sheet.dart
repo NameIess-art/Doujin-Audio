@@ -1789,6 +1789,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                             emptySelectionAllowed:
                                 availableDisplayModes.isEmpty,
                             style: appSegmentedButtonStyle(
+                              tokens: AppDesignTokens.of(context),
                               colorScheme: cs,
                               platform: theme.platform,
                               style: ButtonStyle(
@@ -1921,7 +1922,7 @@ class _SubtitleMenuSheetState extends ConsumerState<SubtitleMenuSheet> {
                                       ? cs.surfaceContainerHighest
                                       : cs.primaryContainer,
                                   borderRadius: BorderRadius.circular(
-                                    tokens.radiusCapsule,
+                                    tokens.badgeRadius,
                                   ),
                                 ),
                                 child: Text(

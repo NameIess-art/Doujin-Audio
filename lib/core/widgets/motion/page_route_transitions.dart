@@ -1508,7 +1508,7 @@ class _CoveringPageTransitionState extends State<_CoveringPageTransition> {
     final disableChanged = _disableAnimations != disableAnimations;
     _disableAnimations = disableAnimations;
 
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final isClassic = AppDesignTokens.of(context).isClassicHeaderBarStyle;
     final classicChanged = _isClassicBarStyle != isClassic;
     _isClassicBarStyle = isClassic;
 
@@ -1799,7 +1799,7 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
       final box = _heightBox;
       final skipAnimation =
           MediaQuery.disableAnimationsOf(context) ||
-          AppDesignTokens.of(context).isClassicBarStyle;
+          AppDesignTokens.of(context).isClassicHeaderBarStyle;
       if (!skipAnimation && box != null && box.hasSize) {
         _fromHeight = box.size.height;
         final controller = _heightController ??=
@@ -1826,7 +1826,7 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
 
   @override
   Widget build(BuildContext context) {
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final isClassic = AppDesignTokens.of(context).isClassicHeaderBarStyle;
     final duration = (MediaQuery.disableAnimationsOf(context) || isClassic)
         ? Duration.zero
         : kAppFadeDuration;
@@ -1865,7 +1865,7 @@ class _AppHeaderTransitionState extends State<AppHeaderTransition>
       alignment: Alignment.topLeft,
       children: [
         if (widget.showBackground &&
-            !AppDesignTokens.of(context).isClassicBarStyle)
+            !AppDesignTokens.of(context).isClassicHeaderBarStyle)
           const Positioned.fill(
             child: AppPageHeaderTransition(
               child: RepaintBoundary(

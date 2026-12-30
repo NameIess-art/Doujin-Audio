@@ -62,7 +62,9 @@ class _FloatingMenuState extends State<_FloatingMenu> {
     final colors = theme.colorScheme;
     final textTheme = theme.textTheme;
     final timeStyle = _floatingTimeStyle(theme);
-    const radius = AppRadius.borderMedium;
+    final radius = BorderRadius.circular(
+      AppDesignTokens.of(context).radiusControl,
+    );
     Widget buildRow(BuildContext context, int index) {
       final row = widget.row(index);
       final selected = widget.selected == index;

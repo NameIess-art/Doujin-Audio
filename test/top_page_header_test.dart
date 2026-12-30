@@ -116,7 +116,7 @@ void main() {
             extensions: [
               AppDesignTokens.light.copyWith(
                 barGlassEnabled: true,
-                barStyle: barStyle,
+                headerBarStyle: barStyle,
               ),
             ],
           ),
@@ -1217,7 +1217,7 @@ void main() {
           matching: find.byType(HeaderFloatingButton),
         ),
       );
-      expect(backRect.left, closeTo(16, 0.01));
+      expect(backRect.left, closeTo(AppPageHeaderMetrics.padding.left, 0.01));
       expect(backRect.width, closeTo(38, 0.01));
     },
   );

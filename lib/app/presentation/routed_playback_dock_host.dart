@@ -320,7 +320,7 @@ class _RoutedPlaybackDockHostState
                 defaultTargetPlatform == TargetPlatform.windows ||
                 MediaQuery.orientationOf(context) == Orientation.landscape;
             final classicPortrait =
-                !bar && AppDesignTokens.of(context).isClassicBarStyle;
+                !bar && AppDesignTokens.of(context).isClassicMenuBarStyle;
             final baseDockInset = classicPortrait
                 ? kClassicMobilePlaybackBarHeight + padding.bottom
                 : (bar
@@ -840,7 +840,7 @@ class _RoutedPlaybackDockState extends ConsumerState<_RoutedPlaybackDock> {
 
     final isRaised = widget.geometry.mainDockRaised;
     final tokens = AppDesignTokens.of(context);
-    final classicPortrait = !isLandscapeDock && tokens.isClassicBarStyle;
+    final classicPortrait = !isLandscapeDock && tokens.isClassicMenuBarStyle;
     const dockBorderRadius = BorderRadius.all(
       Radius.circular(kActiveSessionCarouselDockHeight / 2),
     );

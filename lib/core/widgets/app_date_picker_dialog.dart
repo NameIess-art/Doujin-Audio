@@ -810,12 +810,13 @@ class _DatePickerYearGridState extends State<_DatePickerYearGrid> {
         itemBuilder: (context, index) {
           final year = years[index];
           final selected = year == widget.selectedYear;
+          final yearShape = AppDesignTokens.of(context).buttonShape;
           return Material(
             color: selected ? cs.primary : Colors.transparent,
-            shape: const StadiumBorder(),
+            shape: yearShape,
             clipBehavior: Clip.antiAlias,
             child: AppEntryInkWell(
-              customBorder: const StadiumBorder(),
+              customBorder: yearShape,
               onTap: () => widget.onSelectYear(year),
               child: Center(
                 child: Text(

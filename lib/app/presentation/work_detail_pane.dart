@@ -305,7 +305,11 @@ class _WorkDetailPaneState extends State<WorkDetailPane> {
                                 child: ClipRRect(
                                   key: const ValueKey('work_detail_pane_clip'),
                                   borderRadius: roundCorners
-                                      ? BorderRadius.circular(AppRadius.section)
+                                      ? BorderRadius.circular(
+                                          AppDesignTokens.of(
+                                            context,
+                                          ).radiusSection,
+                                        )
                                       : BorderRadius.zero,
                                   clipBehavior: roundCorners
                                       ? Clip.antiAlias
@@ -346,6 +350,9 @@ class _WorkDetailPaneState extends State<WorkDetailPane> {
                               paneWidthFor: paneWidthFor,
                               coveringAnimation: navigation.coveringAnimation,
                               roundCorners: roundCorners,
+                              sectionRadius: AppDesignTokens.of(
+                                context,
+                              ).radiusSection,
                               pixelRatio: MediaQuery.devicePixelRatioOf(
                                 context,
                               ),
@@ -723,6 +730,7 @@ class _ContentPaneOutlinePainter extends CustomPainter {
     required this.paneWidthFor,
     required this.coveringAnimation,
     required this.roundCorners,
+    required this.sectionRadius,
     required this.pixelRatio,
     super.repaint,
   });
@@ -734,6 +742,7 @@ class _ContentPaneOutlinePainter extends CustomPainter {
   final double Function(double currentSidebarWidth) paneWidthFor;
   final Animation<double>? coveringAnimation;
   final bool roundCorners;
+  final double sectionRadius;
   final double pixelRatio;
 
   @override
@@ -751,7 +760,7 @@ class _ContentPaneOutlinePainter extends CustomPainter {
     if (right <= left || size.height <= 1) return;
     const top = 0.5;
     final bottom = size.height - 0.5;
-    final radius = math.min(AppRadius.section, (bottom - top) / 2);
+    final radius = math.min(sectionRadius, (bottom - top) / 2);
     final paint = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
@@ -845,5 +854,6 @@ class _ContentPaneOutlinePainter extends CustomPainter {
       isOpen != oldDelegate.isOpen ||
       coveringAnimation != oldDelegate.coveringAnimation ||
       pixelRatio != oldDelegate.pixelRatio ||
+      sectionRadius != oldDelegate.sectionRadius ||
       roundCorners != oldDelegate.roundCorners;
 }

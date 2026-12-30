@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import 'app_entry_ink_well.dart';
 import 'app_transitions.dart';
@@ -54,6 +55,8 @@ class FileTreeRow extends StatelessWidget {
   }) : assert(subtitle == null || subtitleWidget == null);
 
   static const borderRadius = AppRadius.borderCard;
+  static BorderRadius borderRadiusOf(BuildContext context) =>
+      BorderRadius.circular(AppDesignTokens.of(context).radiusCard);
   static const indentWidth = AppSpacing.md;
 
   final String title;
@@ -174,16 +177,17 @@ class FileTreeRow extends StatelessWidget {
       depth * indentWidth,
       math.max(0.0, maxWidth - minContentWidth),
     );
+    final rowBorderRadius = borderRadiusOf(context);
     return Padding(
       padding: EdgeInsetsDirectional.only(start: indent),
       child: Material(
         key: surfaceKey,
         color: backgroundColor ?? Colors.transparent,
-        borderRadius: borderRadius,
+        borderRadius: rowBorderRadius,
         clipBehavior: Clip.antiAlias,
         child: AppEntryInkWell(
           lightweight: lightweightInk,
-          borderRadius: borderRadius,
+          borderRadius: rowBorderRadius,
           onTap: onTap,
           child: ConstrainedBox(
             constraints: BoxConstraints(
@@ -319,6 +323,9 @@ class FileTreeSkeleton extends StatelessWidget {
         1,
         ((contentHeight - 1e-6) / rowHeight).ceil(),
       );
+      final tokens = AppDesignTokens.of(context);
+      final microRadius = tokens.radiusMicro;
+      final trailingRadius = tokens.radiusCapsule;
       final placeholders = Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -333,7 +340,7 @@ class FileTreeSkeleton extends StatelessWidget {
                     ShimmerContainer(
                       width: leadingSize,
                       height: leadingSize,
-                      borderRadius: AppRadius.micro,
+                      borderRadius: microRadius,
                     ),
                     SizedBox(width: leadingGap),
                     Expanded(
@@ -347,10 +354,10 @@ class FileTreeSkeleton extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(width: 12),
-                    const ShimmerContainer(
+                    ShimmerContainer(
                       width: 16,
                       height: 16,
-                      borderRadius: AppRadius.pill,
+                      borderRadius: trailingRadius,
                     ),
                   ],
                 ),

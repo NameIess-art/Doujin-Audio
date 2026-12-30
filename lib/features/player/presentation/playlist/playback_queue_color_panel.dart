@@ -193,20 +193,23 @@ class _PlaybackQueueColorPanelState extends State<PlaybackQueueColorPanel> {
                       children: [
                         Material(
                           color: cs.surfaceContainerHighest,
-                          shape: StadiumBorder(
-                            side: BorderSide(
-                              color: appOverlayBorderColor(
-                                cs,
-                                AppDesignTokens.of(context),
+                          shape: AppDesignTokens.of(context).buttonShape
+                              .copyWith(
+                                side: BorderSide(
+                                  color: appOverlayBorderColor(
+                                    cs,
+                                    AppDesignTokens.of(context),
+                                  ),
+                                ),
                               ),
-                            ),
-                          ),
                           clipBehavior: Clip.antiAlias,
                           child: AppEntryInkWell(
                             key: const ValueKey(
                               'playback_queue_color_mode_toggle',
                             ),
-                            borderRadius: AppRadius.borderCapsule,
+                            customBorder: AppDesignTokens.of(
+                              context,
+                            ).buttonShape,
                             onTap: () {
                               setState(() {
                                 _hslMode = !_hslMode;

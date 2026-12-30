@@ -3,6 +3,7 @@ import 'dart:async';
 import 'dart:collection';
 
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
+import 'package:doujin_audio/app/theme/app_styles.dart';
 import 'package:doujin_audio/core/app_language.dart';
 import 'package:doujin_audio/core/media/audio_detail.dart';
 import 'package:doujin_audio/core/translation/text_translation_service.dart';
@@ -231,11 +232,15 @@ void _expectHeader(WidgetTester tester, String page) {
       find.descendant(of: left, matching: find.byType(HeaderFloatingSurface)),
     );
     final sort = surface('library_sort_button');
-    expect(sort.right, tester.view.physicalSize.width - 16);
+    final horizontalInset = AppPageHeaderMetrics.mainTabPadding.right;
+    expect(sort.right, tester.view.physicalSize.width - horizontalInset);
     expect(sort.left - translation.right, 6);
-    expect(search.left, tester.view.physicalSize.width - 142);
+    expect(
+      search.left,
+      tester.view.physicalSize.width - horizontalInset - 126,
+    );
     expect(search.left - capsule.right, greaterThanOrEqualTo(6));
-    expect(capsule.left, 16);
+    expect(capsule.left, AppPageHeaderMetrics.mainTabPadding.left);
   }
   if (page == 'asmr') {
     final labels = find.descendant(of: left, matching: find.byType(Text));

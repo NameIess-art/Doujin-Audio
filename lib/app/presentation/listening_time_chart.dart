@@ -415,7 +415,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
       Widget child, {
       double? width,
       double height = 16,
-      double radius = AppRadius.micro,
+      double? radius,
       Alignment alignment = Alignment.centerLeft,
     }) => skeleton
         ? Stack(
@@ -427,7 +427,8 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                   child: ShimmerContainer(
                     width: width,
                     height: height,
-                    borderRadius: radius,
+                    borderRadius:
+                        radius ?? AppDesignTokens.of(context).radiusMicro,
                   ),
                 ),
               ),
@@ -466,8 +467,11 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     Widget selectablePeriod(
       ListeningPeriod period,
       Widget child, {
-      double radius = AppRadius.small,
+      double? radius,
     }) {
+      final periodRadius = BorderRadius.circular(
+        radius ?? AppDesignTokens.of(context).radiusSmall,
+      );
       final description = descriptionFor(period);
       return Tooltip(
         message: description,
@@ -482,14 +486,14 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
             highlightColor: Colors.transparent,
             splashFactory: NoSplash.splashFactory,
             onTap: () => _selectPeriod(period.start),
-            borderRadius: BorderRadius.circular(radius),
+            borderRadius: periodRadius,
             child: ExcludeSemantics(
               child: isWindows
                   ? Builder(
                       builder: (context) => DecoratedBox(
                         position: DecorationPosition.foreground,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(radius),
+                          borderRadius: periodRadius,
                           border: Focus.of(context).hasFocus
                               ? Border.all(
                                   color: theme.colorScheme.primary,
@@ -526,7 +530,9 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
           }, growable: false);
     Widget heatmapCell(int index) {
       if (skeleton) {
-        return const ShimmerContainer(borderRadius: AppRadius.micro);
+        return ShimmerContainer(
+          borderRadius: AppDesignTokens.of(context).radiusMicro,
+        );
       }
       final period = index >= 0
           ? periods[index]
@@ -1428,7 +1434,9 @@ class _BarListeningChartState extends State<_BarListeningChart>
                             ? ShimmerContainer(
                                 width: 18,
                                 height: 28.0 + (index % 4) * 30,
-                                borderRadius: AppRadius.micro,
+                                borderRadius: AppDesignTokens.of(
+                                  context,
+                                ).radiusMicro,
                               )
                             : _ChartBar(
                                 chart: this,
@@ -1590,8 +1598,8 @@ class _BarFill extends StatelessWidget {
           return DecoratedBox(
             decoration: BoxDecoration(
               color: active ? activeColor : color,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(AppRadius.micro),
+              borderRadius: BorderRadius.vertical(
+                top: Radius.circular(AppDesignTokens.of(context).radiusMicro),
               ),
             ),
           );
@@ -1644,12 +1652,16 @@ class _HeatmapPeriodCellState extends State<_HeatmapPeriodCell> {
           onHover: (hovering) {
             if (_hovered != hovering) setState(() => _hovered = hovering);
           },
-          borderRadius: AppRadius.borderMicro,
+          borderRadius: BorderRadius.circular(
+            AppDesignTokens.of(context).radiusMicro,
+          ),
           child: ExcludeSemantics(
             child: Container(
               decoration: BoxDecoration(
                 color: widget.fillColor,
-                borderRadius: AppRadius.borderMicro,
+                borderRadius: BorderRadius.circular(
+                  AppDesignTokens.of(context).radiusMicro,
+                ),
                 border: isWindows && _focused
                     ? Border.all(color: theme.colorScheme.primary, width: 2)
                     : widget.selected || _hovered

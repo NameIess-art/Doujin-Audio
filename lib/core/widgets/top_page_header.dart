@@ -80,7 +80,7 @@ class TopPageHeader extends StatefulWidget {
     this.collapseController,
     this.collapseDistance = 56,
     this.collapsedPadding = const EdgeInsets.fromLTRB(
-      AppSpacing.md,
+      AppSpacing.sm,
       AppSpacing.xxs,
       AppSpacing.sm,
       0,
@@ -289,7 +289,7 @@ class _TopPageHeaderState extends State<TopPageHeader> {
         widget.topCapsuleChild == null &&
         (widget.titleWidget == null || hasEmptyTitleWidget);
 
-    if (tokens.isClassicBarStyle && !isTransparentOverlay) {
+    if (tokens.isClassicHeaderBarStyle && !isTransparentOverlay) {
       return _buildClassicHeader(
         context,
         theme: theme,
@@ -1122,14 +1122,14 @@ class HeaderFloatingSurface extends StatelessWidget {
   double effectiveRadiusOf(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
     return _radius ??
-        (tokens.isClassicBarStyle
+        (tokens.isClassicHeaderBarStyle
             ? tokens.classicRadiusSurface
             : AppPageHeaderMetrics.buttonSize / 2);
   }
 
   static double innerInsetOf(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
-    if (!tokens.isClassicBarStyle) return HeaderFloatingButton.highlightInset;
+    if (!tokens.isClassicHeaderBarStyle) return HeaderFloatingButton.highlightInset;
     return (tokens.classicRadiusSurface - tokens.classicRadiusControl).clamp(
       0.0,
       double.infinity,
@@ -1325,9 +1325,7 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
         widget.foregroundColor ??
         (interactive ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.38));
     final tokens = AppDesignTokens.of(context);
-    final radius = tokens.isClassicBarStyle
-        ? tokens.classicRadiusSurface
-        : tokens.radiusCapsule;
+    final radius = tokens.buttonRadius;
     final borderRadius = BorderRadius.circular(radius);
 
     return AppSurfaceButtonShell(
@@ -1355,9 +1353,7 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
           child: Material(
             color: surfaceColor,
             animationDuration: feedback.duration,
-            shape: tokens.isClassicBarStyle
-                ? RoundedRectangleBorder(borderRadius: borderRadius)
-                : const StadiumBorder(),
+            shape: tokens.buttonShape,
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               mouseCursor: WidgetStateMouseCursor.clickable,
@@ -1502,7 +1498,7 @@ class HeaderFloatingButton extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    if (tokens.isClassicBarStyle) {
+    if (tokens.isClassicHeaderBarStyle) {
       final inBottomTrailing = ClassicHeaderScope.inBottomTrailingOf(context);
       final effectiveSize = inBottomTrailing
           ? 32.0
@@ -1852,7 +1848,7 @@ class HeaderActionPill extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final inBottomTrailing =
         isClassic && ClassicHeaderScope.inBottomTrailingOf(context);
     final inBottomBar =
@@ -2430,7 +2426,7 @@ class HeaderSegmentedCategoryBar<T> extends StatelessWidget {
       itemKeyBuilder: itemKeyBuilder,
       indicatorKey: const ValueKey<String>('header_category_indicator'),
     );
-    if (tokens.isClassicBarStyle) {
+    if (tokens.isClassicHeaderBarStyle) {
       if (ClassicHeaderScope.hasBottomRowDividerOf(context)) {
         return strip;
       }
@@ -2520,7 +2516,7 @@ class _SegmentedCategoryPillStripState<T>
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final textTheme = theme.textTheme;
     final isWindows = theme.platform == TargetPlatform.windows;
     final activeColor = widget.accentColor ?? cs.primary;
@@ -2821,7 +2817,7 @@ class HeaderTopCapsule extends StatelessWidget {
       maxLines: 1,
       softWrap: false,
       overflow: TextOverflow.ellipsis,
-      style: tokens.isClassicBarStyle
+      style: tokens.isClassicHeaderBarStyle
           ? theme.textTheme.titleMedium?.copyWith(
               color: cs.onSurface,
               fontSize: isWindows ? 15.5 : 16.5,
@@ -2835,7 +2831,7 @@ class HeaderTopCapsule extends StatelessWidget {
         ? buildDataText(
             data!,
             dataCount: dataCount,
-            style: tokens.isClassicBarStyle
+            style: tokens.isClassicHeaderBarStyle
                 ? textTheme.labelSmall?.copyWith(
                     fontWeight: FontWeight.w500,
                     color: cs.onSurfaceVariant.withValues(
@@ -2850,7 +2846,7 @@ class HeaderTopCapsule extends StatelessWidget {
           )
         : null;
 
-    if (tokens.isClassicBarStyle) {
+    if (tokens.isClassicHeaderBarStyle) {
       final isDark = theme.brightness == Brightness.dark;
       final statBadge = dataText == null
           ? null

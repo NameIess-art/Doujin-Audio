@@ -16,7 +16,7 @@ import '../../../app/state/listening_activity_provider.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 import '../../../app/theme/app_design_tokens.dart';
 import '../../../app/theme/app_styles.dart'
-    show AppControlMetrics, AppRadius, AppSpacing, appFloatingSurfaceColor;
+    show AppControlMetrics, AppSpacing, appFloatingSurfaceColor;
 import '../../../app/theme/theme_provider.dart' show appReadableOnColor;
 import '../../../core/logging/app_log_service.dart';
 import '../application/cross_platform_sync_service.dart';
@@ -1197,8 +1197,10 @@ class _BackupImportConfirmDialogState
                   ),
                   minVerticalPadding:
                       AppControlMetrics.modalTileMinVerticalPadding,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AppRadius.borderCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCard,
+                    ),
                   ),
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
@@ -1255,8 +1257,10 @@ class _BackupImportConfirmDialogState
                 ),
                 minVerticalPadding:
                     AppControlMetrics.modalTileMinVerticalPadding,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: AppRadius.borderCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCard,
+                  ),
                 ),
                 child: CheckboxListTile(
                   key: const ValueKey('backup-import-sync-portable-settings'),

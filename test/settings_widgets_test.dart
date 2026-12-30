@@ -6,7 +6,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:doujin_audio/core/platform/platform_channels.dart';
-import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/rendering.dart' show RenderParagraph, RenderRepaintBoundary;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/app/localization/app_language_provider.dart';
@@ -25,6 +25,7 @@ import 'package:doujin_audio/features/settings/application/settings_repository.d
 import 'package:doujin_audio/features/settings/application/settings_command_controller.dart';
 import 'package:doujin_audio/features/asmr/application/asmr_download_manager.dart';
 import 'package:doujin_audio/features/asmr/presentation/asmr_providers.dart';
+import 'package:doujin_audio/features/settings/presentation/settings_preview_panel.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tab.dart';
 import 'package:doujin_audio/features/settings/presentation/settings_tile_theme.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_rgb_controls.dart';
@@ -1654,8 +1655,9 @@ void main() {
         of: find.byType(SubtitleRgbControls).first,
         matching: find.byType(TextField),
       ).first;
-      await tester.ensureVisible(field);
+      await Scrollable.ensureVisible(tester.element(field), alignment: 0.6);
       await tester.pumpAndSettle();
+      expect(field.hitTestable(), findsOneWidget);
       final group = find.byType(SubtitleRgbControls).first;
       final controls = tester.widget<SubtitleRgbControls>(group);
       final slider = find.descendant(of: group, matching: find.byType(Slider)).first;
@@ -1821,6 +1823,51 @@ void main() {
     );
   });
 
+  testWidgets('controls remain painted around the floating preview after scrolling', (
+    tester,
+  ) async {
+    final capture = GlobalKey();
+    const red = Color(0xFFFF0000);
+    const blue = Color(0xFF0000FF);
+    await tester.pumpWidget(
+      MaterialApp(
+        home: RepaintBoundary(
+          key: capture,
+          child: SettingsPreviewPanel(
+            previewBuilder: (_, _) => const ColoredBox(color: blue),
+            controls: const SizedBox(
+              width: double.infinity,
+              height: 1400,
+              child: ColoredBox(color: red),
+            ),
+          ),
+        ),
+      ),
+    );
+    final preview = find.byWidgetPredicate(
+      (widget) => widget is ColoredBox && widget.color == blue,
+    );
+    final rect = tester.getRect(preview);
+    final scroll = tester.state<ScrollableState>(find.byType(Scrollable));
+    for (final offset in [500.0, 250.0]) {
+      scroll.position.jumpTo(offset);
+      await tester.pumpAndSettle();
+      expect(tester.getRect(preview), rect);
+      final boundary = tester.renderObject<RenderRepaintBoundary>(find.byKey(capture));
+      final image = boundary.toImageSync();
+      try {
+        final bytes = (await tester.runAsync(image.toByteData))!;
+        int pixel(double x) =>
+            bytes.getUint32((rect.center.dy.floor() * image.width + x.floor()) * 4);
+        expect(pixel(rect.left - 4), 0xFF0000FF);
+        expect(pixel(rect.center.dx), 0x0000FFFF);
+        expect(pixel(rect.right + 4), 0xFF0000FF);
+      } finally {
+        image.dispose();
+      }
+    }
+  });
+
   testWidgets(
     'Windows subtitle preview stays with the header while settings scroll',
     (tester) async {
@@ -1839,6 +1886,7 @@ void main() {
       );
       final headerRect = tester.getRect(header);
       final previewRect = tester.getRect(preview);
+      expect(tester.getRect(scrollView).top, lessThan(previewRect.top));
       await tester.sendEventToBinding(
         PointerScrollEvent(
           position: tester.getCenter(scrollView),
@@ -1872,6 +1920,7 @@ void main() {
       );
       final headerRect = tester.getRect(header);
       final previewRect = tester.getRect(preview);
+      expect(tester.getRect(scrollView).top, lessThan(previewRect.top));
       await tester.sendEventToBinding(
         PointerScrollEvent(
           position: tester.getCenter(scrollView),
@@ -2167,7 +2216,7 @@ void main() {
   );
 
   testWidgets(
-    'appearance switches and persists bar style with platform-specific label',
+    'appearance opens modular shape slider sheet and persists per-module changes and reset',
     (tester) async {
       await AppPreferences.init();
       final harness = await _pumpSettings(tester);
@@ -2178,36 +2227,147 @@ void main() {
       final i18n = harness.languageProvider;
       await _tapAndSettle(tester, find.text(i18n.tr('section_appearance')));
 
-      final tile = _byKey('bar_style_tile');
-      final isWindows =
-          Theme.of(tester.element(tile)).platform == TargetPlatform.windows;
-      expect(
-        find.text(i18n.tr(isWindows ? 'bar_style_windows' : 'bar_style')),
-        findsOneWidget,
-      );
-      expect(themeProvider.barStyle, AppBarStyle.capsule);
+      final tile = _byKey('appearance_shape_settings_tile');
+      expect(find.text(i18n.tr('appearance_shape_settings')), findsOneWidget);
+      expect(themeProvider.shapeSettings, AppShapeSettings.defaults);
 
       await Scrollable.ensureVisible(tester.element(tile), alignment: 0.5);
       await tester.pumpAndSettle();
-      await _tapAndSettle(
-        tester,
-        find.descendant(
-          of: tile,
-          matching: find.byType(UnifiedDropdownButton<AppBarStyle>),
-        ),
+      await _tapAndSettle(tester, tile);
+
+      expect(_byKey('appearance_shape_preview_card'), findsOneWidget);
+      expect(_byKey('appearance_header_bar_slider'), findsOneWidget);
+      expect(_byKey('appearance_menu_bar_slider'), findsOneWidget);
+      expect(_byKey('appearance_button_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_icon_button_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_badge_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_input_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_card_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_cover_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_overlay_radius_slider'), findsOneWidget);
+      expect(_byKey('appearance_toast_radius_slider'), findsOneWidget);
+      final preview = _byKey('appearance_shape_preview_card');
+      final initialRect = tester.getRect(preview);
+      final lastSlider = _byKey('appearance_toast_radius_slider');
+      final scrollView = find.ancestor(
+        of: lastSlider,
+        matching: find.byType(SingleChildScrollView),
       );
-      await _tapAndSettle(
-        tester,
-        find.text(i18n.tr('bar_style_classic')).last,
+      expect(tester.getRect(scrollView).top, lessThan(initialRect.top));
+      await Scrollable.ensureVisible(tester.element(lastSlider));
+      await tester.pumpAndSettle();
+      expect(lastSlider.hitTestable(), findsOneWidget);
+      expect(tester.getRect(preview), initialRect);
+
+      // Switch header bar to classic (0) while keeping menu bar capsule (1).
+      expect(_byKey('appearance_preview_header_capsule'), findsOneWidget);
+      expect(_byKey('appearance_preview_menu_capsule'), findsOneWidget);
+      final headerSlider = tester.widget<Slider>(
+        _byKey('appearance_header_bar_slider'),
+      );
+      expect(headerSlider.divisions, 1);
+      headerSlider.onChanged!(0);
+      await tester.pumpAndSettle();
+
+      expect(themeProvider.headerBarStyle, AppBarStyle.classic);
+      expect(themeProvider.menuBarStyle, AppBarStyle.capsule);
+      expect(_byKey('appearance_preview_header_classic'), findsOneWidget);
+      expect(_byKey('appearance_preview_menu_capsule'), findsOneWidget);
+
+      // Adjust every remaining module slider independently.
+      tester.widget<Slider>(_byKey('appearance_button_radius_slider')).onChanged!(
+        1,
+      );
+      tester
+          .widget<Slider>(_byKey('appearance_icon_button_radius_slider'))
+          .onChanged!(2);
+      tester.widget<Slider>(_byKey('appearance_badge_radius_slider')).onChanged!(
+        0,
+      );
+      tester.widget<Slider>(_byKey('appearance_input_radius_slider')).onChanged!(
+        3,
+      );
+      tester.widget<Slider>(_byKey('appearance_card_radius_slider')).onChanged!(
+        0,
+      );
+      tester.widget<Slider>(_byKey('appearance_cover_radius_slider')).onChanged!(
+        3,
+      );
+      tester
+          .widget<Slider>(_byKey('appearance_overlay_radius_slider'))
+          .onChanged!(1);
+      tester.widget<Slider>(_byKey('appearance_toast_radius_slider')).onChanged!(
+        2,
+      );
+      await tester.pumpAndSettle();
+
+      expect(themeProvider.buttonRadiusLevel, 1);
+      expect(themeProvider.iconButtonRadiusLevel, 2);
+      expect(themeProvider.badgeRadiusLevel, 0);
+      expect(themeProvider.inputRadiusLevel, 3);
+      expect(themeProvider.cardRadiusLevel, 0);
+      expect(themeProvider.coverRadiusLevel, 3);
+      expect(themeProvider.overlayRadiusLevel, 1);
+      expect(themeProvider.toastRadiusLevel, 2);
+
+      BorderRadius? previewRadius(String key) =>
+          (tester.widget<AnimatedContainer>(_byKey(key)).decoration
+                  as BoxDecoration?)
+              ?.borderRadius
+              as BorderRadius?;
+      expect(
+        previewRadius('appearance_preview_button'),
+        BorderRadius.circular(6.0),
+      );
+      expect(
+        previewRadius('appearance_preview_icon_button'),
+        BorderRadius.circular(9.5),
+      );
+      expect(
+        previewRadius('appearance_preview_badge'),
+        BorderRadius.circular(2.0),
+      );
+      expect(
+        previewRadius('appearance_preview_input'),
+        BorderRadius.circular(11.0),
+      );
+      expect(
+        previewRadius('appearance_preview_work_card'),
+        BorderRadius.circular(4.0),
+      );
+      expect(
+        previewRadius('appearance_preview_cover'),
+        BorderRadius.circular(11.0),
+      );
+      expect(
+        previewRadius('appearance_preview_toast'),
+        BorderRadius.circular(8.0),
+      );
+      expect(
+        previewRadius('appearance_shape_preview_card'),
+        BorderRadius.circular(11.0),
       );
 
-      expect(themeProvider.barStyle, AppBarStyle.classic);
-      expect(
-        AppDesignTokens.of(tester.element(tile)).barStyle,
-        AppBarStyle.classic,
-      );
       final preferences = await SharedPreferences.getInstance();
-      expect(preferences.getString('barStyle'), 'classic');
+      expect(preferences.getString('headerBarStyle'), 'classic');
+      expect(preferences.getInt('buttonRadiusLevel'), 1);
+      expect(preferences.getInt('iconButtonRadiusLevel'), 2);
+      expect(preferences.getInt('badgeRadiusLevel'), 0);
+      expect(preferences.getInt('inputRadiusLevel'), 3);
+      expect(preferences.getInt('cardRadiusLevel'), 0);
+      expect(preferences.getInt('coverRadiusLevel'), 3);
+      expect(preferences.getInt('overlayRadiusLevel'), 1);
+      expect(preferences.getInt('toastRadiusLevel'), 2);
+
+      // Apply preset and then reset back to defaults.
+      final preset = _byKey('appearance_shape_preset_classic_soft');
+      await Scrollable.ensureVisible(tester.element(preset), alignment: 1);
+      await tester.pumpAndSettle();
+      await _tapAndSettle(tester, preset);
+      expect(themeProvider.shapeSettings, AppShapeSettings.classicSoft);
+
+      await _tapAndSettle(tester, _byKey('appearance_shape_reset_button'));
+      expect(themeProvider.shapeSettings, AppShapeSettings.defaults);
     },
     variant: kBothPlatforms,
   );

@@ -188,6 +188,17 @@ class LibraryLikeCardMetrics {
     horizontal: coverDistance,
   );
 
+  static double cardRadiusOf(BuildContext context) =>
+      AppDesignTokens.of(context).radiusCard;
+
+  static double coverRadiusOf(BuildContext context) =>
+      AppDesignTokens.of(context).coverRadius;
+
+  static RoundedRectangleBorder cardShapeOf(BuildContext context) =>
+      RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(cardRadiusOf(context)),
+      );
+
   static double estimatedGridTileExtent(double coverWidth) =>
       coverWidth / coverAspectRatio + 148;
 
@@ -250,8 +261,10 @@ class WorkSourceRibbon extends StatelessWidget {
       right: 0,
       child: IgnorePointer(
         child: ClipRRect(
-          borderRadius: const BorderRadius.only(
-            topRight: Radius.circular(LibraryLikeCardMetrics.coverRadius),
+          borderRadius: BorderRadius.only(
+            topRight: Radius.circular(
+              LibraryLikeCardMetrics.coverRadiusOf(context),
+            ),
           ),
           child: SizedBox.square(
             dimension: 60,
@@ -313,8 +326,8 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
     const coverWidth =
         LibraryLikeCardMetrics.coverHeight *
         LibraryLikeCardMetrics.coverAspectRatio;
-    const content = Padding(
-      padding: EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
+    final content = Padding(
+      padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
       child: SizedBox(
         height: LibraryLikeCardMetrics.contentHeight,
         child: Row(
@@ -323,18 +336,18 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
             ShimmerContainer(
               width: coverWidth,
               height: LibraryLikeCardMetrics.coverHeight,
-              borderRadius: LibraryLikeCardMetrics.coverRadius,
+              borderRadius: LibraryLikeCardMetrics.coverRadiusOf(context),
             ),
-            SizedBox(width: AppSpacing.xs),
+            const SizedBox(width: AppSpacing.xs),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
-                  _SkeletonInfoLine(textWidth: double.infinity),
-                  _SkeletonInfoLine(icon: true, textWidth: 110),
-                  _SkeletonInfoLine(icon: true, textWidth: 140),
-                  _SkeletonInfoLine(icon: true, textWidth: 160),
+                  const _SkeletonInfoLine(textWidth: double.infinity),
+                  const _SkeletonInfoLine(icon: true, textWidth: 110),
+                  const _SkeletonInfoLine(icon: true, textWidth: 140),
+                  const _SkeletonInfoLine(icon: true, textWidth: 160),
                   SizedBox(
                     height: _libraryLikeInfoLineHeight,
                     child: Align(
@@ -342,7 +355,7 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
                       child: ShimmerContainer(
                         width: 140,
                         height: 9,
-                        borderRadius: AppRadius.micro,
+                        borderRadius: AppDesignTokens.of(context).radiusMicro,
                       ),
                     ),
                   ),
@@ -354,9 +367,9 @@ class LibraryLikeSkeletonCard extends StatelessWidget {
       ),
     );
     if (!animate) return content;
-    return const Card(
+    return Card(
       margin: EdgeInsets.zero,
-      shape: LibraryLikeCardMetrics.cardShape,
+      shape: LibraryLikeCardMetrics.cardShapeOf(context),
       color: Colors.transparent,
       elevation: 0,
       shadowColor: Colors.transparent,
@@ -374,16 +387,13 @@ class _SkeletonInfoLine extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final microRadius = AppDesignTokens.of(context).radiusMicro;
     return SizedBox(
       height: _libraryLikeInfoLineHeight,
       child: Row(
         children: [
           if (icon) ...[
-            const ShimmerContainer(
-              width: 11,
-              height: 11,
-              borderRadius: AppRadius.micro,
-            ),
+            ShimmerContainer(width: 11, height: 11, borderRadius: microRadius),
             const SizedBox(width: AppSpacing.xs),
           ],
           Expanded(
@@ -392,7 +402,7 @@ class _SkeletonInfoLine extends StatelessWidget {
               child: ShimmerContainer(
                 width: textWidth,
                 height: 11,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ),
           ),
@@ -538,72 +548,73 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final microRadius = AppDesignTokens.of(context).radiusMicro;
     return Padding(
       padding: const EdgeInsets.all(LibraryLikeCardMetrics.coverDistance),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          const AspectRatio(
+          AspectRatio(
             aspectRatio: LibraryLikeCardMetrics.coverAspectRatio,
             child: ShimmerContainer(
               width: double.infinity,
               height: double.infinity,
-              borderRadius: LibraryLikeCardMetrics.coverRadius,
+              borderRadius: LibraryLikeCardMetrics.coverRadiusOf(context),
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          const ShimmerContainer(
+          ShimmerContainer(
             width: double.infinity,
             height: 13,
-            borderRadius: AppRadius.micro,
+            borderRadius: microRadius,
           ),
           const SizedBox(height: AppSpacing.xxs),
-          const Align(
+          Align(
             alignment: Alignment.centerLeft,
             child: ShimmerContainer(
               width: 110,
               height: 13,
-              borderRadius: AppRadius.micro,
+              borderRadius: microRadius,
             ),
           ),
           const SizedBox(height: AppSpacing.xs),
-          const Row(
+          Row(
             children: [
               ShimmerContainer(
                 width: 11,
                 height: 11,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
-              SizedBox(width: AppSpacing.tight),
+              const SizedBox(width: AppSpacing.tight),
               Expanded(
                 child: ShimmerContainer(
                   width: double.infinity,
                   height: 10,
-                  borderRadius: AppRadius.micro,
+                  borderRadius: microRadius,
                 ),
               ),
-              SizedBox(width: AppSpacing.xs),
+              const SizedBox(width: AppSpacing.xs),
               ShimmerContainer(
                 width: 58,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),
           const SizedBox(height: AppSpacing.tight),
-          const Row(
+          Row(
             children: [
               ShimmerContainer(
                 width: 11,
                 height: 11,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
-              SizedBox(width: AppSpacing.tight),
+              const SizedBox(width: AppSpacing.tight),
               ShimmerContainer(
                 width: 96,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),
@@ -615,10 +626,10 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
                   width: 11,
                   height: 11,
                   child: i == 0
-                      ? const ShimmerContainer(
+                      ? ShimmerContainer(
                           width: 11,
                           height: 11,
-                          borderRadius: AppRadius.micro,
+                          borderRadius: microRadius,
                         )
                       : null,
                 ),
@@ -626,24 +637,24 @@ class _LibraryGridSkeletonCard extends StatelessWidget {
                 ShimmerContainer(
                   width: i.isEven ? 116 : 84,
                   height: 10,
-                  borderRadius: AppRadius.micro,
+                  borderRadius: microRadius,
                 ),
               ],
             ),
           ],
           const SizedBox(height: AppSpacing.xs),
-          const Row(
+          Row(
             children: [
               ShimmerContainer(
                 width: 40,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
-              Spacer(),
+              const Spacer(),
               ShimmerContainer(
                 width: 64,
                 height: 10,
-                borderRadius: AppRadius.micro,
+                borderRadius: microRadius,
               ),
             ],
           ),
@@ -924,8 +935,7 @@ class WorkCardThemeScope extends InheritedWidget {
     required Widget child,
   }) {
     final theme = Theme.of(context);
-    final radius =
-        theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small;
+    final radius = AppDesignTokens.of(context).radiusSmall;
     return WorkCardThemeScope(
       key: key,
       platform: theme.platform,
@@ -1001,8 +1011,7 @@ class _CardTextContext {
       textScaler: MediaQuery.textScalerOf(context),
       locale: Localizations.maybeLocaleOf(context),
       theme: theme,
-      borderRadius:
-          theme.extension<AppDesignTokens>()?.radiusSmall ?? AppRadius.small,
+      borderRadius: AppDesignTokens.of(context).radiusSmall,
     );
   }
 
@@ -1019,7 +1028,7 @@ class _CardTextContext {
   late final double resolvedBorderRadius =
       borderRadius ??
       theme.extension<AppDesignTokens>()?.radiusSmall ??
-      AppRadius.small;
+      AppDesignTokens.defaultRadiusSmall;
 
   late final bool isWindows = theme.platform == TargetPlatform.windows;
   late final ColorScheme colorScheme = theme.colorScheme;
@@ -2766,7 +2775,10 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
             !AppInteractionEffects.of(context).animateDecorativeScale
         ? glyph
         : Transform.scale(scale: scale, transformHitTests: false, child: glyph);
+    final tokens = AppDesignTokens.of(context);
     return _CompactActionInkResponse(
+      customBorder: tokens.iconButtonShape,
+      cornerRadius: tokens.iconButtonCornerRadius,
       label: widget.label,
       width: buttonWidth,
       height: _libraryLikeInfoLineHeight,
@@ -2798,6 +2810,8 @@ class _LibraryLikeCardActionState extends State<_LibraryLikeCardAction>
 /// [Center] trees per button.
 class _CompactActionInkResponse extends InkResponse {
   const _CompactActionInkResponse({
+    required super.customBorder,
+    required this.cornerRadius,
     required this.label,
     required this.width,
     required this.height,
@@ -2815,9 +2829,9 @@ class _CompactActionInkResponse extends InkResponse {
          highlightColor: Colors.transparent,
          splashFactory: NoSplash.splashFactory,
          containedInkWell: true,
-         customBorder: const CircleBorder(),
        );
 
+  final double? cornerRadius;
   final String label;
   final double width;
   final double height;
@@ -2850,6 +2864,7 @@ class _CompactActionInkResponse extends InkResponse {
   Widget build(BuildContext context) {
     Widget buildHitRegion(bool focused) => _CompactActionHitRegion(
       config: _CompactActionHitConfig(
+        cornerRadius: cornerRadius,
         label: label,
         width: width,
         height: height,
@@ -2905,6 +2920,7 @@ class _CompactActionFocusHostState extends State<_CompactActionFocusHost> {
 
 final class _CompactActionHitConfig {
   const _CompactActionHitConfig({
+    required this.cornerRadius,
     required this.label,
     required this.width,
     required this.height,
@@ -2917,6 +2933,7 @@ final class _CompactActionHitConfig {
     required this.focusOutlineColor,
   });
 
+  final double? cornerRadius;
   final String label;
   final double width;
   final double height;
@@ -2958,7 +2975,8 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   void update(_CompactActionHitConfig next) {
     final prev = _config;
     _config = next;
-    if (prev.highlight != next.highlight ||
+    if (prev.cornerRadius != next.cornerRadius ||
+        prev.highlight != next.highlight ||
         prev.focusOutlineColor != next.focusOutlineColor) {
       markNeedsPaint();
     }
@@ -3012,11 +3030,40 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
 
   double get _radius => size.shortestSide / 2;
 
+  double? get _effectiveCorner {
+    final corner = _config.cornerRadius;
+    if (corner == null) return null;
+    return math.min(corner * 0.65, _radius);
+  }
+
+  RRect _bounds(Offset offset, double corner) => RRect.fromRectAndRadius(
+    Rect.fromCenter(
+      center: size.center(offset),
+      width: size.shortestSide,
+      height: size.shortestSide,
+    ),
+    Radius.circular(corner),
+  );
+
+  void _draw(Canvas canvas, Offset offset, Paint paint, {double inset = 0}) {
+    final corner = _effectiveCorner;
+    if (corner == null) {
+      canvas.drawCircle(size.center(offset), _radius - inset, paint);
+    } else {
+      canvas.drawRRect(_bounds(offset, corner).deflate(inset), paint);
+    }
+  }
+
   @override
   bool hitTest(BoxHitTestResult result, {required Offset position}) {
     // The extra row width spaces the icons. Gate the tooltip and glyph too.
-    final delta = position - size.center(Offset.zero);
-    if (delta.distanceSquared > _radius * _radius) return false;
+    final corner = _effectiveCorner;
+    if (corner != null) {
+      if (!_bounds(Offset.zero, corner).contains(position)) return false;
+    } else {
+      final delta = position - size.center(Offset.zero);
+      if (delta.distanceSquared > _radius * _radius) return false;
+    }
     return super.hitTest(result, position: position);
   }
 
@@ -3027,22 +3074,19 @@ class _RenderCompactActionHitRegion extends RenderShiftedBox
   void paint(PaintingContext context, Offset offset) {
     final highlight = _config.highlight;
     if (highlight != null) {
-      context.canvas.drawCircle(
-        size.center(offset),
-        _radius,
-        Paint()..color = highlight,
-      );
+      _draw(context.canvas, offset, Paint()..color = highlight);
     }
     super.paint(context, offset);
     final outline = _config.focusOutlineColor;
     if (outline != null && _radius > 0.9) {
-      context.canvas.drawCircle(
-        size.center(offset),
-        _radius - 0.9,
+      _draw(
+        context.canvas,
+        offset,
         Paint()
           ..color = outline
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.8,
+        inset: 0.9,
       );
     }
   }
@@ -4493,7 +4537,9 @@ class _LazyCardTooltipState extends State<_LazyCardTooltip>
             tooltipTheme.decoration ??
             BoxDecoration(
               color: cs.inverseSurface.withValues(alpha: 0.94),
-              borderRadius: AppRadius.borderSmall,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusSmall,
+              ),
             );
         final textStyle =
             tooltipTheme.textStyle ??

@@ -609,7 +609,7 @@ class _LibraryCoverThumbnailViewState
                 showShadow: false,
                 showBorder: true,
                 borderRadius: BorderRadius.circular(
-                  LibraryLikeCardMetrics.coverRadius,
+                  LibraryLikeCardMetrics.coverRadiusOf(context),
                 ),
                 child: AsyncLocalCoverImage(
                   deferLoadDuringInteraction: true,

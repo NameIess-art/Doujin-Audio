@@ -15,6 +15,7 @@ import '../../../../app/presentation/windows_window_title_bar.dart';
 import '../../../../app/state/app_runtime_providers.dart';
 import '../../../../app/state/subtitle_settings_provider.dart';
 import '../../../../app/theme/app_styles.dart';
+import '../../../../core/ui/app_design_tokens.dart';
 import '../../../../core/ui/permission_action_controller.dart';
 import '../../../../core/ui/ui_interaction_coordinator.dart';
 import '../../../../core/widgets/app_feedback.dart';
@@ -426,10 +427,17 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
     final landscapeContentTop = isWindows
         ? WindowsWindowTitleBar.height + (compactLandscape ? 8.0 : 16.0)
         : (phoneLandscape ? 12.0 : 20.0);
+    final closeButtonSize = isWindows ? AppPageHeaderMetrics.buttonSize : 44.0;
+    final closeButtonCorner = AppDesignTokens.of(
+      context,
+    ).iconButtonRadiusFor(closeButtonSize);
     final closeButton = DecoratedBox(
       key: const ValueKey('session_detail_close_overlay_plate'),
       decoration: BoxDecoration(
-        shape: BoxShape.circle,
+        shape: closeButtonCorner == null ? BoxShape.circle : BoxShape.rectangle,
+        borderRadius: closeButtonCorner == null
+            ? null
+            : BorderRadius.circular(closeButtonCorner),
         color: Colors.black.withValues(alpha: 0.54),
         border: Border.all(
           color: Colors.white.withValues(alpha: 0.24),
@@ -440,7 +448,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
         key: const ValueKey('session_detail_close_button'),
         onPressed: onClose,
         tooltip: i18n.tr('close'),
-        buttonSize: isWindows ? AppPageHeaderMetrics.buttonSize : 44.0,
+        buttonSize: closeButtonSize,
         icon: const Icon(Icons.keyboard_arrow_down_rounded),
       ),
     );

@@ -395,7 +395,7 @@ class _FolderNodeWidgetState extends ConsumerState<LibraryFolderNodeWidget> {
             ));
     final hasChildren =
         folder.children.isNotEmpty || folder.totalTrackCount > 0;
-    const cardShape = LibraryLikeCardMetrics.cardShape;
+    final cardShape = LibraryLikeCardMetrics.cardShapeOf(context);
     final folderRadius = isRootFolder
         ? BorderRadius.zero
         : BorderRadius.circular(AppDesignTokens.of(context).radiusSmall);
@@ -849,7 +849,7 @@ class _TrackNodeWidget extends ConsumerWidget {
     final isAlreadyPlaying = ref.watch(
       activeTrackPathsProvider.select((paths) => paths.contains(track.path)),
     );
-    const cardShape = LibraryLikeCardMetrics.cardShape;
+    final cardShape = LibraryLikeCardMetrics.cardShapeOf(context);
 
     Future<void> playSingleTrack() async {
       final tracks = library.hasPreparedWorkIndex

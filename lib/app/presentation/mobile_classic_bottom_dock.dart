@@ -258,7 +258,7 @@ class _MobileClassicBottomDockState extends State<MobileClassicBottomDock> {
                         brightness: theme.brightness,
                         slots: _slotKeys,
                         style: SlidingSelectionStyle.roundedRect,
-                        cornerRadius: tokens.classicRadiusSurface,
+                        cornerRadius: tokens.radiusCard,
                       ),
                       child: child,
                     ),
@@ -361,7 +361,7 @@ class _ClassicNavDestinationTileState
   @override
   Widget build(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
-    final tileRadius = BorderRadius.circular(tokens.classicRadiusSurface);
+    final tileRadius = BorderRadius.circular(tokens.radiusCard);
     final color = widget.selected ? widget.activeColor : widget.inactiveColor;
     final icon = AnimatedSwitcher(
       duration: widget.disableAnimations ? Duration.zero : kAppMotionFast,

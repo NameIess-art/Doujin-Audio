@@ -393,8 +393,10 @@ class _DlsiteMetadataBatchResultsPageState
                                       'batch_metadata_context_$targetKey',
                                     ),
                                     enabled: !_savingAll,
-                                    shape: const RoundedRectangleBorder(
-                                      borderRadius: FileTreeRow.borderRadius,
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: FileTreeRow.borderRadiusOf(
+                                        context,
+                                      ),
                                     ),
                                     buildEntries: () => resolveItemActions(
                                       i18n,
@@ -426,8 +428,10 @@ class _DlsiteMetadataBatchResultsPageState
                                     'batch_metadata_swipe_$targetKey',
                                   ),
                                   enabled: !_savingAll,
-                                  shape: const RoundedRectangleBorder(
-                                    borderRadius: FileTreeRow.borderRadius,
+                                  shape: RoundedRectangleBorder(
+                                    borderRadius: FileTreeRow.borderRadiusOf(
+                                      context,
+                                    ),
                                   ),
                                   closedColor: cs.surface,
                                   destructive: !isExcluded,
@@ -445,10 +449,10 @@ class _DlsiteMetadataBatchResultsPageState
                   ),
                   Positioned(
                     top: 0,
-                    left: AppDesignTokens.of(context).isClassicBarStyle
+                    left: AppDesignTokens.of(context).isClassicHeaderBarStyle
                         ? 0
                         : math.max(mediaPadding.left, gutter - 16),
-                    right: AppDesignTokens.of(context).isClassicBarStyle
+                    right: AppDesignTokens.of(context).isClassicHeaderBarStyle
                         ? 0
                         : math.max(mediaPadding.right, gutter - 16),
                     child: TopPageHeader(

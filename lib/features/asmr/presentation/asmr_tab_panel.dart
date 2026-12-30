@@ -282,8 +282,10 @@ class _AsmrAccountPanelState extends ConsumerState<_AsmrAccountPanel> {
                   ),
                   minVerticalPadding:
                       AppControlMetrics.modalTileMinVerticalPadding,
-                  shape: const RoundedRectangleBorder(
-                    borderRadius: AppRadius.borderCard,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusCard,
+                    ),
                   ),
                   child: ListView.builder(
                     shrinkWrap: true,

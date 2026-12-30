@@ -17,7 +17,7 @@ const appPillPadding = AppControlMetrics.pillPadding;
 ButtonStyle appCompactIconButtonStyle({
   double size = AppControlMetrics.rowIconButtonSize,
   double iconSize = AppControlMetrics.standardIconSize,
-  OutlinedBorder shape = const CircleBorder(),
+  OutlinedBorder? shape,
   Color? foregroundColor,
   Color? backgroundColor,
   MaterialTapTargetSize? tapTargetSize,
@@ -45,6 +45,7 @@ ButtonStyle appCompactIconButtonStyle({
 );
 
 ButtonStyle appCompactTextButtonStyle({
+  OutlinedBorder? shape,
   double minHeight = AppControlMetrics.compactButtonHeight,
   double minWidth = 0,
   double iconSize = AppControlMetrics.buttonIconSize,
@@ -62,7 +63,7 @@ ButtonStyle appCompactTextButtonStyle({
     minimumSize: Size(minWidth, minHeight),
     padding: padding,
     iconSize: iconSize,
-    shape: const StadiumBorder(),
+    shape: shape,
     tapTargetSize:
         tapTargetSize ??
         (platform != null
@@ -84,7 +85,7 @@ ButtonStyle appCompactOutlinedButtonStyle(
   Color? backgroundColor,
   BorderSide? side,
   TextStyle? textStyle,
-  OutlinedBorder shape = const StadiumBorder(),
+  OutlinedBorder? shape,
   MaterialTapTargetSize? tapTargetSize,
 }) {
   final theme = Theme.of(context);
@@ -98,7 +99,7 @@ ButtonStyle appCompactOutlinedButtonStyle(
       padding: padding,
       iconSize: iconSize,
       side: side,
-      shape: shape,
+      shape: shape ?? AppDesignTokens.of(context).buttonShape,
       visualDensity: VisualDensity.standard,
       tapTargetSize:
           tapTargetSize ?? AppControlMetrics.compactTapTargetSize(theme.platform),
@@ -132,8 +133,9 @@ ButtonStyle appTonalButtonStyle(
       iconSize: iconSize,
       visualDensity: VisualDensity.standard,
       tapTargetSize:
-          tapTargetSize ?? AppControlMetrics.compactTapTargetSize(theme.platform),
-      shape: const StadiumBorder(),
+          tapTargetSize ??
+          AppControlMetrics.compactTapTargetSize(theme.platform),
+      shape: AppDesignTokens.of(context).buttonShape,
       backgroundColor: effectiveBackground,
       foregroundColor: foregroundColor ?? cs.onSecondaryContainer,
       textStyle:
@@ -569,6 +571,7 @@ ButtonLayerBuilder _touchButtonLayer(ButtonStyle? style) =>
     );
 
 ButtonStyle appSegmentedButtonStyle({
+  AppDesignTokens? tokens,
   ButtonStyle? style,
   required ColorScheme colorScheme,
   required TargetPlatform platform,
@@ -576,6 +579,9 @@ ButtonStyle appSegmentedButtonStyle({
   final base = style ?? const ButtonStyle();
   return appSurfaceButtonStyle(
     style: base.copyWith(
+      shape:
+          base.shape ??
+          (tokens == null ? null : WidgetStatePropertyAll(tokens.buttonShape)),
       alignment: base.alignment ?? Alignment.center,
       padding:
           base.padding ??
@@ -635,7 +641,7 @@ ChipThemeData appChipTheme({
     padding: AppControlMetrics.chipPadding,
     labelPadding: EdgeInsets.zero,
     shape: RoundedRectangleBorder(
-      borderRadius: BorderRadius.circular(resolvedTokens.radiusSmall),
+      borderRadius: BorderRadius.circular(resolvedTokens.chipRadius),
     ),
     side: WidgetStateBorderSide.resolveWith((states) {
       if (states.contains(WidgetState.disabled)) {
@@ -1004,11 +1010,14 @@ class _AppTextLinkState extends State<AppTextLink> {
         child: textChild,
       );
     }
+    final linkRadius = BorderRadius.circular(
+      AppDesignTokens.of(context).radiusSmall,
+    );
     return DecoratedBox(
       position: DecorationPosition.foreground,
       decoration: showFocusRing
           ? BoxDecoration(
-              borderRadius: AppRadius.borderSmall,
+              borderRadius: linkRadius,
               border: Border.all(color: colors.primary, width: 2),
             )
           : const BoxDecoration(),
@@ -1021,7 +1030,7 @@ class _AppTextLinkState extends State<AppTextLink> {
           setState(() => _focused = focused);
         },
         statesController: _states,
-        borderRadius: AppRadius.borderSmall,
+        borderRadius: linkRadius,
         hoverColor: appHoverTint(colors),
         hoverDuration: !visible || reduceMotion
             ? Duration.zero
@@ -1478,7 +1487,7 @@ class AppOverlayIconButton extends StatelessWidget {
           visualDensity: VisualDensity.standard,
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
           iconSize: 22,
-          shape: const CircleBorder(),
+          shape: AppDesignTokens.of(context).iconButtonShapeFor(buttonSize),
         ).copyWith(
           animationDuration: !visible || reduceMotion
               ? Duration.zero
@@ -1696,7 +1705,7 @@ class AppPrimaryButton extends StatelessWidget {
       padding: _actionPillPadding(fullWidth),
       iconSize: AppControlMetrics.buttonIconSize,
       tapTargetSize: AppControlMetrics.compactTapTargetSize(theme.platform),
-      shape: const StadiumBorder(),
+      shape: AppDesignTokens.of(context).buttonShape,
       textStyle: theme.textTheme.labelLarge?.copyWith(
         fontWeight: isWindows ? FontWeight.w600 : FontWeight.bold,
       ),
@@ -1764,13 +1773,10 @@ class AppSecondaryButton extends StatelessWidget {
       final compactStyle = appTextButtonStyle(
         style: TextButton.styleFrom(
           foregroundColor: foregroundColor,
-          minimumSize: Size(
-            expanded ? 56 : 0,
-            AppControlMetrics.buttonHeight,
-          ),
+          minimumSize: Size(expanded ? 56 : 0, AppControlMetrics.buttonHeight),
           padding: AppControlMetrics.textButtonPadding,
           tapTargetSize: isWindows ? MaterialTapTargetSize.shrinkWrap : null,
-          shape: const StadiumBorder(),
+          shape: AppDesignTokens.of(context).buttonShape,
           textStyle: theme.textTheme.labelLarge?.copyWith(
             fontWeight: FontWeight.w600,
           ),
@@ -1817,7 +1823,7 @@ class AppSecondaryButton extends StatelessWidget {
             ? colorScheme.error.withValues(alpha: 0.5)
             : colorScheme.outlineVariant,
       ),
-      shape: const StadiumBorder(),
+      shape: AppDesignTokens.of(context).buttonShape,
       textStyle: theme.textTheme.labelLarge?.copyWith(
         fontWeight: isWindows ? FontWeight.w600 : FontWeight.bold,
       ),

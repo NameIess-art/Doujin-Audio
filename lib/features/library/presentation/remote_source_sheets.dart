@@ -910,7 +910,9 @@ class _RemoteLibraryBrowseViewState
                               vertical: 40,
                             ),
                             decoration: BoxDecoration(
-                              borderRadius: AppRadius.borderDialog,
+                              borderRadius: BorderRadius.circular(
+                                AppDesignTokens.of(context).radiusOverlay,
+                              ),
                               gradient: LinearGradient(
                                 begin: Alignment.topLeft,
                                 end: Alignment.bottomRight,
@@ -1379,7 +1381,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
                 showBorder: true,
                 borderColor: coverBorderColor,
                 borderRadius: BorderRadius.circular(
-                  LibraryLikeCardMetrics.coverRadius,
+                  LibraryLikeCardMetrics.coverRadiusOf(context),
                 ),
                 child: rawCover,
               ),
@@ -1473,7 +1475,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
     final tileContent = Material(
       type: MaterialType.transparency,
       child: AppEntryInkWell(
-        customBorder: LibraryLikeCardMetrics.cardShape,
+        customBorder: LibraryLikeCardMetrics.cardShapeOf(context),
         excludeMarkedRegions: true,
         lightweight: true,
         canRequestFocus:
@@ -1500,7 +1502,7 @@ class RemoteWorkCardTile extends ConsumerWidget {
       key: ValueKey('remote_work_${work.uniqueKey}'),
       buildMenu: () =>
           remoteItemActions(context, ref, [work], select: onLongPress),
-      shape: LibraryLikeCardMetrics.cardShape,
+      shape: LibraryLikeCardMetrics.cardShapeOf(context),
       swipeEnabled: false,
       enabled: !isSelectionMode && !isOffline,
       closedColor: cs.surface,
@@ -2001,8 +2003,10 @@ class _RemoteSourceEditDialogState
               const SizedBox(height: AppSpacing.tight),
               SwitchListTile(
                 contentPadding: AppControlMetrics.modalTilePadding,
-                shape: const RoundedRectangleBorder(
-                  borderRadius: AppRadius.borderCard,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(
+                    AppDesignTokens.of(context).radiusCard,
+                  ),
                 ),
                 value: _allowInsecureTls,
                 onChanged: busy

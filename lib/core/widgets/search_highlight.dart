@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 
 import '../media/search_query_utils.dart';
-import '../ui/app_styles.dart';
+import '../ui/app_design_tokens.dart';
 
 /// Carries the active search terms down to text widgets that highlight them.
 class SearchHighlightScope extends InheritedWidget {
@@ -114,6 +114,7 @@ class SearchHighlightedText extends StatelessWidget {
     return _RoundedSearchHighlights(
       ranges: ranges,
       color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.18),
+      radius: AppDesignTokens.of(context).radiusMicro,
       child: highlightedText,
     );
   }
@@ -149,15 +150,17 @@ class _RoundedSearchHighlights extends SingleChildRenderObjectWidget {
   const _RoundedSearchHighlights({
     required this.ranges,
     required this.color,
+    required this.radius,
     required RichText super.child,
   });
 
   final List<(int, int)> ranges;
   final Color color;
+  final double radius;
 
   @override
   RenderObject createRenderObject(BuildContext context) =>
-      _RenderRoundedSearchHighlights(ranges, color);
+      _RenderRoundedSearchHighlights(ranges, color, radius);
 
   @override
   void updateRenderObject(
@@ -167,15 +170,17 @@ class _RoundedSearchHighlights extends SingleChildRenderObjectWidget {
     renderObject
       ..ranges = ranges
       ..color = color
+      ..radius = radius
       ..markNeedsPaint();
   }
 }
 
 class _RenderRoundedSearchHighlights extends RenderProxyBox {
-  _RenderRoundedSearchHighlights(this.ranges, this.color);
+  _RenderRoundedSearchHighlights(this.ranges, this.color, this.radius);
 
   List<(int, int)> ranges;
   Color color;
+  double radius;
 
   @override
   void paint(PaintingContext context, Offset offset) {
@@ -198,7 +203,7 @@ class _RenderRoundedSearchHighlights extends RenderProxyBox {
         canvas.drawRRect(
           RRect.fromRectAndRadius(
             rect.shift(offset),
-            const Radius.circular(AppRadius.micro),
+            Radius.circular(radius),
           ),
           paint,
         );

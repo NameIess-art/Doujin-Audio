@@ -428,8 +428,8 @@ class _LibraryEditFolderTreeTile extends ConsumerWidget {
       expanded: expanded,
       child: UnifiedContextMenuRegion(
         enabled: defaultTargetPlatform == TargetPlatform.windows,
-        shape: const RoundedRectangleBorder(
-          borderRadius: FileTreeRow.borderRadius,
+        shape: RoundedRectangleBorder(
+          borderRadius: FileTreeRow.borderRadiusOf(context),
         ),
         buildEntries: () => [
           if (defaultTargetPlatform == TargetPlatform.windows)
@@ -531,8 +531,8 @@ class _LibraryEditTrackTile extends ConsumerWidget {
 
     return UnifiedContextMenuRegion(
       enabled: defaultTargetPlatform == TargetPlatform.windows,
-      shape: const RoundedRectangleBorder(
-        borderRadius: FileTreeRow.borderRadius,
+      shape: RoundedRectangleBorder(
+        borderRadius: FileTreeRow.borderRadiusOf(context),
       ),
       buildEntries: () {
         final i18n = ProviderScope.containerOf(
@@ -638,6 +638,7 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final iconRadius = AppDesignTokens.of(context).radiusCapsule;
     final rowHeight = FileTreeRow.layoutHeight(
       context,
       minHeight: _libraryEditRowMinHeight,
@@ -673,36 +674,38 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
                           FractionallySizedBox(
                             widthFactor:
                                 _titleFractions[i % _titleFractions.length],
-                            child: const ShimmerContainer(
+                            child: ShimmerContainer(
                               height: 14,
-                              borderRadius: AppRadius.small,
+                              borderRadius: AppDesignTokens.of(
+                                context,
+                              ).radiusSmall,
                             ),
                           ),
                           const SizedBox(height: 8),
-                          const ShimmerContainer(
+                          ShimmerContainer(
                             height: 11,
                             width: 60,
-                            borderRadius: AppRadius.pill,
+                            borderRadius: iconRadius,
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(width: AppSpacing.xxs),
-                    const SizedBox(
+                    SizedBox(
                       width: 44,
                       child: Center(
                         child: ShimmerContainer(
                           width: 22,
                           height: 22,
-                          borderRadius: AppRadius.pill,
+                          borderRadius: iconRadius,
                         ),
                       ),
                     ),
                     const SizedBox(width: 4),
-                    const ShimmerContainer(
+                    ShimmerContainer(
                       width: 18,
                       height: 18,
-                      borderRadius: AppRadius.pill,
+                      borderRadius: iconRadius,
                     ),
                     const SizedBox(width: 4),
                   ],

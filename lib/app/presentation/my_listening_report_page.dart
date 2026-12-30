@@ -269,15 +269,8 @@ class _ReportCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final tokens = AppDesignTokens.of(context);
     return Card(
       margin: EdgeInsets.zero,
-      color: cs.surfaceContainerLow,
-      elevation: 0,
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(tokens.radiusCard),
-        side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
-      ),
       child: Padding(
         padding: hasEntries
             ? AppControlMetrics.cardInsetPadding
@@ -351,6 +344,7 @@ class _ReportRankPlaceholder extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
     final text = Theme.of(context).textTheme;
     return ShimmerLoader(
       child: Column(
@@ -361,10 +355,10 @@ class _ReportRankPlaceholder extends StatelessWidget {
               label: Row(
                 children: [
                   if (voices) ...[
-                    const ShimmerContainer(
+                    ShimmerContainer(
                       width: AppControlMetrics.standardIconSize,
                       height: AppControlMetrics.standardIconSize,
-                      borderRadius: AppRadius.pill,
+                      borderRadius: tokens.radiusCapsule,
                     ),
                     const SizedBox(width: VoiceActorLabel.gap),
                   ],
@@ -411,7 +405,6 @@ class _ReportOverviewGrid extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    final tokens = AppDesignTokens.of(context);
     final completionText = report.completionRate == null
         ? '—'
         : '${(report.completionRate! * 100).round()}%';
@@ -463,12 +456,6 @@ class _ReportOverviewGrid extends StatelessWidget {
     ) {
       return Card(
         margin: EdgeInsets.zero,
-        color: cs.surfaceContainerLow,
-        elevation: 0,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(tokens.radiusCard),
-          side: BorderSide(color: appOverlayBorderColor(cs, tokens)),
-        ),
         child: Padding(
           padding: const EdgeInsets.all(AppSpacing.md),
           child: Column(
@@ -817,8 +804,10 @@ class _ReportRankedListCard extends ConsumerWidget {
                     value: items[i].label,
                     kind: _interestElementKind(type),
                     onCopy: null,
-                    shape: const RoundedRectangleBorder(
-                      borderRadius: AppRadius.borderCard,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusCard,
+                      ),
                     ),
                     child: _ReportRankEntry(
                       rank: i + 1,
@@ -933,7 +922,9 @@ class _ReportRankEntry extends StatelessWidget {
       style: text.bodyMedium?.copyWith(fontWeight: FontWeight.w600),
     );
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderCard,
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
       onTap: onTap,
       child: _ReportRankLayout(
         rank: Text(
@@ -962,7 +953,9 @@ class _ReportRankEntry extends StatelessWidget {
           ),
         ),
         progress: ClipRRect(
-          borderRadius: AppRadius.borderSmall,
+          borderRadius: BorderRadius.circular(
+            AppDesignTokens.of(context).radiusSmall,
+          ),
           child: LinearProgressIndicator(
             value: fraction.clamp(0.02, 1.0),
             minHeight: AppSpacing.xxs,

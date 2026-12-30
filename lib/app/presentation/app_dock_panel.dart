@@ -10,14 +10,14 @@ class AppDockPanel extends StatelessWidget {
     required this.child,
     this.showTopHighlight = true,
     this.tinyMode = false,
-    this.radius = AppRadius.pill,
+    this.radius,
     this.blurSigma = AppGlassSurface.defaultBlurSigma,
     this.blurProgress = 1,
     this.surfaceOpacity = 1,
   });
 
   final Widget child;
-  final double radius;
+  final double? radius;
   final double blurSigma;
   final double blurProgress;
   final double surfaceOpacity;
@@ -41,7 +41,8 @@ class AppDockPanel extends StatelessWidget {
     final borderColor = opacity >= 1
         ? rawBorderColor
         : rawBorderColor.withValues(alpha: rawBorderColor.a * opacity);
-    final borderRadius = BorderRadius.circular(radius);
+    final resolvedRadius = radius ?? tokens.radiusCapsule;
+    final borderRadius = BorderRadius.circular(resolvedRadius);
     final decoratedContent = DecoratedBox(
       decoration: BoxDecoration(
         borderRadius: borderRadius,

@@ -122,7 +122,7 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
   void updateExpandedHeader() {
     final orientation = MediaQuery.maybeOrientationOf(context);
     final safeTop = MediaQuery.paddingOf(context).top;
-    final barStyle = AppDesignTokens.of(context).barStyle;
+    final barStyle = AppDesignTokens.of(context).headerBarStyle;
     if (_lastOrientation != orientation ||
         _lastSafeTop != safeTop ||
         _lastBarStyle != barStyle) {
@@ -141,7 +141,7 @@ mixin MainTabStateMixin<T extends StatefulWidget> on State<T> {
     final width = MediaQuery.sizeOf(context).width;
     final safeTop = MediaQuery.paddingOf(context).top;
     final textScale = MediaQuery.textScalerOf(context).scale(1);
-    final barStyle = AppDesignTokens.of(context).barStyle;
+    final barStyle = AppDesignTokens.of(context).headerBarStyle;
     final changed =
         _lastWidth == null ||
         (width - _lastWidth!).abs() > 0.5 ||

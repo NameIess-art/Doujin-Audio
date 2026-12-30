@@ -4,7 +4,6 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../ui/app_design_tokens.dart';
-import '../ui/app_styles.dart';
 import 'scroll_activity_gate.dart';
 
 class ShimmerLoader extends StatefulWidget {
@@ -226,19 +225,20 @@ class ShimmerContainer extends StatelessWidget {
     super.key,
     this.width,
     this.height,
-    this.borderRadius = AppRadius.compact,
+    this.borderRadius,
     this.color,
   });
 
   final double? width;
   final double? height;
-  final double borderRadius;
+  final double? borderRadius;
   final Color? color;
 
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final isDark = Theme.of(context).brightness == Brightness.dark;
+    final resolvedRadius = borderRadius ?? AppDesignTokens.of(context).radiusCompact;
 
     final baseColor = isDark
         ? cs.surfaceContainerHigh
@@ -249,7 +249,7 @@ class ShimmerContainer extends StatelessWidget {
       height: height,
       decoration: BoxDecoration(
         color: color ?? baseColor,
-        borderRadius: BorderRadius.circular(borderRadius),
+        borderRadius: BorderRadius.circular(resolvedRadius),
       ),
     );
   }

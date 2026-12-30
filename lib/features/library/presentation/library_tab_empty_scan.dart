@@ -146,7 +146,9 @@ class LibraryEmptyState extends StatelessWidget {
                     key: const ValueKey('library_empty_state_card'),
                     width: double.infinity,
                     decoration: BoxDecoration(
-                      borderRadius: AppRadius.borderDialog,
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusOverlay,
+                      ),
                       gradient: LinearGradient(
                         begin: Alignment.topLeft,
                         end: Alignment.bottomRight,
@@ -188,7 +190,9 @@ class LibraryEmptyState extends StatelessWidget {
                                       ),
                                     ],
                                   ),
-                                  borderRadius: AppRadius.borderMedium,
+                                  borderRadius: BorderRadius.circular(
+                                    AppDesignTokens.of(context).radiusControl,
+                                  ),
                                   boxShadow: [
                                     BoxShadow(
                                       color: cs.primary.withValues(alpha: 0.12),

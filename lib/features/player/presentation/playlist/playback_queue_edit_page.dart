@@ -111,6 +111,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
     }
 
     Widget buildContent() {
+      final tokens = AppDesignTokens.of(context);
       return Padding(
         padding: const EdgeInsets.symmetric(vertical: AppSpacing.lg),
         child: Column(
@@ -156,7 +157,7 @@ class _PlaybackQueueEditPageState extends ConsumerState<PlaybackQueueEditPage> {
                           decoration: BoxDecoration(
                             color: cs.surfaceContainerHighest,
                             borderRadius: BorderRadius.circular(
-                              AppDesignTokens.of(context).radiusCapsule,
+                              tokens.badgeRadius,
                             ),
                           ),
                           child: Text(

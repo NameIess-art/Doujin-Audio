@@ -1379,20 +1379,26 @@ class _DlsiteMetadataReviewPageState
                                     data: AppEntryInkWell.entryTheme(context),
                                     child: SwitchListTile(
                                       value: _saveCover,
-                                      onChanged: _saving ? null : (value) {
-                                        unawaited(
-                                          AppInteractionFeedback.trigger(
-                                            AppInteractionFeedbackType
-                                                .selection,
-                                          ),
-                                        );
-                                        setState(() {
-                                          _saveCover = value;
-                                          _onDraftChanged();
-                                        });
-                                      },
-                                      shape: const RoundedRectangleBorder(
-                                        borderRadius: AppRadius.borderMedium,
+                                      onChanged: _saving
+                                          ? null
+                                          : (value) {
+                                              unawaited(
+                                                AppInteractionFeedback.trigger(
+                                                  AppInteractionFeedbackType
+                                                      .selection,
+                                                ),
+                                              );
+                                              setState(() {
+                                                _saveCover = value;
+                                                _onDraftChanged();
+                                              });
+                                            },
+                                      shape: RoundedRectangleBorder(
+                                        borderRadius: BorderRadius.circular(
+                                          AppDesignTokens.of(
+                                            context,
+                                          ).radiusControl,
+                                        ),
                                       ),
                                       contentPadding:
                                           AppControlMetrics.modalTilePadding,
@@ -1503,9 +1509,9 @@ class _DlsiteMetadataReviewPageState
                       trailing: headerTrailing,
                       additionalChild: Padding(
                         padding: EdgeInsets.fromLTRB(
-                          16,
+                          AppPageHeaderMetrics.padding.left,
                           compactTargetHeader ? 4 : 8,
-                          16,
+                          AppPageHeaderMetrics.padding.right,
                           0,
                         ),
                         child: HeaderFloatingSurface(

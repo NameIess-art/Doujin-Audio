@@ -2,7 +2,6 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/media/time_text_formatters.dart';
 import '../../../../core/ui/app_design_tokens.dart';
-import '../../../../core/ui/app_styles.dart';
 import '../../../../core/widgets/app_entry_ink_well.dart';
 import '../../../../core/widgets/target_countdown_builder.dart';
 import '../../../../core/widgets/top_page_header.dart';
@@ -28,10 +27,8 @@ class TimerCountdownCapsule extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
-    final radius = isClassic
-        ? BorderRadius.circular(tokens.classicRadiusControl)
-        : AppRadius.borderCapsule;
+    final isClassic = tokens.isClassicHeaderBarStyle;
+    final radius = BorderRadius.circular(tokens.badgeRadius);
 
     // When auto-resume is pending, show the auto-resume countdown instead.
     final showAutoResume = autoResumeAt != null;

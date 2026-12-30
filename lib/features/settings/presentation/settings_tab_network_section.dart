@@ -457,8 +457,10 @@ class _NetworkSettingsControlsState
                       ),
                       SwitchListTile(
                         contentPadding: AppControlMetrics.modalTilePadding,
-                        shape: const RoundedRectangleBorder(
-                          borderRadius: AppRadius.borderCard,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            AppDesignTokens.of(context).radiusCard,
+                          ),
                         ),
                         title: Text(i18n.tr('network_proxy_authentication')),
                         value: _authentication,
@@ -864,7 +866,11 @@ class _LanServerSettingsCardState
     }) => SwitchListTile(
       key: key,
       contentPadding: AppControlMetrics.modalTilePadding,
-      shape: const RoundedRectangleBorder(borderRadius: AppRadius.borderCard),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusCard,
+        ),
+      ),
       title: Text(i18n.tr(label)),
       subtitle: subtitle,
       value: value,

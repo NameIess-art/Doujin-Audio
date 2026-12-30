@@ -399,7 +399,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
       color: sidebarColor,
       borderRadius: isLandscapeLayout
           ? BorderRadius.zero
-          : BorderRadius.circular(AppRadius.section),
+          : BorderRadius.circular(tokens.radiusSection),
       border: isLandscapeLayout
           ? (showDivider
                 ? Border(
@@ -447,6 +447,10 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                             accentColor: cs.primary,
                             brightness: theme.brightness,
                             scrollOffset: _railScroll,
+                            style: tokens.isClassicMenuBarStyle
+                                ? SlidingSelectionStyle.roundedRect
+                                : SlidingSelectionStyle.pill,
+                            cornerRadius: tokens.radiusCard,
                             slots: [
                               for (final destination in destinations)
                                 menuIconKeys[destination.type.index],
@@ -504,12 +508,23 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                           maxWidth: pillWidth,
                                           child: DecoratedBox(
                                             decoration: ShapeDecoration(
-                                              shape: StadiumBorder(
-                                                side: BorderSide(
-                                                  color: cs.primary,
-                                                  width: 2,
-                                                ),
-                                              ),
+                                              shape: tokens.isClassicMenuBarStyle
+                                                  ? RoundedRectangleBorder(
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            tokens.radiusCard,
+                                                          ),
+                                                      side: BorderSide(
+                                                        color: cs.primary,
+                                                        width: 2,
+                                                      ),
+                                                    )
+                                                  : StadiumBorder(
+                                                      side: BorderSide(
+                                                        color: cs.primary,
+                                                        width: 2,
+                                                      ),
+                                                    ),
                                             ),
                                             child: const SizedBox.expand(),
                                           ),
@@ -661,7 +676,7 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                                         decoration: BoxDecoration(
                                           color: cs.primaryContainer,
                                           borderRadius: BorderRadius.circular(
-                                            AppRadius.medium,
+                                            tokens.radiusControl,
                                           ),
                                         ),
                                         child: const AppBrandIcon(size: 38),
@@ -691,7 +706,13 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                       colorScheme: cs.copyWith(primary: Colors.transparent),
                       navigationRailTheme: railTheme.navigationRailTheme
                           .copyWith(
-                            indicatorShape: const CircleBorder(),
+                            indicatorShape: tokens.isClassicMenuBarStyle
+                                ? RoundedRectangleBorder(
+                                    borderRadius: BorderRadius.circular(
+                                      tokens.radiusCard,
+                                    ),
+                                  )
+                                : const CircleBorder(),
                             indicatorColor: indicatorColor,
                           ),
                     ),
@@ -818,7 +839,9 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
                         child: AppEntryInkWell(
                           key: const ValueKey('open_floating_player'),
                           borderRadius: BorderRadius.circular(
-                            tokens.radiusCapsule,
+                            tokens.isClassicMenuBarStyle
+                                ? tokens.radiusCard
+                                : tokens.radiusCapsule,
                           ),
                           onTap: widget.onOpenFloatingPlayer,
                           child: ClipRect(
@@ -1067,10 +1090,17 @@ class _DesktopMainNavigationState extends State<DesktopMainNavigation>
     required VoidCallback onPressed,
   }) {
     if (landscapeWidthListenable == null) return icon;
+    final tokens = AppDesignTokens.of(context);
     final slotSize = WidgetStatePropertyAll(Size(48, slotHeight));
     final style =
         appCompactIconButtonStyle(
-          shape: isWindows ? const StadiumBorder() : const CircleBorder(),
+          shape: tokens.isClassicMenuBarStyle
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
+                )
+              : isWindows
+              ? const StadiumBorder()
+              : const CircleBorder(),
           foregroundColor: foregroundColor,
         ).copyWith(
           fixedSize: slotSize,
@@ -1119,7 +1149,12 @@ class _DestinationPointerRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const capsule = StadiumBorder();
+    final tokens = AppDesignTokens.of(context);
+    final OutlinedBorder rowShape = tokens.isClassicMenuBarStyle
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.radiusCard),
+          )
+        : const StadiumBorder();
     final colors = Theme.of(context).colorScheme;
     final inset = (railMinWidth - 48) / 2;
     final icon = Align(alignment: Alignment.centerLeft, child: iconButton);
@@ -1136,7 +1171,7 @@ class _DestinationPointerRow extends StatelessWidget {
             child: icon,
             builder: (context, value, child) => DecoratedBox(
               decoration: ShapeDecoration(
-                shape: capsule,
+                shape: rowShape,
                 color: appSurfaceHighlight(
                   colors,
                   Colors.transparent,
@@ -1174,7 +1209,7 @@ class _DestinationPointerRow extends StatelessWidget {
               ),
               child: ClipPath(
                 clipper: landscapeWidth > railMinWidth
-                    ? const ShapeBorderClipper(shape: capsule)
+                    ? ShapeBorderClipper(shape: rowShape)
                     : null,
                 clipBehavior: Clip.none,
                 child: child,

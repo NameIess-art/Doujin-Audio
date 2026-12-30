@@ -196,8 +196,10 @@ Future<void> _downloadAsmrWorks(
               Theme.of(dialogContext).platform,
             ),
             minVerticalPadding: AppControlMetrics.modalTileMinVerticalPadding,
-            shape: const RoundedRectangleBorder(
-              borderRadius: AppRadius.borderCard,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
             ),
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -1410,7 +1412,7 @@ class _AsmrTabState extends ConsumerState<AsmrTab>
                               : () {
                                   final isClassic = AppDesignTokens.of(
                                     context,
-                                  ).isClassicBarStyle;
+                                  ).isClassicHeaderBarStyle;
                                   final isWindows =
                                       Theme.of(context).platform ==
                                       TargetPlatform.windows;

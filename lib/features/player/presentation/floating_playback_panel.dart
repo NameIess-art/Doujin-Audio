@@ -1069,6 +1069,7 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
             colors.primary,
             enabled: hasCurrentTrack,
             compactShadow: true,
+            buttonSize: 46,
           ),
           child: SizedBox.square(
             dimension: 46,
@@ -1087,6 +1088,10 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
                     disabledBackgroundColor: colors.surfaceContainerHighest,
                     disabledForegroundColor: colors.onSurface.withValues(
                       alpha: 0.38,
+                    ),
+                  ).copyWith(
+                    shape: WidgetStatePropertyAll(
+                      AppDesignTokens.of(context).iconButtonShapeFor(46),
                     ),
                   ),
                 ),
@@ -1432,7 +1437,9 @@ class _FloatingTrackState extends ConsumerState<_FloatingTrack> {
           child: DecoratedBox(
             decoration: BoxDecoration(
               color: colors.primary.withValues(alpha: .08),
-              borderRadius: AppRadius.borderSection,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusSection,
+              ),
             ),
             child: ValueListenableBuilder<int?>(
               valueListenable: _dragVolumePercent,

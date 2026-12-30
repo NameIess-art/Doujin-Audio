@@ -442,6 +442,15 @@ void main() {
         final cards = find.byType(LibraryLikeMetadataWorkCardContent);
         await pumpUntilFound(tester, cards);
         await tester.pumpAndSettle();
+        final firstCard = find.byType(AsmrWorkCardContent).first;
+        final firstCover = find.descendant(
+          of: firstCard,
+          matching: find.byType(AsmrWorkCover),
+        );
+        final cardRect = tester.getRect(firstCard);
+        final coverRect = tester.getRect(firstCover);
+        expect(coverRect.left, closeTo(cardRect.left, 0.5));
+        expect(coverRect.right, closeTo(cardRect.right, 0.5));
         final mountedCards = cards.evaluate().toSet();
         final grid = find.byType(SliverMasonryGrid).first;
         final layoutKey = tester.widget<SliverMasonryGrid>(grid).layoutKey;

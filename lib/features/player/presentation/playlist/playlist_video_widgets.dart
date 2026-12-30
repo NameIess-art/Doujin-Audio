@@ -1596,8 +1596,10 @@ class _SessionVideoFullscreenPageState
                                   'fullscreen_video_feedback_card',
                                 ),
                                 color: Colors.black.withValues(alpha: 0.72),
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: AppRadius.borderSection,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    AppDesignTokens.of(context).radiusSection,
+                                  ),
                                 ),
                                 clipBehavior: Clip.antiAlias,
                                 child: Padding(
@@ -1744,6 +1746,7 @@ class _SessionVideoFullscreenPageState
                 context,
                 primaryColor,
                 enabled: true,
+                buttonSize: 48,
               ),
               child: AppPlaybackTooltip(
                 message: playLabel,
@@ -1770,7 +1773,9 @@ class _SessionVideoFullscreenPageState
                       minimumSize: const WidgetStatePropertyAll(
                         Size.square(48),
                       ),
-                      shape: const WidgetStatePropertyAll(CircleBorder()),
+                      shape: WidgetStatePropertyAll(
+                        AppDesignTokens.of(context).iconButtonShapeFor(48),
+                      ),
                       padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                     ),
                   ),

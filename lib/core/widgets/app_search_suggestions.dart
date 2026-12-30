@@ -576,7 +576,7 @@ class _AppElementChipSliverState extends State<AppElementChipSliver> {
     return UnifiedContextMenuRegion(
       key: key,
       buildEntries: () => widget.buildItemMenu?.call(item) ?? const [],
-      shape: const RoundedRectangleBorder(borderRadius: AppElementChip._radius),
+      shape: RoundedRectangleBorder(borderRadius: chipStyle.borderRadius),
       openOnAndroidLongPress: true,
       skipTraversal: true,
       child: chip,
@@ -693,7 +693,6 @@ class AppElementChip extends StatelessWidget {
   static const _paddingWidth = 24.0;
   static const _verticalPadding = 12.0;
   static const _minHeight = AppControlMetrics.chipMinHeight;
-  static const _radius = AppRadius.borderSmall;
   final String label;
   final double maxWidth;
   final Color accentColor;

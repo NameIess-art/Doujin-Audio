@@ -25,7 +25,9 @@ List<_SettingsSectionCard> _buildSettingsAsmrSection({
             final enabled = !asmrDownloadPathOperation.isBusy;
             final disabledColor = cs.onSurface.withValues(alpha: 0.38);
             return AppEntryInkWell(
-              borderRadius: AppRadius.borderCard,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
               onTap: enabled ? onChooseAsmrDownloadDestination : null,
               child: ListTile(
                 enabled: enabled,
@@ -160,7 +162,9 @@ List<_SettingsSectionCard> _buildSettingsAsmrSection({
             }
 
             return AppEntryInkWell(
-              borderRadius: AppRadius.borderCard,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
               onTap: () async {
                 var groups = value;
                 final platform = Theme.of(context).platform;
@@ -237,8 +241,10 @@ List<_SettingsSectionCard> _buildSettingsAsmrSection({
                                   ),
                               minVerticalPadding:
                                   AppControlMetrics.modalTileMinVerticalPadding,
-                              shape: const RoundedRectangleBorder(
-                                borderRadius: AppRadius.borderCard,
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  AppDesignTokens.of(context).radiusCard,
+                                ),
                               ),
                               child: Column(
                                 mainAxisSize: MainAxisSize.min,
@@ -363,7 +369,9 @@ List<_SettingsSectionCard> _buildSettingsAsmrSection({
               ),
             );
             return AppEntryInkWell(
-              borderRadius: AppRadius.borderCard,
+              borderRadius: BorderRadius.circular(
+                AppDesignTokens.of(context).radiusCard,
+              ),
               onTap: () => AppBottomSheet.show<void>(
                 context: context,
                 builder: (_) => const AsmrDownloadFolderNameSettingsSheet(),

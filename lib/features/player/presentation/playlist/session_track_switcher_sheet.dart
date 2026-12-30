@@ -507,7 +507,7 @@ class _QueueSheetHeader extends StatelessWidget {
               ),
               decoration: ShapeDecoration(
                 color: cs.surfaceContainerHighest,
-                shape: const StadiumBorder(),
+                shape: AppDesignTokens.of(context).buttonShape,
               ),
               child: Text(
                 count.toString(),

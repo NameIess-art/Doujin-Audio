@@ -469,7 +469,7 @@ class _SettingsSectionTitlePill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     return Semantics(
       header: true,
       child: Align(
@@ -544,7 +544,9 @@ class _UpdateSettingsTile extends StatelessWidget {
     final busy = checking || downloading;
 
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderCard,
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
       onTap: busy ? null : onCheck,
       child: ListTile(
         enabled: !busy,

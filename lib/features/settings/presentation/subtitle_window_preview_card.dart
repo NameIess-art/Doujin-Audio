@@ -128,14 +128,7 @@ class _SubtitleWindowPreviewCardState extends State<SubtitleWindowPreviewCard> {
             border: Border.all(
               color: appOverlayBorderColor(previewColors, tokens),
             ),
-            boxShadow: [
-              BoxShadow(
-                color: cs.shadow.withValues(alpha: isDark ? 0.26 : 0.12),
-                blurRadius: 26,
-                spreadRadius: -10,
-                offset: const Offset(0, 16),
-              ),
-            ],
+            boxShadow: appOverlayBoxShadows(cs),
           ),
           child: ClipRRect(
             borderRadius: cardRadius,

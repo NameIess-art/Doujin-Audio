@@ -773,7 +773,9 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                     ShimmerContainer(
                                       width: width,
                                       height: 28,
-                                      borderRadius: AppRadius.small,
+                                      borderRadius: AppDesignTokens.of(
+                                        context,
+                                      ).radiusSmall,
                                     ),
                                 ],
                               ),
@@ -871,19 +873,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                     Icons.filter_alt_rounded,
                                   ),
                                   style: appCompactIconButtonStyle(
-                                    size: tokens.isClassicBarStyle
-                                        ? AppPageHeaderMetrics
-                                              .classicButtonSizeFor(
-                                                theme.platform,
-                                              )
-                                        : AppPageHeaderMetrics.buttonSize,
-                                    shape: tokens.isClassicBarStyle
-                                        ? RoundedRectangleBorder(
-                                            borderRadius: BorderRadius.circular(
-                                              tokens.classicRadiusControl,
-                                            ),
+                                    size: tokens.isClassicHeaderBarStyle
+                                        ? AppPageHeaderMetrics.classicButtonSizeFor(
+                                            theme.platform,
                                           )
-                                        : const CircleBorder(),
+                                        : AppPageHeaderMetrics.buttonSize,
+                                    shape: tokens.iconButtonShape,
                                     backgroundColor: _selectedOnly
                                         ? cs.primaryContainer
                                         : Colors.transparent,
@@ -899,11 +894,11 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                               ),
                             ),
                       additionalChild: Padding(
-                        padding: tokens.isClassicBarStyle
+                        padding: tokens.isClassicHeaderBarStyle
                             ? const EdgeInsets.fromLTRB(12, 2, 12, 2)
                             : searchPadding,
                         child: () {
-                          final isClassic = tokens.isClassicBarStyle;
+                          final isClassic = tokens.isClassicHeaderBarStyle;
                           final effectiveHeight = isClassic
                               ? AppSearchCapsule.classicHeight
                               : searchHeight;

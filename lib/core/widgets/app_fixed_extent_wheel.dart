@@ -2,6 +2,7 @@ import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import 'app_feedback.dart';
 
@@ -307,7 +308,9 @@ class _AppFixedExtentWheelState extends State<AppFixedExtentWheel> {
                   margin: const EdgeInsets.symmetric(horizontal: AppSpacing.xs),
                   decoration: BoxDecoration(
                     color: widget.selectionColor,
-                    borderRadius: AppRadius.borderSection,
+                    borderRadius: BorderRadius.circular(
+                      AppDesignTokens.of(context).radiusSection,
+                    ),
                     border: isWindows && _focused
                         ? Border.all(color: cs.primary, width: 2)
                         : null,

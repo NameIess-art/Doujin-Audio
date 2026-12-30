@@ -161,7 +161,7 @@ class _CountdownCard extends ConsumerWidget {
                         );
                       }),
                     );
-                    const radius = AppRadius.borderCapsule;
+                    const shape = StadiumBorder();
                     const adjustments = [-15, -5, 5, 15];
                     final chipSpacing = compact ? 6.0 : 8.0;
                     return Row(
@@ -187,7 +187,7 @@ class _CountdownCard extends ConsumerWidget {
                                   child: Material(
                                     color: cs.surfaceContainerHighest
                                         .withValues(alpha: alpha),
-                                    shape: StadiumBorder(
+                                    shape: shape.copyWith(
                                       side: BorderSide(
                                         color: cs.outlineVariant.withValues(
                                           alpha: alpha,
@@ -197,7 +197,7 @@ class _CountdownCard extends ConsumerWidget {
                                     clipBehavior: Clip.antiAlias,
                                     child: AppEntryInkWell(
                                       key: ValueKey('timer_extend_${minutes}m'),
-                                      borderRadius: radius,
+                                      customBorder: shape,
                                       onTap: enabled
                                           ? () {
                                               AppInteractionFeedback.trigger(

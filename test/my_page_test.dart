@@ -1326,7 +1326,7 @@ void main() {
         loadPersistedState: false,
         preferenceWriter: (_, _) async => true,
       );
-      await themeProvider.setBarStyle(AppBarStyle.classic);
+      await themeProvider.setShapeSettings(AppShapeSettings.classicSoft);
       final fixture = AppRuntimeWidgetTestFixture(listeningActivity: activity);
       addTearDown(fixture.dispose);
       await _pumpMyPage(
@@ -2407,6 +2407,9 @@ void main() {
         matching: find.byType(Card),
       );
       expect(cards, findsNWidgets(9));
+      for (final card in tester.widgetList<Card>(cards)) {
+        expect(card.shape, isNull, reason: 'Report cards inherit CardTheme');
+      }
       final before = [for (var i = 0; i < 9; i++) tester.getRect(cards.at(i))];
       expect(before[0].top == before[2].top, wide);
       expect(before[5].top == before[6].top, wide);

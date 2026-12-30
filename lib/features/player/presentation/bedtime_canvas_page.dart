@@ -808,7 +808,11 @@ class _BedtimeCanvasPageState extends ConsumerState<BedtimeCanvasPage>
                                         decoration: BoxDecoration(
                                           color: _bedtimeWarmForeground
                                               .withValues(alpha: 0.08),
-                                          borderRadius: AppRadius.borderDialog,
+                                          borderRadius: BorderRadius.circular(
+                                            AppDesignTokens.of(
+                                              context,
+                                            ).radiusOverlay,
+                                          ),
                                         ),
                                         child: Icon(
                                           icon,

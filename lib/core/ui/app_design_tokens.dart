@@ -5,6 +5,154 @@ import 'package:flutter/material.dart';
 enum AppBarStyle { capsule, classic }
 
 @immutable
+class AppShapeSettings {
+  static const int maxButtonRadiusLevel = 3;
+  static const int maxIconButtonRadiusLevel = 3;
+  static const int maxBadgeRadiusLevel = 3;
+  static const int maxInputRadiusLevel = 3;
+  static const int maxCardRadiusLevel = 3;
+  static const int maxCoverRadiusLevel = 3;
+  static const int maxOverlayRadiusLevel = 3;
+  static const int maxToastRadiusLevel = 3;
+
+  static const int defaultButtonRadiusLevel = 3;
+  static const int defaultIconButtonRadiusLevel = 3;
+  static const int defaultBadgeRadiusLevel = 3;
+  static const int defaultInputRadiusLevel = 2;
+  static const int defaultCardRadiusLevel = 2;
+  static const int defaultCoverRadiusLevel = 2;
+  static const int defaultOverlayRadiusLevel = 2;
+  static const int defaultToastRadiusLevel = 3;
+
+  const AppShapeSettings({
+    this.headerBarStyle = AppBarStyle.capsule,
+    this.menuBarStyle = AppBarStyle.capsule,
+    this.buttonRadiusLevel = defaultButtonRadiusLevel,
+    this.iconButtonRadiusLevel = defaultIconButtonRadiusLevel,
+    this.badgeRadiusLevel = defaultBadgeRadiusLevel,
+    this.inputRadiusLevel = defaultInputRadiusLevel,
+    this.cardRadiusLevel = defaultCardRadiusLevel,
+    this.coverRadiusLevel = defaultCoverRadiusLevel,
+    this.overlayRadiusLevel = defaultOverlayRadiusLevel,
+    this.toastRadiusLevel = defaultToastRadiusLevel,
+  }) : assert(
+         buttonRadiusLevel >= 0 && buttonRadiusLevel <= maxButtonRadiusLevel,
+       ),
+       assert(
+         iconButtonRadiusLevel >= 0 &&
+             iconButtonRadiusLevel <= maxIconButtonRadiusLevel,
+       ),
+       assert(
+         badgeRadiusLevel >= 0 && badgeRadiusLevel <= maxBadgeRadiusLevel,
+       ),
+       assert(
+         inputRadiusLevel >= 0 && inputRadiusLevel <= maxInputRadiusLevel,
+       ),
+       assert(cardRadiusLevel >= 0 && cardRadiusLevel <= maxCardRadiusLevel),
+       assert(
+         coverRadiusLevel >= 0 && coverRadiusLevel <= maxCoverRadiusLevel,
+       ),
+       assert(
+         overlayRadiusLevel >= 0 && overlayRadiusLevel <= maxOverlayRadiusLevel,
+       ),
+       assert(
+         toastRadiusLevel >= 0 && toastRadiusLevel <= maxToastRadiusLevel,
+       );
+
+  static const defaults = AppShapeSettings();
+
+  static const classicSoft = AppShapeSettings(
+    headerBarStyle: AppBarStyle.classic,
+    menuBarStyle: AppBarStyle.classic,
+    inputRadiusLevel: 1,
+    cardRadiusLevel: 1,
+    coverRadiusLevel: 1,
+    overlayRadiusLevel: 1,
+    toastRadiusLevel: 1,
+  );
+
+  static const classicCrisp = AppShapeSettings(
+    headerBarStyle: AppBarStyle.classic,
+    menuBarStyle: AppBarStyle.classic,
+    buttonRadiusLevel: 1,
+    iconButtonRadiusLevel: 1,
+    badgeRadiusLevel: 1,
+    inputRadiusLevel: 0,
+    cardRadiusLevel: 0,
+    coverRadiusLevel: 0,
+    overlayRadiusLevel: 0,
+    toastRadiusLevel: 0,
+  );
+
+  final AppBarStyle headerBarStyle;
+  final AppBarStyle menuBarStyle;
+  final int buttonRadiusLevel;
+  final int iconButtonRadiusLevel;
+  final int badgeRadiusLevel;
+  final int inputRadiusLevel;
+  final int cardRadiusLevel;
+  final int coverRadiusLevel;
+  final int overlayRadiusLevel;
+  final int toastRadiusLevel;
+
+  bool get isDefault => this == defaults;
+
+  AppShapeSettings copyWith({
+    AppBarStyle? headerBarStyle,
+    AppBarStyle? menuBarStyle,
+    int? buttonRadiusLevel,
+    int? iconButtonRadiusLevel,
+    int? badgeRadiusLevel,
+    int? inputRadiusLevel,
+    int? cardRadiusLevel,
+    int? coverRadiusLevel,
+    int? overlayRadiusLevel,
+    int? toastRadiusLevel,
+  }) => AppShapeSettings(
+    headerBarStyle: headerBarStyle ?? this.headerBarStyle,
+    menuBarStyle: menuBarStyle ?? this.menuBarStyle,
+    buttonRadiusLevel: buttonRadiusLevel ?? this.buttonRadiusLevel,
+    iconButtonRadiusLevel: iconButtonRadiusLevel ?? this.iconButtonRadiusLevel,
+    badgeRadiusLevel: badgeRadiusLevel ?? this.badgeRadiusLevel,
+    inputRadiusLevel: inputRadiusLevel ?? this.inputRadiusLevel,
+    cardRadiusLevel: cardRadiusLevel ?? this.cardRadiusLevel,
+    coverRadiusLevel: coverRadiusLevel ?? this.coverRadiusLevel,
+    overlayRadiusLevel: overlayRadiusLevel ?? this.overlayRadiusLevel,
+    toastRadiusLevel: toastRadiusLevel ?? this.toastRadiusLevel,
+  );
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AppShapeSettings &&
+        other.headerBarStyle == headerBarStyle &&
+        other.menuBarStyle == menuBarStyle &&
+        other.buttonRadiusLevel == buttonRadiusLevel &&
+        other.iconButtonRadiusLevel == iconButtonRadiusLevel &&
+        other.badgeRadiusLevel == badgeRadiusLevel &&
+        other.inputRadiusLevel == inputRadiusLevel &&
+        other.cardRadiusLevel == cardRadiusLevel &&
+        other.coverRadiusLevel == coverRadiusLevel &&
+        other.overlayRadiusLevel == overlayRadiusLevel &&
+        other.toastRadiusLevel == toastRadiusLevel;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    headerBarStyle,
+    menuBarStyle,
+    buttonRadiusLevel,
+    iconButtonRadiusLevel,
+    badgeRadiusLevel,
+    inputRadiusLevel,
+    cardRadiusLevel,
+    coverRadiusLevel,
+    overlayRadiusLevel,
+    toastRadiusLevel,
+  );
+}
+
+@immutable
 class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   static const double defaultSpaceMicro = 2.0;
   static const double defaultSpaceXxs = 4.0;
@@ -24,6 +172,104 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   static const double defaultRadiusSection = 16.0;
   static const double defaultRadiusOverlay = 20.0;
   static const double defaultRadiusCapsule = 999.0;
+
+  static const List<double> _cardMicroLevels = <double>[3.0, 4.0, 4.0, 6.0];
+  static const List<double> _cardCompactLevels = <double>[4.0, 6.0, 6.0, 8.0];
+  static const List<double> _cardSmallLevels = <double>[4.0, 6.0, 8.0, 10.0];
+  static const List<double> _inputControlLevels = <double>[
+    6.0,
+    8.0,
+    10.0,
+    16.0,
+  ];
+  static const List<double> _cardSurfaceLevels = <double>[6.0, 10.0, 12.0, 16.0];
+  static const List<double> _cardSectionLevels = <double>[8.0, 12.0, 16.0, 20.0];
+  static const List<double> _coverRadiusLevels = <double>[4.0, 6.0, 8.0, 12.0];
+
+  static const List<double> _overlayDialogLevels = <double>[
+    10.0,
+    16.0,
+    20.0,
+    26.0,
+  ];
+  static const List<double> _overlayMenuLevels = <double>[
+    8.0,
+    12.0,
+    16.0,
+    20.0,
+  ];
+  static const List<double> _toastRadiusLevels = <double>[
+    6.0,
+    10.0,
+    16.0,
+    defaultRadiusCapsule,
+  ];
+
+  static const List<double> _buttonRadiusLevels = <double>[
+    6.0,
+    10.0,
+    14.0,
+    defaultRadiusCapsule,
+  ];
+  static const List<double> _badgeRadiusLevels = <double>[
+    4.0,
+    8.0,
+    12.0,
+    defaultRadiusCapsule,
+  ];
+  static const List<double> _chipRadiusLevels = <double>[
+    4.0,
+    6.0,
+    8.0,
+    defaultRadiusCapsule,
+  ];
+  static const List<double?> _iconButtonRadiusLevels = <double?>[
+    6.0,
+    9.0,
+    12.0,
+    null,
+  ];
+
+  static double radiusMicroForCardLevel(int level) =>
+      _cardMicroLevels[level.clamp(0, AppShapeSettings.maxCardRadiusLevel)];
+  static double radiusCompactForCardLevel(int level) =>
+      _cardCompactLevels[level.clamp(0, AppShapeSettings.maxCardRadiusLevel)];
+  static double radiusSmallForCardLevel(int level) =>
+      _cardSmallLevels[level.clamp(0, AppShapeSettings.maxCardRadiusLevel)];
+  static double radiusControlForInputLevel(int level) =>
+      _inputControlLevels[level.clamp(0, AppShapeSettings.maxInputRadiusLevel)];
+  static double radiusCardForCardLevel(int level) =>
+      _cardSurfaceLevels[level.clamp(0, AppShapeSettings.maxCardRadiusLevel)];
+  static double radiusSectionForCardLevel(int level) =>
+      _cardSectionLevels[level.clamp(0, AppShapeSettings.maxCardRadiusLevel)];
+  static double radiusCoverForLevel(int level) =>
+      _coverRadiusLevels[level.clamp(0, AppShapeSettings.maxCoverRadiusLevel)];
+  static double radiusOverlayForLevel(int level) =>
+      _overlayDialogLevels[level.clamp(
+        0,
+        AppShapeSettings.maxOverlayRadiusLevel,
+      )];
+  static double radiusFloatingSurfaceForLevel(int level) =>
+      _overlayMenuLevels[level.clamp(
+        0,
+        AppShapeSettings.maxOverlayRadiusLevel,
+      )];
+  static double radiusToastForLevel(int level) =>
+      _toastRadiusLevels[level.clamp(0, AppShapeSettings.maxToastRadiusLevel)];
+  static double radiusButtonForLevel(int level) =>
+      _buttonRadiusLevels[level.clamp(
+        0,
+        AppShapeSettings.maxButtonRadiusLevel,
+      )];
+  static double radiusBadgeForLevel(int level) =>
+      _badgeRadiusLevels[level.clamp(0, AppShapeSettings.maxBadgeRadiusLevel)];
+  static double radiusChipForLevel(int level) =>
+      _chipRadiusLevels[level.clamp(0, AppShapeSettings.maxBadgeRadiusLevel)];
+  static double? radiusIconButtonForLevel(int level) =>
+      _iconButtonRadiusLevels[level.clamp(
+        0,
+        AppShapeSettings.maxIconButtonRadiusLevel,
+      )];
   static const Duration defaultMotionFast = Duration(milliseconds: 220);
   static const Duration defaultMotionStandard = Duration(milliseconds: 280);
   static const Duration defaultMotionSlow = Duration(milliseconds: 380);
@@ -75,7 +321,16 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     required this.textFileColor,
     required this.imageFileColor,
     this.barGlassEnabled = false,
-    this.barStyle = AppBarStyle.capsule,
+    this.headerBarStyle = AppBarStyle.capsule,
+    this.menuBarStyle = AppBarStyle.capsule,
+    this.buttonRadiusLevel = AppShapeSettings.defaultButtonRadiusLevel,
+    this.iconButtonRadiusLevel = AppShapeSettings.defaultIconButtonRadiusLevel,
+    this.badgeRadiusLevel = AppShapeSettings.defaultBadgeRadiusLevel,
+    this.inputRadiusLevel = AppShapeSettings.defaultInputRadiusLevel,
+    this.cardRadiusLevel = AppShapeSettings.defaultCardRadiusLevel,
+    this.coverRadiusLevel = AppShapeSettings.defaultCoverRadiusLevel,
+    this.overlayRadiusLevel = AppShapeSettings.defaultOverlayRadiusLevel,
+    this.toastRadiusLevel = AppShapeSettings.defaultToastRadiusLevel,
     this.pureBlack = false,
     this.highContrast = false,
     this.spaceMicro = defaultSpaceMicro,
@@ -93,19 +348,78 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     this.pageHorizontalPadding = defaultSpaceMd,
     this.compactContentMaxWidth = 720,
     this.readableContentMaxWidth = 1040,
-    this.radiusMicro = defaultRadiusMicro,
-    this.radiusCompact = defaultRadiusCompact,
-    this.radiusSmall = defaultRadiusSmall,
-    this.radiusControl = defaultRadiusControl,
-    this.radiusCard = defaultRadiusCard,
-    this.radiusSection = defaultRadiusSection,
-    this.radiusOverlay = defaultRadiusOverlay,
-    this.radiusCapsule = defaultRadiusCapsule,
+    double? radiusMicro,
+    double? radiusCompact,
+    double? radiusSmall,
+    double? radiusControl,
+    double? radiusCard,
+    double? radiusSection,
+    double? radiusOverlay,
+    double? radiusCapsule,
     this.iconContainerSize = 36,
     this.motionFast = defaultMotionFast,
     this.motionStandard = defaultMotionStandard,
     this.motionSlow = defaultMotionSlow,
-  });
+  }) : radiusMicro =
+           radiusMicro ??
+           (cardRadiusLevel == 0
+               ? 3.0
+               : cardRadiusLevel == 3
+               ? 6.0
+               : defaultRadiusMicro),
+       radiusCompact =
+           radiusCompact ??
+           (cardRadiusLevel == 0
+               ? 4.0
+               : cardRadiusLevel == 3
+               ? 8.0
+               : defaultRadiusCompact),
+       radiusSmall =
+           radiusSmall ??
+           (cardRadiusLevel == 0
+               ? 4.0
+               : cardRadiusLevel == 1
+               ? 6.0
+               : cardRadiusLevel == 3
+               ? 10.0
+               : defaultRadiusSmall),
+       radiusControl =
+           radiusControl ??
+           (inputRadiusLevel == 0
+               ? 6.0
+               : inputRadiusLevel == 1
+               ? 8.0
+               : inputRadiusLevel == 3
+               ? 16.0
+               : defaultRadiusControl),
+       radiusCard =
+           radiusCard ??
+           (cardRadiusLevel == 0
+               ? 6.0
+               : cardRadiusLevel == 1
+               ? 10.0
+               : cardRadiusLevel == 3
+               ? 16.0
+               : defaultRadiusCard),
+       radiusSection =
+           radiusSection ??
+           (cardRadiusLevel == 0
+               ? 8.0
+               : cardRadiusLevel == 1
+               ? 12.0
+               : cardRadiusLevel == 3
+               ? 20.0
+               : defaultRadiusSection),
+       radiusOverlay =
+           radiusOverlay ??
+           (overlayRadiusLevel == 0
+               ? 10.0
+               : overlayRadiusLevel == 1
+               ? 16.0
+               : overlayRadiusLevel == 3
+               ? 26.0
+               : defaultRadiusOverlay),
+       radiusCapsule = radiusCapsule ?? defaultRadiusCapsule;
 
   static const light = AppDesignTokens(
     subtleBorderAlpha: 0.28,
@@ -193,15 +507,91 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final Color textFileColor;
   final Color imageFileColor;
   final bool barGlassEnabled;
-  final AppBarStyle barStyle;
+  final AppBarStyle headerBarStyle;
+  final AppBarStyle menuBarStyle;
+  final int buttonRadiusLevel;
+  final int iconButtonRadiusLevel;
+  final int badgeRadiusLevel;
+  final int inputRadiusLevel;
+  final int cardRadiusLevel;
+  final int coverRadiusLevel;
+  final int overlayRadiusLevel;
+  final int toastRadiusLevel;
   final bool pureBlack;
 
-  bool get isClassicBarStyle => barStyle == AppBarStyle.classic;
+  AppShapeSettings get shapeSettings => AppShapeSettings(
+    headerBarStyle: headerBarStyle,
+    menuBarStyle: menuBarStyle,
+    buttonRadiusLevel: buttonRadiusLevel,
+    iconButtonRadiusLevel: iconButtonRadiusLevel,
+    badgeRadiusLevel: badgeRadiusLevel,
+    inputRadiusLevel: inputRadiusLevel,
+    cardRadiusLevel: cardRadiusLevel,
+    coverRadiusLevel: coverRadiusLevel,
+    overlayRadiusLevel: overlayRadiusLevel,
+    toastRadiusLevel: toastRadiusLevel,
+  );
 
-  double get classicRadiusMicro => radiusMicro;
-  double get classicRadiusControl => radiusCompact;
-  double get classicRadiusField => radiusSmall;
-  double get classicRadiusSurface => radiusControl;
+  bool get isClassicHeaderBarStyle => headerBarStyle == AppBarStyle.classic;
+  bool get isClassicMenuBarStyle => menuBarStyle == AppBarStyle.classic;
+
+  double get classicRadiusMicro => radiusMicro.clamp(3.0, 4.0);
+  double get classicRadiusControl => radiusCompact.clamp(4.0, 6.0);
+  double get classicRadiusField => radiusControl.clamp(6.0, 8.0);
+  double get classicRadiusSurface => radiusCard.clamp(8.0, 10.0);
+
+  double get buttonRadius => radiusButtonForLevel(buttonRadiusLevel);
+  double get badgeRadius => radiusBadgeForLevel(badgeRadiusLevel);
+  double get chipRadius => radiusChipForLevel(badgeRadiusLevel);
+  double get coverRadius => radiusCoverForLevel(coverRadiusLevel);
+  double? get iconButtonCornerRadius =>
+      radiusIconButtonForLevel(iconButtonRadiusLevel);
+
+  double get floatingSurfaceRadius =>
+      radiusFloatingSurfaceForLevel(overlayRadiusLevel);
+  double get toastRadius => radiusToastForLevel(toastRadiusLevel);
+
+  OutlinedBorder get buttonShape =>
+      buttonRadiusLevel >= AppShapeSettings.maxButtonRadiusLevel
+      ? const StadiumBorder()
+      : RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(buttonRadius),
+        );
+
+  OutlinedBorder get badgeShape =>
+      badgeRadiusLevel >= AppShapeSettings.maxBadgeRadiusLevel
+      ? const StadiumBorder()
+      : RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(badgeRadius),
+        );
+
+  double? iconButtonRadiusFor(double size) {
+    final base = iconButtonCornerRadius;
+    if (base == null) return null;
+    if (size >= 32 && size <= 48) return base;
+    return (base * (size / 44.0)).clamp(2.0, size / 2).roundToDouble();
+  }
+
+  OutlinedBorder iconButtonShapeFor(double size) {
+    final corner = iconButtonRadiusFor(size);
+    return corner == null
+        ? const CircleBorder()
+        : RoundedRectangleBorder(borderRadius: BorderRadius.circular(corner));
+  }
+
+  OutlinedBorder get iconButtonShape {
+    final corner = iconButtonCornerRadius;
+    return corner == null
+        ? const CircleBorder()
+        : RoundedRectangleBorder(borderRadius: BorderRadius.circular(corner));
+  }
+
+  double secondaryControlBarRadius(double height) => switch (buttonRadiusLevel) {
+    0 => 8.0,
+    1 => 12.0,
+    2 => 16.0,
+    _ => height / 2,
+  };
   final bool highContrast;
   final double spaceMicro;
   final double spaceXxs;
@@ -247,7 +637,17 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     Color? textFileColor,
     Color? imageFileColor,
     bool? barGlassEnabled,
-    AppBarStyle? barStyle,
+    AppBarStyle? headerBarStyle,
+    AppBarStyle? menuBarStyle,
+    int? buttonRadiusLevel,
+    int? iconButtonRadiusLevel,
+    int? badgeRadiusLevel,
+    int? inputRadiusLevel,
+    int? cardRadiusLevel,
+    int? coverRadiusLevel,
+    int? overlayRadiusLevel,
+    int? toastRadiusLevel,
+    AppShapeSettings? shapeSettings,
     bool? pureBlack,
     bool? highContrast,
     double? spaceMicro,
@@ -278,6 +678,46 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     Duration? motionStandard,
     Duration? motionSlow,
   }) {
+    final nextHeaderBarStyle =
+        headerBarStyle ?? shapeSettings?.headerBarStyle ?? this.headerBarStyle;
+    final nextMenuBarStyle =
+        menuBarStyle ?? shapeSettings?.menuBarStyle ?? this.menuBarStyle;
+    final nextButtonRadiusLevel =
+        buttonRadiusLevel ??
+        shapeSettings?.buttonRadiusLevel ??
+        this.buttonRadiusLevel;
+    final nextIconButtonRadiusLevel =
+        iconButtonRadiusLevel ??
+        shapeSettings?.iconButtonRadiusLevel ??
+        this.iconButtonRadiusLevel;
+    final nextBadgeRadiusLevel =
+        badgeRadiusLevel ??
+        shapeSettings?.badgeRadiusLevel ??
+        this.badgeRadiusLevel;
+    final nextInputRadiusLevel =
+        inputRadiusLevel ??
+        shapeSettings?.inputRadiusLevel ??
+        this.inputRadiusLevel;
+    final nextCardRadiusLevel =
+        cardRadiusLevel ??
+        shapeSettings?.cardRadiusLevel ??
+        this.cardRadiusLevel;
+    final nextCoverRadiusLevel =
+        coverRadiusLevel ??
+        shapeSettings?.coverRadiusLevel ??
+        this.coverRadiusLevel;
+    final nextOverlayRadiusLevel =
+        overlayRadiusLevel ??
+        shapeSettings?.overlayRadiusLevel ??
+        this.overlayRadiusLevel;
+    final nextToastRadiusLevel =
+        toastRadiusLevel ??
+        shapeSettings?.toastRadiusLevel ??
+        this.toastRadiusLevel;
+    final cardLevelChanged = nextCardRadiusLevel != this.cardRadiusLevel;
+    final inputLevelChanged = nextInputRadiusLevel != this.inputRadiusLevel;
+    final overlayLevelChanged =
+        nextOverlayRadiusLevel != this.overlayRadiusLevel;
     return AppDesignTokens(
       subtleBorderAlpha: subtleBorderAlpha ?? this.subtleBorderAlpha,
       standardBorderAlpha: standardBorderAlpha ?? this.standardBorderAlpha,
@@ -293,7 +733,16 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       textFileColor: textFileColor ?? this.textFileColor,
       imageFileColor: imageFileColor ?? this.imageFileColor,
       barGlassEnabled: barGlassEnabled ?? this.barGlassEnabled,
-      barStyle: barStyle ?? this.barStyle,
+      headerBarStyle: nextHeaderBarStyle,
+      menuBarStyle: nextMenuBarStyle,
+      buttonRadiusLevel: nextButtonRadiusLevel,
+      iconButtonRadiusLevel: nextIconButtonRadiusLevel,
+      badgeRadiusLevel: nextBadgeRadiusLevel,
+      inputRadiusLevel: nextInputRadiusLevel,
+      cardRadiusLevel: nextCardRadiusLevel,
+      coverRadiusLevel: nextCoverRadiusLevel,
+      overlayRadiusLevel: nextOverlayRadiusLevel,
+      toastRadiusLevel: nextToastRadiusLevel,
       pureBlack: pureBlack ?? this.pureBlack,
       highContrast: highContrast ?? this.highContrast,
       spaceMicro: spaceMicro ?? this.spaceMicro,
@@ -314,13 +763,19 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
           compactContentMaxWidth ?? this.compactContentMaxWidth,
       readableContentMaxWidth:
           readableContentMaxWidth ?? this.readableContentMaxWidth,
-      radiusMicro: radiusMicro ?? this.radiusMicro,
-      radiusCompact: radiusCompact ?? this.radiusCompact,
-      radiusSmall: radiusSmall ?? this.radiusSmall,
-      radiusControl: radiusControl ?? this.radiusControl,
-      radiusCard: radiusCard ?? this.radiusCard,
-      radiusSection: radiusSection ?? this.radiusSection,
-      radiusOverlay: radiusOverlay ?? this.radiusOverlay,
+      radiusMicro:
+          radiusMicro ?? (cardLevelChanged ? null : this.radiusMicro),
+      radiusCompact:
+          radiusCompact ?? (cardLevelChanged ? null : this.radiusCompact),
+      radiusSmall:
+          radiusSmall ?? (cardLevelChanged ? null : this.radiusSmall),
+      radiusControl:
+          radiusControl ?? (inputLevelChanged ? null : this.radiusControl),
+      radiusCard: radiusCard ?? (cardLevelChanged ? null : this.radiusCard),
+      radiusSection:
+          radiusSection ?? (cardLevelChanged ? null : this.radiusSection),
+      radiusOverlay:
+          radiusOverlay ?? (overlayLevelChanged ? null : this.radiusOverlay),
       radiusCapsule: radiusCapsule ?? this.radiusCapsule,
       iconContainerSize: iconContainerSize ?? this.iconContainerSize,
       motionFast: motionFast ?? this.motionFast,
@@ -334,7 +789,18 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     if (other == null) return this;
     return AppDesignTokens(
       barGlassEnabled: t < 0.5 ? barGlassEnabled : other.barGlassEnabled,
-      barStyle: t < 0.5 ? barStyle : other.barStyle,
+      headerBarStyle: t < 0.5 ? headerBarStyle : other.headerBarStyle,
+      menuBarStyle: t < 0.5 ? menuBarStyle : other.menuBarStyle,
+      buttonRadiusLevel: t < 0.5 ? buttonRadiusLevel : other.buttonRadiusLevel,
+      iconButtonRadiusLevel:
+          t < 0.5 ? iconButtonRadiusLevel : other.iconButtonRadiusLevel,
+      badgeRadiusLevel: t < 0.5 ? badgeRadiusLevel : other.badgeRadiusLevel,
+      inputRadiusLevel: t < 0.5 ? inputRadiusLevel : other.inputRadiusLevel,
+      cardRadiusLevel: t < 0.5 ? cardRadiusLevel : other.cardRadiusLevel,
+      coverRadiusLevel: t < 0.5 ? coverRadiusLevel : other.coverRadiusLevel,
+      overlayRadiusLevel:
+          t < 0.5 ? overlayRadiusLevel : other.overlayRadiusLevel,
+      toastRadiusLevel: t < 0.5 ? toastRadiusLevel : other.toastRadiusLevel,
       pureBlack: t < 0.5 ? pureBlack : other.pureBlack,
       highContrast: t < 0.5 ? highContrast : other.highContrast,
       subtleBorderAlpha: lerpDouble(
@@ -442,7 +908,16 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         other.textFileColor == textFileColor &&
         other.imageFileColor == imageFileColor &&
         other.barGlassEnabled == barGlassEnabled &&
-        other.barStyle == barStyle &&
+        other.headerBarStyle == headerBarStyle &&
+        other.menuBarStyle == menuBarStyle &&
+        other.buttonRadiusLevel == buttonRadiusLevel &&
+        other.iconButtonRadiusLevel == iconButtonRadiusLevel &&
+        other.badgeRadiusLevel == badgeRadiusLevel &&
+        other.inputRadiusLevel == inputRadiusLevel &&
+        other.cardRadiusLevel == cardRadiusLevel &&
+        other.coverRadiusLevel == coverRadiusLevel &&
+        other.overlayRadiusLevel == overlayRadiusLevel &&
+        other.toastRadiusLevel == toastRadiusLevel &&
         other.pureBlack == pureBlack &&
         other.highContrast == highContrast &&
         other.spaceMicro == spaceMicro &&
@@ -490,7 +965,16 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     textFileColor,
     imageFileColor,
     barGlassEnabled,
-    barStyle,
+    headerBarStyle,
+    menuBarStyle,
+    buttonRadiusLevel,
+    iconButtonRadiusLevel,
+    badgeRadiusLevel,
+    inputRadiusLevel,
+    cardRadiusLevel,
+    coverRadiusLevel,
+    overlayRadiusLevel,
+    toastRadiusLevel,
     pureBlack,
     highContrast,
     spaceMicro,

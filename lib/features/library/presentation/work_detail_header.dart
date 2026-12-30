@@ -236,8 +236,12 @@ class WorkDetailHeaderDelegate extends SliverPersistentHeaderDelegate {
                     }
                     return null;
                   }),
-                  shape: const WidgetStatePropertyAll(
-                    RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+                  shape: WidgetStatePropertyAll(
+                    RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusSmall,
+                      ),
+                    ),
                   ),
                   textStyle: WidgetStatePropertyAll(
                     DefaultTextStyle.of(context).style,

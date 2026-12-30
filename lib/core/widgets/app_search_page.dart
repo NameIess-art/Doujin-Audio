@@ -113,7 +113,7 @@ class AppSearchPageScaffold<T> extends StatefulWidget {
   }) {
     final tokens = AppDesignTokens.of(context);
     final firstRowHeight = AppSearchCapsule.heightFor(context);
-    if (tokens.isClassicBarStyle) {
+    if (tokens.isClassicHeaderBarStyle) {
       final primaryRowHeight = math.max(
         AppPageHeaderMetrics.classicPrimaryRowHeightFor(
           Theme.of(context).platform,
@@ -320,7 +320,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final isDark = theme.brightness == Brightness.dark;
     final accent = widget.accentColor ?? cs.primary;
     final confirmEnabled = widget.onConfirm != null || _editingElements;
@@ -756,9 +756,12 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                     : Padding(
                         key: const ValueKey('search_normal_controls'),
                         padding: EdgeInsets.fromLTRB(
-                          16 + MediaQuery.paddingOf(context).left,
+                          AppPageHeaderMetrics.padding.left +
+                              MediaQuery.paddingOf(context).left,
                           MediaQuery.paddingOf(context).top + 6 - inset,
-                          16 + MediaQuery.paddingOf(context).right - horizontalInset,
+                          AppPageHeaderMetrics.padding.right +
+                              MediaQuery.paddingOf(context).right -
+                              horizontalInset,
                           0,
                         ),
                         // The mask paints in a separate header layer. Keep these
@@ -841,7 +844,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     return AppEntryInkWell(
       key: const ValueKey('app_search_element_summary'),
       onTap: edit,
-      borderRadius: tokens.isClassicBarStyle
+      borderRadius: tokens.isClassicHeaderBarStyle
           ? BorderRadius.circular(tokens.classicRadiusField)
           : AppRadius.borderCapsule,
       child: HorizontalEdgeFadeScroll(
@@ -885,7 +888,7 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                               size: AppControlMetrics.chipIconSize,
                             ),
                           ),
-                          shape: tokens.isClassicBarStyle
+                          shape: tokens.isClassicHeaderBarStyle
                               ? RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(
                                     tokens.classicRadiusControl,
@@ -1017,11 +1020,11 @@ class AppSearchCapsule extends StatelessWidget {
     return appCompactIconButtonStyle(
       size:
           size ??
-          (tokens.isClassicBarStyle
+          (tokens.isClassicHeaderBarStyle
               ? classicHeight
               : AppPageHeaderMetrics.buttonSize),
       iconSize: AppControlMetrics.buttonIconSize,
-      shape: tokens.isClassicBarStyle
+      shape: tokens.isClassicHeaderBarStyle
           ? AppInsetRoundedRectBorder(
               inset: classicClearInset,
               radius: tokens.classicRadiusControl,
@@ -1034,7 +1037,7 @@ class AppSearchCapsule extends StatelessWidget {
   static double heightFor(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
     final scaled = MediaQuery.textScalerOf(context).scale(14) * 1.45 + 16;
-    if (tokens.isClassicBarStyle) {
+    if (tokens.isClassicHeaderBarStyle) {
       return math.max(classicHeight, (scaled - 4).ceilToDouble());
     }
     return math.max(
@@ -1048,7 +1051,7 @@ class AppSearchCapsule extends StatelessWidget {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
+    final isClassic = tokens.isClassicHeaderBarStyle;
     final accent = accentColor ?? cs.primary;
     final height = heightFor(context);
     final input =

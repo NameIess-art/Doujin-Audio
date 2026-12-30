@@ -862,13 +862,7 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     PlaylistHeaderState state,
   ) {
     final tokens = AppDesignTokens.of(context);
-    final shape = tokens.isClassicBarStyle
-        ? RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
-          )
-        : state.hasTimer
-        ? const StadiumBorder()
-        : const CircleBorder();
+    final shape = state.hasTimer ? tokens.badgeShape : tokens.iconButtonShape;
     return UnifiedContextMenuRegion(
       key: ValueKey(state.hasTimer),
       shape: shape,

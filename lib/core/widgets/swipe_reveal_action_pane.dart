@@ -2,6 +2,7 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
 import '../ui/color_contrast.dart';
 import 'app_buttons.dart';
@@ -122,20 +123,22 @@ class SwipeRevealActionPane extends StatelessWidget {
     }
 
     final hintContent = LayoutBuilder(
-      builder: (context, constraints) => Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Container(
-            padding: const EdgeInsets.symmetric(
-              horizontal: AppSpacing.xs,
-              vertical: AppSpacing.xxs,
-            ),
-            decoration: BoxDecoration(
-              color: onColor.withValues(alpha: 0.12),
-              borderRadius: AppRadius.borderCapsule,
-              border: Border.all(color: onColor.withValues(alpha: 0.18)),
-            ),
+      builder: (context, constraints) {
+        final tokens = AppDesignTokens.of(context);
+        return Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.xs,
+                vertical: AppSpacing.xxs,
+              ),
+              decoration: BoxDecoration(
+                color: onColor.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
+                border: Border.all(color: onColor.withValues(alpha: 0.18)),
+              ),
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -168,7 +171,8 @@ class SwipeRevealActionPane extends StatelessWidget {
             ),
           ],
         ],
-      ),
+      );
+      },
     );
 
     final buttonsContent = LayoutBuilder(

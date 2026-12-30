@@ -514,19 +514,21 @@ class _StatusCapsule extends StatelessWidget {
         ? cs.primary.withValues(alpha: 0.55)
         : cs.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.38);
 
+    final tokens = AppDesignTokens.of(context);
     final isAndroid = theme.platform == TargetPlatform.android;
     final animDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 140);
+    final badgeShape = tokens.badgeShape;
     final pill = Material(
       color: bg,
-      shape: StadiumBorder(side: BorderSide(color: border)),
+      shape: badgeShape.copyWith(side: BorderSide(color: border)),
       clipBehavior: Clip.antiAlias,
       animationDuration: animDuration,
       child: AppEntryInkWell(
         key: capsuleKey,
         onTap: onTap,
-        customBorder: const StadiumBorder(),
+        customBorder: badgeShape,
         child: Padding(
           padding: AppControlMetrics.chipPadding,
           child: Row(
@@ -662,7 +664,8 @@ class _InteractiveStarBar extends StatelessWidget {
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
     final current = rating ?? 0;
-    final highContrast = AppDesignTokens.of(context).highContrast;
+    final tokens = AppDesignTokens.of(context);
+    final highContrast = tokens.highContrast;
     final defaultTarget = starSize + 8;
     final targetWidth =
         (minTargetWidth != null && minTargetWidth! > defaultTarget)
@@ -693,7 +696,7 @@ class _InteractiveStarBar extends StatelessWidget {
               child: AppEntryInkWell(
                 key: ValueKey<String>('${keyPrefix}_$star'),
                 onTap: () => onChanged(current == star ? null : star),
-                borderRadius: AppRadius.borderCapsule,
+                borderRadius: BorderRadius.circular(tokens.radiusCapsule),
                 child: Padding(
                   padding: starPadding,
                   child: Icon(

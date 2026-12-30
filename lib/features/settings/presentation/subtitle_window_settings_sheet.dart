@@ -16,6 +16,7 @@ import '../../../core/widgets/app_feedback.dart';
 import '../../../core/widgets/subtitle_window_visual.dart';
 import '../../../app/state/subtitle_settings_provider.dart';
 
+import 'settings_preview_panel.dart';
 import 'subtitle_window_preview_card.dart';
 import 'subtitle_rgb_controls.dart';
 
@@ -92,10 +93,6 @@ class _SubtitleWindowSettingsSheetState
     _endAppearanceEdit();
   }
 
-  static const double _previewHeight = 136;
-  static const double _previewSideInset = 20;
-  static const double _previewBottomGap = 16;
-
   @override
   Widget build(BuildContext context) {
     ref.watch(appLanguageStateProvider);
@@ -111,28 +108,11 @@ class _SubtitleWindowSettingsSheetState
     );
 
     final notifier = _notifier;
-    Widget buildPreviewCard({
-      double? height,
-      double? maxHeight,
-      bool compact = false,
-    }) => SubtitleWindowPreviewCard(
-      height: height ?? _previewHeight,
-      maxHeight: maxHeight,
-      compact: compact,
-      title: i18n.tr('subtitle_window_preview'),
-      lightTooltip: i18n.tr('theme_light'),
-      darkTooltip: i18n.tr('theme_dark'),
-      sampleText: i18n.tr('subtitle_preview_sample'),
-    );
     final tokens = AppDesignTokens.of(context);
     final isWindows = platform == TargetPlatform.windows;
     Widget section(List<Widget> children) => Container(
       padding: AppControlMetrics.cardContentPadding,
-      decoration: BoxDecoration(
-        color: cs.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(tokens.radiusCard),
-        border: Border.all(color: appOverlayBorderColor(cs, tokens)),
-      ),
+      decoration: settingsSectionDecoration(cs, tokens),
       child: SliderTheme(
         data: appCompactSliderTheme(context),
         child: Column(
@@ -309,152 +289,21 @@ class _SubtitleWindowSettingsSheetState
         ),
       ]),
     ];
-    final panel = LayoutBuilder(
-      builder: (context, constraints) {
-        final pinPreview =
-            !constraints.hasBoundedHeight || constraints.maxHeight >= 480;
-        if (!pinPreview) {
-          if (constraints.maxWidth >= 560 &&
-              constraints.maxHeight >= _previewHeight + 20) {
-            final sidePreviewMaxHeight = (constraints.maxHeight - 20).clamp(
-              _previewHeight,
-              double.infinity,
-            );
-            final sidePreviewWidth = (constraints.maxWidth * 0.40).clamp(
-              240.0,
-              340.0,
-            );
-            return Padding(
-              padding: const EdgeInsets.fromLTRB(
-                _previewSideInset,
-                0,
-                _previewSideInset,
-                AppControlMetrics.dialogContentInset,
-              ),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  SizedBox(
-                    width: sidePreviewWidth,
-                    child: buildPreviewCard(maxHeight: sidePreviewMaxHeight),
-                  ),
-                  const SizedBox(width: AppSpacing.md),
-                  Expanded(
-                    child: SingleChildScrollView(
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: controls,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            );
-          }
-          if (constraints.maxHeight >= 220) {
-            final compactPreviewHeight = (constraints.maxHeight * 0.28).clamp(
-              88.0,
-              116.0,
-            );
-            return Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(
-                    _previewSideInset,
-                    0,
-                    _previewSideInset,
-                    AppControlMetrics.dialogSectionGap,
-                  ),
-                  child: SizedBox(
-                    height: compactPreviewHeight,
-                    child: buildPreviewCard(
-                      height: compactPreviewHeight,
-                      maxHeight: compactPreviewHeight,
-                      compact: true,
-                    ),
-                  ),
-                ),
-                Flexible(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.fromLTRB(
-                      AppControlMetrics.dialogContentInset,
-                      AppSpacing.xxs,
-                      AppControlMetrics.dialogContentInset,
-                      AppControlMetrics.dialogContentInset,
-                    ),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: controls,
-                    ),
-                  ),
-                ),
-              ],
-            );
-          }
-          return SingleChildScrollView(
-            padding: const EdgeInsets.fromLTRB(
-              AppControlMetrics.dialogContentInset,
-              0,
-              AppControlMetrics.dialogContentInset,
-              AppControlMetrics.dialogContentInset,
-            ),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                buildPreviewCard(compact: true, height: 96),
-                const SizedBox(height: _previewBottomGap),
-                ...controls,
-              ],
-            ),
-          );
-        }
-        final pinnedPreviewHeight = constraints.hasBoundedHeight
-            ? (constraints.maxHeight * 0.30).clamp(152.0, 224.0)
-            : 168.0;
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(
-                _previewSideInset,
-                0,
-                _previewSideInset,
-                AppControlMetrics.dialogSectionGap,
-              ),
-              // Keep the pinned preview card at a fixed height so font-size and
-              // border-depth slider drags never push controls away from the pointer.
-              child: SizedBox(
-                height: pinnedPreviewHeight,
-                child: buildPreviewCard(
-                  height: pinnedPreviewHeight,
-                  maxHeight: pinnedPreviewHeight,
-                ),
-              ),
-            ),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(
-                  AppControlMetrics.dialogContentInset,
-                  AppSpacing.xxs,
-                  AppControlMetrics.dialogContentInset,
-                  AppControlMetrics.dialogContentInset,
-                ),
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: controls,
-                ),
-              ),
-            ),
-          ],
-        );
-      },
+    final panel = SettingsPreviewPanel(
+      previewBuilder: (height, compact) => SubtitleWindowPreviewCard(
+        height: height,
+        maxHeight: height,
+        compact: compact,
+        title: i18n.tr('subtitle_window_preview'),
+        lightTooltip: i18n.tr('theme_light'),
+        darkTooltip: i18n.tr('theme_dark'),
+        sampleText: i18n.tr('subtitle_preview_sample'),
+      ),
+      controls: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: controls,
+      ),
     );
     return SafeArea(
       top: false,

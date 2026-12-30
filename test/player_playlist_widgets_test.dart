@@ -14784,7 +14784,7 @@ void main() {
           );
           final expectedCloseLeft = platform == TargetPlatform.windows
               ? AppSpacing.xl
-              : 16.0;
+              : AppPageHeaderMetrics.padding.left;
           expect(closeRect.left, closeTo(expectedCloseLeft, 0.5));
           expect(closeRect.top, closeTo(expectedCloseTop, 0.5));
           expect(
@@ -15226,7 +15226,7 @@ void main() {
               ? AppSpacing.xl
               : isPortrait
               ? AppSpacing.xl
-              : 16.0;
+              : AppPageHeaderMetrics.padding.left;
           expect(
             buttonRect.left,
             closeTo(horizontalSafeInset + expectedLeft, 0.5),
@@ -15713,12 +15713,16 @@ void main() {
         ));
         final label = playing ? '全部暂停' : '恢复上次会话';
         // On a wide desktop header the adaptive capsule button shows its label
-        // directly alongside the icon while retaining its tooltip label.
+        // directly alongside the icon without a duplicate hover tooltip.
         expect(
           find.descendant(of: button, matching: find.text(label)),
           findsOneWidget,
         );
-        expect(tester.widget<IconButton>(button).tooltip, label);
+        expect(tester.widget<IconButton>(button).tooltip, isNull);
+        expect(
+          find.descendant(of: button, matching: find.byType(Tooltip)),
+          findsNothing,
+        );
       }
     },
     variant: kWindowsPlatform,

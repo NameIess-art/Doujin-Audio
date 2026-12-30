@@ -165,8 +165,10 @@ class _LibraryManagementPageState extends ConsumerState<LibraryManagementPage> {
                               }
 
                               return UnifiedContextMenuRegion(
-                                shape: const RoundedRectangleBorder(
-                                  borderRadius: FileTreeRow.borderRadius,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: FileTreeRow.borderRadiusOf(
+                                    context,
+                                  ),
                                 ),
                                 buildEntries: () => resolveItemActions(i18n, {
                                   ItemAction.edit: openLibraryEditor,

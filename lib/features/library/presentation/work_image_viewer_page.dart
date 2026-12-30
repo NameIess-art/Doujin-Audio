@@ -749,13 +749,8 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
     final tokens = AppDesignTokens.of(context);
-    final isClassic = tokens.isClassicBarStyle;
     final switcherInset = HeaderFloatingSurface.innerInsetOf(context);
-    final switcherButtonShape = isClassic
-        ? RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
-          )
-        : const CircleBorder();
+    final switcherButtonShape = tokens.iconButtonShape;
     Widget switcherButton({required bool previous}) => IconButton(
       key: previous
           ? const ValueKey<String>('image_viewer_prev_button')
@@ -1480,7 +1475,7 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
                 if (percent == null) return const SizedBox.shrink();
                 final tokens = AppDesignTokens.of(context);
                 final baseStyle = appTextButtonStyle();
-                final buttonStyle = tokens.isClassicBarStyle
+                final buttonStyle = tokens.isClassicHeaderBarStyle
                     ? baseStyle.copyWith(
                         shape: WidgetStatePropertyAll(
                           RoundedRectangleBorder(

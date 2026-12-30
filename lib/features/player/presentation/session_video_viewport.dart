@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
+import '../../../core/ui/app_design_tokens.dart';
 import '../../../core/widgets/app_transitions.dart';
 import '../../../core/widgets/app_buttons.dart';
 import 'playlist/session_detail_background.dart'
@@ -474,21 +475,33 @@ class _SessionVideoViewportState extends State<SessionVideoViewport> {
                         label: TooltipVisibility.of(context)
                             ? null
                             : widget.fullscreenTooltip,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: Colors.black.withValues(alpha: 0.32),
-                          ),
-                          child: AppOverlayIconButton(
-                            tooltip: widget.fullscreenTooltip,
-                            onPressed: _handleFullscreen,
-                            buttonSize: 48,
-                            icon: Icon(
-                              widget.isFullscreen
-                                  ? Icons.fullscreen_exit_rounded
-                                  : Icons.fullscreen_rounded,
-                            ),
-                          ),
+                        child: Builder(
+                          builder: (context) {
+                            final corner = AppDesignTokens.of(
+                              context,
+                            ).iconButtonRadiusFor(48);
+                            return DecoratedBox(
+                              decoration: BoxDecoration(
+                                shape: corner == null
+                                    ? BoxShape.circle
+                                    : BoxShape.rectangle,
+                                borderRadius: corner == null
+                                    ? null
+                                    : BorderRadius.circular(corner),
+                                color: Colors.black.withValues(alpha: 0.32),
+                              ),
+                              child: AppOverlayIconButton(
+                                tooltip: widget.fullscreenTooltip,
+                                onPressed: _handleFullscreen,
+                                buttonSize: 48,
+                                icon: Icon(
+                                  widget.isFullscreen
+                                      ? Icons.fullscreen_exit_rounded
+                                      : Icons.fullscreen_rounded,
+                                ),
+                              ),
+                            );
+                          },
                         ),
                       ),
                     ),

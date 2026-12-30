@@ -118,10 +118,11 @@ extension _MainScreenLayout on _MainScreenState {
     required bool isLandscapeLayout,
     required bool isLargeScreen,
   }) {
+    final tokens = AppDesignTokens.of(context);
     final radius = BorderRadius.circular(
       isDesktop
-          ? (isLargeScreen ? AppRadius.section : AppRadius.medium)
-          : AppRadius.dialog,
+          ? (isLargeScreen ? tokens.radiusSection : tokens.radiusControl)
+          : tokens.radiusOverlay,
     );
     final padding = isDesktop
         ? (isLargeScreen
@@ -309,7 +310,7 @@ extension _MainScreenLayout on _MainScreenState {
         final isPlaybackHidden =
             !isLandscape &&
             (routedDockActive?.value ?? detailNavigation?.isOpen ?? false);
-        if (AppDesignTokens.of(context).isClassicBarStyle) {
+        if (AppDesignTokens.of(context).isClassicMenuBarStyle) {
           if (tinyMode) return const SizedBox.expand(key: ValueKey('capsule'));
           return MobileClassicBottomDock(
             key: const ValueKey('capsule'),
@@ -489,7 +490,7 @@ extension _MainScreenLayout on _MainScreenState {
     required bool hasOverlaySessions,
   }) {
     final systemBottom = MediaQuery.paddingOf(context).bottom;
-    if (AppDesignTokens.of(context).isClassicBarStyle) {
+    if (AppDesignTokens.of(context).isClassicMenuBarStyle) {
       return systemBottom +
           kClassicMobileNavBarHeight +
           (hasOverlaySessions ? kClassicMobilePlaybackBarHeight : 0.0);

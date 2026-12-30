@@ -86,31 +86,15 @@ List<_SettingsSectionCard> _buildSettingsAppearanceSection({
           ),
         Consumer(
           builder: (tileContext, ref, _) {
-            final barStyle = ref.watch(
-              themeProviderInstanceProvider.select((t) => t.barStyle),
+            final shapeSettings = ref.watch(
+              themeProviderInstanceProvider.select((t) => t.shapeSettings),
             );
-            final isWindows =
-                Theme.of(tileContext).platform == TargetPlatform.windows;
-            return _settingsChoice<AppBarStyle>(
-              key: const ValueKey<String>('bar_style_tile'),
-              leading: _settingsIcon(Icons.view_agenda_outlined, cs.primary),
-              title: i18n.tr(isWindows ? 'bar_style_windows' : 'bar_style'),
-              value: barStyle,
-              values: AppBarStyle.values,
-              labelFor: (style) => i18n.tr('bar_style_${style.name}'),
-              onChanged: (value) {
-                if (value == barStyle) return;
-                unawaited(
-                  _applyThemeChange(
-                    context: tileContext,
-                    i18n: i18n,
-                    globalOrigin: _trailingSwitchOrigin(tileContext),
-                    change: () => ref
-                        .read(themeProviderInstanceProvider)
-                        .setBarStyle(value),
-                  ),
-                );
-              },
+            return AppSettingsActionTile(
+              key: const ValueKey<String>('appearance_shape_settings_tile'),
+              icon: Icons.rounded_corner_rounded,
+              title: i18n.tr('appearance_shape_settings'),
+              subtitle: appearanceShapeSummaryLabel(i18n, shapeSettings),
+              onTap: () => AppearanceShapeSettingsSheet.show(tileContext),
             );
           },
         ),
@@ -398,7 +382,9 @@ class _ThemeColorTile extends StatelessWidget {
     final highContrast =
         tokens.highContrast || MediaQuery.highContrastOf(context);
     return AppEntryInkWell(
-      borderRadius: AppRadius.borderCard,
+      borderRadius: BorderRadius.circular(
+        AppDesignTokens.of(context).radiusCard,
+      ),
       onTap: onTap,
       child: ListTile(
         title: _settingsTitle(title),

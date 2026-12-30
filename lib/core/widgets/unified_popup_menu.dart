@@ -918,7 +918,7 @@ class _UnifiedPopupMenuCard<T> extends StatelessWidget {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final tokens = AppDesignTokens.of(context);
     final background = appFloatingSurfaceColor(cs);
-    final borderRadius = BorderRadius.circular(tokens.radiusSection);
+    final borderRadius = BorderRadius.circular(tokens.floatingSurfaceRadius);
     final reserveIconSpace =
         fitContent &&
         entries.any((entry) => entry.icon != null || entry.iconWidget != null);
@@ -2440,7 +2440,7 @@ Widget _buildTextSelectionMenu(
       toolbarBuilder: (context, child) => _ContextMenuSize(
         child: Material(
           color: Theme.of(context).colorScheme.surface,
-          shape: const StadiumBorder(),
+          shape: AppDesignTokens.of(context).buttonShape,
           clipBehavior: Clip.antiAlias,
           elevation: 2,
           child: child,

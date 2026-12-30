@@ -263,7 +263,8 @@ class _DockHoverState extends State<_DockHover>
         final width = constraints.maxWidth;
         final narrow = width < _expandedDockThreshold;
         const height = kActiveSessionCarouselDockHeight;
-        final radius = BorderRadius.circular(height / 2);
+        const corner = height / 2;
+        final radius = BorderRadius.circular(corner);
         return OverlayPortal(
           controller: _portal,
           overlayChildBuilder: (overlayContext) {
@@ -313,7 +314,7 @@ class _DockHoverState extends State<_DockHover>
                       fixedCrossAxisSizeFactor: 1,
                       sizeFactor: _sizeAnimation,
                     child: ClipPath(
-                      clipper: _DockExtensionClipper(width, -shift),
+                      clipper: _DockExtensionClipper(width, -shift, radius),
                       child: Focus(
                         focusNode: _controlsFocusNode,
                         canRequestFocus: false,
@@ -340,7 +341,7 @@ class _DockHoverState extends State<_DockHover>
                             width: expandedWidth,
                             height: expandSide ? height : height + 48,
                             child: AppDockPanel(
-                              radius: height / 2,
+                              radius: corner,
                               showTopHighlight: false,
                               child: Padding(
                                 padding: EdgeInsets.only(
@@ -418,9 +419,10 @@ class _DockHoverState extends State<_DockHover>
   }
 }
 
-// Leave the original capsule visible and interactive, including its carousel.
+// Leave the original dock visible and interactive, including its carousel.
 class _DockExtensionClipper extends CustomClipper<Path> {
-  const _DockExtensionClipper(this.width, this.left);
+  const _DockExtensionClipper(this.width, this.left, this.radius);
+  final BorderRadius radius;
   final double left;
   final double width;
 
@@ -431,12 +433,12 @@ class _DockExtensionClipper extends CustomClipper<Path> {
     return Path()
       ..fillType = PathFillType.evenOdd
       ..addRect(Offset.zero & size)
-      ..addRRect(
-        RRect.fromRectAndRadius(card, const Radius.circular(height / 2)),
-      );
+      ..addRRect(radius.toRRect(card));
   }
 
   @override
   bool shouldReclip(_DockExtensionClipper oldClipper) =>
-      oldClipper.width != width || oldClipper.left != left;
+      oldClipper.radius != radius ||
+      oldClipper.width != width ||
+      oldClipper.left != left;
 }

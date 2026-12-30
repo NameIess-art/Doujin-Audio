@@ -672,7 +672,7 @@ class _FolderCoverSelectorState extends ConsumerState<FolderCoverSelector>
                                     context,
                                   ).colorScheme.scrim.withValues(alpha: 0.58),
                                   borderRadius: BorderRadius.circular(
-                                    AppDesignTokens.of(context).radiusCapsule,
+                                    tokens.radiusCapsule,
                                   ),
                                 ),
                                 child: const Padding(
@@ -729,12 +729,11 @@ class _CoverCaption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: Theme.of(context).colorScheme.scrim.withValues(alpha: 0.58),
-        borderRadius: BorderRadius.circular(
-          AppDesignTokens.of(context).radiusCapsule,
-        ),
+        borderRadius: BorderRadius.circular(tokens.radiusCapsule),
       ),
       child: Padding(
         padding: const EdgeInsets.symmetric(

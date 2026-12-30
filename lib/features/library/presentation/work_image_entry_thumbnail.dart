@@ -1,10 +1,10 @@
+import '../../../core/ui/app_design_tokens.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../core/media/path_matcher.dart';
-import '../../../core/ui/app_styles.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import 'library_providers.dart';
@@ -31,7 +31,9 @@ class WorkImageEntryThumbnail extends StatelessWidget {
       child: CoverArtworkFrame(
         showBorder: true,
         showShadow: false,
-        borderRadius: AppRadius.borderCompact,
+        borderRadius: BorderRadius.circular(
+          AppDesignTokens.of(context).radiusCompact,
+        ),
         clipBehavior: Clip.hardEdge,
         child: isRemote
             ? _RemoteImageEntryThumbnail(

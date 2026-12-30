@@ -428,14 +428,17 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
           widthFactor: widthFactor,
           child: ShimmerContainer(
             height: barHeight,
-            borderRadius: AppRadius.micro,
+            borderRadius: AppDesignTokens.of(context).radiusMicro,
           ),
         ),
       ),
     );
 
     Widget buildControls(double maxWidth) => IconTheme.merge(
-      data: IconThemeData(color: placeholderColor, size: _recommendationIconSize),
+      data: IconThemeData(
+        color: placeholderColor,
+        size: _recommendationIconSize,
+      ),
       child: _recommendationControls(context, maxWidth, const [
         Icon(Icons.skip_previous_rounded),
         Icon(Icons.play_circle_fill_rounded),
@@ -496,22 +499,24 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
                           barHeight: 11,
                           widthFactor: 0.52,
                         ),
-                        const SizedBox(
-                          key: ValueKey('my-banner-skeleton-progress'),
+                        SizedBox(
+                          key: const ValueKey('my-banner-skeleton-progress'),
                           height: 12,
                           child: Stack(
                             clipBehavior: Clip.none,
                             alignment: AlignmentDirectional.centerStart,
                             children: [
                               ShimmerContainer(
-                                key: ValueKey(
+                                key: const ValueKey(
                                   'my-banner-skeleton-progress-track',
                                 ),
                                 width: double.infinity,
                                 height: 3,
-                                borderRadius: AppRadius.pill,
+                                borderRadius: AppDesignTokens.of(
+                                  context,
+                                ).radiusCapsule,
                               ),
-                              PositionedDirectional(
+                              const PositionedDirectional(
                                 start: -6,
                                 child: ShimmerContainer(
                                   key: ValueKey(

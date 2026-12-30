@@ -188,6 +188,7 @@ class _TimerSummaryChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
     final cs = Theme.of(context).colorScheme;
     final fg = foregroundColor ?? cs.onSurfaceVariant;
     final bg = backgroundColor ?? cs.surfaceContainerHighest;
@@ -209,8 +210,8 @@ class _TimerSummaryChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: bg,
         borderRadius: allowWrap
-            ? AppRadius.borderSection
-            : AppRadius.borderCapsule,
+            ? BorderRadius.circular(tokens.radiusSection)
+            : BorderRadius.circular(tokens.radiusCapsule),
         border: Border.all(color: cs.outlineVariant),
       ),
       child: Row(

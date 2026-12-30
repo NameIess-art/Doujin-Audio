@@ -40,9 +40,9 @@ class MetadataReviewSkeleton extends StatelessWidget {
                 ),
               ),
             ),
-            const ListTile(
+            ListTile(
               contentPadding: AppControlMetrics.modalTilePadding,
-              title: Align(
+              title: const Align(
                 alignment: Alignment.centerLeft,
                 child: ShimmerContainer(
                   key: ValueKey<String>(
@@ -57,10 +57,12 @@ class MetadataReviewSkeleton extends StatelessWidget {
                 height: 40,
                 child: Center(
                   child: ShimmerContainer(
-                    key: ValueKey<String>('dlsite_review_skeleton_save_cover'),
+                    key: const ValueKey<String>(
+                      'dlsite_review_skeleton_save_cover',
+                    ),
                     width: 52,
                     height: 32,
-                    borderRadius: AppRadius.pill,
+                    borderRadius: tokens.radiusCapsule,
                   ),
                 ),
               ),

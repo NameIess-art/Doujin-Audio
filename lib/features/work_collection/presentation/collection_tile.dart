@@ -186,7 +186,7 @@ class CollectionCardSurface extends StatelessWidget {
   final Widget child;
   @override
   Widget build(BuildContext context) {
-    const shape = LibraryLikeCardMetrics.cardShape;
+    final shape = LibraryLikeCardMetrics.cardShapeOf(context);
     return Material(
       shape: shape,
       color: Theme.of(context).colorScheme.surface,

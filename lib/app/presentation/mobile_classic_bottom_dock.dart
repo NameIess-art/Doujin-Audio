@@ -258,6 +258,7 @@ class _MobileClassicBottomDockState extends State<MobileClassicBottomDock> {
                         brightness: theme.brightness,
                         slots: _slotKeys,
                         style: SlidingSelectionStyle.roundedRect,
+                        cornerRadius: tokens.classicRadiusSurface,
                       ),
                       child: child,
                     ),
@@ -359,6 +360,8 @@ class _ClassicNavDestinationTileState
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final tileRadius = BorderRadius.circular(tokens.classicRadiusSurface);
     final color = widget.selected ? widget.activeColor : widget.inactiveColor;
     final icon = AnimatedSwitcher(
       duration: widget.disableAnimations ? Duration.zero : kAppMotionFast,
@@ -388,7 +391,7 @@ class _ClassicNavDestinationTileState
       child: Material(
         key: widget.slotKey,
         type: MaterialType.transparency,
-        borderRadius: AppRadius.borderSmall,
+        borderRadius: tileRadius,
         clipBehavior: Clip.antiAlias,
         child: IconTheme.merge(
           data: IconThemeData(color: color),
@@ -396,7 +399,7 @@ class _ClassicNavDestinationTileState
             key: ValueKey<String>(
               'main_destination_ink_${widget.destination.labelKey}',
             ),
-            borderRadius: AppRadius.borderSmall,
+            borderRadius: tileRadius,
             onTap: widget.onTap,
             onLongPress: () {},
             enableFeedback: false,

@@ -864,13 +864,10 @@ class SessionSubtitlePlaceholder extends StatelessWidget {
                 spacing: AppSpacing.md,
                 children: [
                   for (final (index, width) in widths.indexed)
-                    Container(
+                    _buildPlaceholderBar(
                       width: width,
-                      height: index == 2 ? 12 : 10,
-                      decoration: BoxDecoration(
-                        color: colors[index],
-                        borderRadius: BorderRadius.circular(index == 2 ? 6 : 5),
-                      ),
+                      height: index == 2 ? 12.0 : 10.0,
+                      color: colors[index],
                     ),
                 ],
               ),
@@ -880,4 +877,17 @@ class SessionSubtitlePlaceholder extends StatelessWidget {
       },
     );
   }
+
+  Widget _buildPlaceholderBar({
+    required double width,
+    required double height,
+    required Color color,
+  }) => Container(
+    width: width,
+    height: height,
+    decoration: BoxDecoration(
+      color: color,
+      borderRadius: BorderRadius.circular(height / 2),
+    ),
+  );
 }

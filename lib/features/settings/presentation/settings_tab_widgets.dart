@@ -468,7 +468,8 @@ class _SettingsSectionTitlePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
     return Semantics(
       header: true,
       child: Align(
@@ -476,7 +477,7 @@ class _SettingsSectionTitlePill extends StatelessWidget {
         child: HeaderFloatingSurface(
           followBarGlass: true,
           radius: isClassic
-              ? AppRadius.small
+              ? tokens.classicRadiusField
               : AppPageHeaderMetrics.buttonSize / 2,
           height: isClassic ? 32 : AppPageHeaderMetrics.contentHeight,
           padding: EdgeInsets.symmetric(horizontal: isClassic ? 12 : 16),

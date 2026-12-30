@@ -748,14 +748,21 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
             PathMatcher.equalsNormalized(currentImage.path, coverPath));
     final mediaSize = MediaQuery.sizeOf(context);
     final mediaPadding = MediaQuery.paddingOf(context);
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
+    final switcherInset = HeaderFloatingSurface.innerInsetOf(context);
+    final switcherButtonShape = isClassic
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
+          )
+        : const CircleBorder();
     Widget switcherButton({required bool previous}) => IconButton(
       key: previous
           ? const ValueKey<String>('image_viewer_prev_button')
           : const ValueKey<String>('image_viewer_next_button'),
       style: appCompactIconButtonStyle(
-        size:
-            AppPageHeaderMetrics.buttonSize -
-            HeaderFloatingButton.highlightInset * 2,
+        size: AppPageHeaderMetrics.buttonSize - switcherInset * 2,
+        shape: switcherButtonShape,
       ),
       icon: Icon(
         previous ? Icons.chevron_left_rounded : Icons.chevron_right_rounded,
@@ -1095,9 +1102,7 @@ class _WorkImageViewerPageState extends ConsumerState<WorkImageViewerPage>
                   AppPageContentTransition(
                     child: HeaderFloatingSurface(
                       followBarGlass: true,
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: HeaderFloatingButton.highlightInset,
-                      ),
+                      padding: EdgeInsets.symmetric(horizontal: switcherInset),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
@@ -1471,21 +1476,35 @@ class _WorkImageViewerItemState extends State<_WorkImageViewerItem>
           child: Center(
             child: ValueListenableBuilder<int?>(
               valueListenable: _zoomPercent,
-              builder: (context, percent, _) => percent == null
-                  ? const SizedBox.shrink()
-                  : HeaderFloatingSurface(
-                      followBarGlass: true,
-                      child: TextButton.icon(
-                        key: const ValueKey('work_image_zoom_reset'),
-                        style: appTextButtonStyle(),
-                        onPressed: () => _zoomBy(0),
-                        icon: const Icon(Icons.restart_alt_rounded, size: 18),
-                        label: Text(
-                          '$percent%',
-                          semanticsLabel: '$percent% · ${widget.resetLabel}',
+              builder: (context, percent, _) {
+                if (percent == null) return const SizedBox.shrink();
+                final tokens = AppDesignTokens.of(context);
+                final baseStyle = appTextButtonStyle();
+                final buttonStyle = tokens.isClassicBarStyle
+                    ? baseStyle.copyWith(
+                        shape: WidgetStatePropertyAll(
+                          RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(
+                              tokens.classicRadiusSurface,
+                            ),
+                          ),
                         ),
-                      ),
+                      )
+                    : baseStyle;
+                return HeaderFloatingSurface(
+                  followBarGlass: true,
+                  child: TextButton.icon(
+                    key: const ValueKey('work_image_zoom_reset'),
+                    style: buttonStyle,
+                    onPressed: () => _zoomBy(0),
+                    icon: const Icon(Icons.restart_alt_rounded, size: 18),
+                    label: Text(
+                      '$percent%',
+                      semanticsLabel: '$percent% · ${widget.resetLabel}',
                     ),
+                  ),
+                );
+              },
             ),
           ),
         ),

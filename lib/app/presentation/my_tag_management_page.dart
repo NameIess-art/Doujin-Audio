@@ -10,6 +10,8 @@ import '../state/app_runtime_providers.dart';
 import '../theme/app_styles.dart';
 import '../theme/app_design_tokens.dart';
 import '../../core/widgets/app_buttons.dart';
+import '../../core/widgets/app_search_page.dart'
+    show AppSearchCapsule, classicSearchFieldShell;
 import '../../core/logging/app_log_service.dart';
 import '../../core/widgets/app_feedback.dart';
 import '../../core/widgets/app_search_suggestions.dart';
@@ -876,8 +878,10 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                               )
                                         : AppPageHeaderMetrics.buttonSize,
                                     shape: tokens.isClassicBarStyle
-                                        ? const RoundedRectangleBorder(
-                                            borderRadius: AppRadius.borderSmall,
+                                        ? RoundedRectangleBorder(
+                                            borderRadius: BorderRadius.circular(
+                                              tokens.classicRadiusControl,
+                                            ),
                                           )
                                         : const CircleBorder(),
                                     backgroundColor: _selectedOnly
@@ -901,7 +905,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                         child: () {
                           final isClassic = tokens.isClassicBarStyle;
                           final effectiveHeight = isClassic
-                              ? 34.0
+                              ? AppSearchCapsule.classicHeight
                               : searchHeight;
                           final searchField = TextField(
                             contextMenuBuilder: buildAppEditableTextMenu,
@@ -948,20 +952,11 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                                         ? const SizedBox.shrink()
                                         : IconButton(
                                             onPressed: _search.clear,
-                                            style: appCompactIconButtonStyle(
-                                              size: effectiveHeight,
-                                              iconSize: AppControlMetrics
-                                                  .buttonIconSize,
-                                              shape: isClassic
-                                                  ? const RoundedRectangleBorder(
-                                                      borderRadius:
-                                                          AppRadius.borderSmall,
-                                                    )
-                                                  : HeaderFloatingButton
-                                                        .highlightShape,
-                                              foregroundColor:
-                                                  cs.onSurfaceVariant,
-                                            ),
+                                            style:
+                                                AppSearchCapsule.clearButtonStyle(
+                                                  context,
+                                                  size: effectiveHeight,
+                                                ),
                                             tooltip: MaterialLocalizations.of(
                                               context,
                                             ).deleteButtonTooltip,
@@ -973,38 +968,12 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
                             ),
                           );
                           if (isClassic) {
-                            final isDark = theme.brightness == Brightness.dark;
-                            final restBorder = appOverlayBorderColor(
-                              cs,
-                              tokens,
-                            );
-                            return SizedBox(
+                            return classicSearchFieldShell(
+                              context,
                               key: const ValueKey('my_tag_search_capsule'),
+                              focusNode: _searchFocus,
                               height: effectiveHeight,
-                              child: ListenableBuilder(
-                                listenable: _searchFocus,
-                                child: ClipRRect(
-                                  borderRadius: AppRadius.borderSmall,
-                                  child: searchField,
-                                ),
-                                builder: (context, child) => DecoratedBox(
-                                  decoration: BoxDecoration(
-                                    color: isDark
-                                        ? cs.surfaceContainer
-                                        : cs.surfaceContainerHigh.withValues(
-                                            alpha: 0.72,
-                                          ),
-                                    borderRadius: AppRadius.borderSmall,
-                                    border: Border.all(
-                                      color: _searchFocus.hasFocus
-                                          ? cs.primary
-                                          : restBorder,
-                                      width: _searchFocus.hasFocus ? 1.5 : 1.0,
-                                    ),
-                                  ),
-                                  child: child,
-                                ),
-                              ),
+                              child: searchField,
                             );
                           }
                           return HeaderFloatingSurface(

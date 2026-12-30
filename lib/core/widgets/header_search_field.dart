@@ -2,7 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import '../ui/app_design_tokens.dart';
 import '../ui/app_styles.dart';
-import 'app_buttons.dart';
+import 'app_search_page.dart' show AppSearchCapsule, classicSearchFieldShell;
 import 'top_page_header.dart';
 import 'unified_popup_menu.dart';
 
@@ -76,9 +76,13 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
     final cs = theme.colorScheme;
     final tokens = AppDesignTokens.of(context);
     final isClassic = tokens.isClassicBarStyle;
-    final clearSize = isClassic ? 34.0 : AppPageHeaderMetrics.buttonSize;
+    final clearSize = isClassic
+        ? AppSearchCapsule.classicHeight
+        : AppPageHeaderMetrics.buttonSize;
     return ListenableBuilder(
-      listenable: Listenable.merge([widget.controller, _focusNode]),
+      listenable: isClassic
+          ? widget.controller
+          : Listenable.merge([widget.controller, _focusNode]),
       builder: (context, _) {
         final hasText = widget.controller.text.isNotEmpty;
         final focusSide = _focusNode.hasFocus
@@ -119,15 +123,9 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
                         tooltip: widget.clearLabel,
                         icon: const Icon(Icons.clear_rounded),
                         onPressed: widget.controller.clear,
-                        style: appCompactIconButtonStyle(
+                        style: AppSearchCapsule.clearButtonStyle(
+                          context,
                           size: clearSize,
-                          iconSize: AppControlMetrics.buttonIconSize,
-                          shape: isClassic
-                              ? const RoundedRectangleBorder(
-                                  borderRadius: AppRadius.borderSmall,
-                                )
-                              : HeaderFloatingButton.highlightShape,
-                          foregroundColor: cs.onSurfaceVariant,
                         ),
                       )
                     : null,
@@ -154,26 +152,10 @@ class _HeaderSearchFieldState extends State<HeaderSearchField> {
           ),
         );
         if (isClassic) {
-          final isDark = theme.brightness == Brightness.dark;
-          final restBorderColor = appOverlayBorderColor(cs, tokens);
-          final box = SizedBox(
-            height: 34,
-            child: DecoratedBox(
-              decoration: BoxDecoration(
-                color: isDark
-                    ? cs.surfaceContainer
-                    : cs.surfaceContainerHigh.withValues(alpha: 0.72),
-                borderRadius: AppRadius.borderSmall,
-                border: Border.all(
-                  color: _focusNode.hasFocus ? cs.primary : restBorderColor,
-                  width: _focusNode.hasFocus ? 1.5 : 1.0,
-                ),
-              ),
-              child: ClipRRect(
-                borderRadius: AppRadius.borderSmall,
-                child: field,
-              ),
-            ),
+          final box = classicSearchFieldShell(
+            context,
+            focusNode: _focusNode,
+            child: field,
           );
           return ClassicHeaderScope.inBottomBarOf(context)
               ? Padding(

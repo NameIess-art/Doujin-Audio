@@ -964,13 +964,39 @@ void main() {
     expect(
       <double>[
         AppRadius.micro,
+        AppRadius.compact,
         AppRadius.small,
         AppRadius.medium,
         AppRadius.card,
         AppRadius.section,
         AppRadius.dialog,
       ],
-      <double>[4, 8, 10, 12, 16, 20],
+      <double>[4, 6, 8, 10, 12, 16, 20],
+    );
+    expect(
+      <double>[
+        AppDesignTokens.light.classicRadiusMicro,
+        AppDesignTokens.light.classicRadiusControl,
+        AppDesignTokens.light.classicRadiusField,
+        AppDesignTokens.light.classicRadiusSurface,
+      ],
+      <double>[4, 6, 8, 10],
+    );
+    final customCompact = AppDesignTokens.light.copyWith(radiusCompact: 5);
+    expect(customCompact.radiusCompact, 5);
+    expect(customCompact.classicRadiusControl, 5);
+    expect(customCompact, isNot(AppDesignTokens.light));
+    expect(
+      customCompact,
+      AppDesignTokens.light.copyWith(radiusCompact: 5),
+    );
+    expect(
+      customCompact.hashCode,
+      AppDesignTokens.light.copyWith(radiusCompact: 5).hashCode,
+    );
+    expect(
+      AppDesignTokens.light.lerp(customCompact, 0.5).radiusCompact,
+      closeTo(5.5, 1e-6),
     );
   });
 

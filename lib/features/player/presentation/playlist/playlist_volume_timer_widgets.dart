@@ -27,8 +27,11 @@ class TimerCountdownCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
-    final radius = isClassic ? AppRadius.borderSmall : AppRadius.borderCapsule;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
+    final radius = isClassic
+        ? BorderRadius.circular(tokens.classicRadiusControl)
+        : AppRadius.borderCapsule;
 
     // When auto-resume is pending, show the auto-resume countdown instead.
     final showAutoResume = autoResumeAt != null;
@@ -50,10 +53,7 @@ class TimerCountdownCapsule extends StatelessWidget {
             borderRadius: radius,
             onTap: onTap,
             child: Padding(
-              padding: EdgeInsets.symmetric(
-                horizontal: isClassic ? 8 : 8,
-                vertical: isClassic ? 4 : 4,
-              ),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
               child: Center(
                 widthFactor: 1,
                 child: FittedBox(

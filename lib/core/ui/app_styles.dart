@@ -277,13 +277,13 @@ abstract final class AppControlMetrics {
   static const double buttonIconSize = 18;
   static const double chipIconSize = 16;
   static const double menuOuterInset = 6;
-  static const double menuItemRadius = 10;
 }
 
 class AppRadius {
   AppRadius._();
 
   static const double micro = AppDesignTokens.defaultRadiusMicro;
+  static const double compact = AppDesignTokens.defaultRadiusCompact;
   static const double small = AppDesignTokens.defaultRadiusSmall;
   static const double medium = AppDesignTokens.defaultRadiusControl;
   static const double card = AppDesignTokens.defaultRadiusCard;
@@ -293,6 +293,9 @@ class AppRadius {
 
   static const BorderRadius borderMicro = BorderRadius.all(
     Radius.circular(micro),
+  );
+  static const BorderRadius borderCompact = BorderRadius.all(
+    Radius.circular(compact),
   );
   static const BorderRadius borderSmall = BorderRadius.all(
     Radius.circular(small),

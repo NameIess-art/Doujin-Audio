@@ -874,12 +874,16 @@ _ActiveFeedback _insertFeedback(
                             vertical: 6,
                           ),
                         );
+                        final tokens = AppDesignTokens.of(context);
+                        final classicControlShape = RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(
+                            tokens.classicRadiusControl,
+                          ),
+                        );
                         final buttonStyle = isClassic
                             ? baseButtonStyle.copyWith(
-                                shape: const WidgetStatePropertyAll(
-                                  RoundedRectangleBorder(
-                                    borderRadius: AppRadius.borderSmall,
-                                  ),
+                                shape: WidgetStatePropertyAll(
+                                  classicControlShape,
                                 ),
                               )
                             : baseButtonStyle;
@@ -945,11 +949,7 @@ _ActiveFeedback _insertFeedback(
                                                     AppControlMetrics
                                                         .buttonIconSize,
                                                 shape: isClassic
-                                                    ? const RoundedRectangleBorder(
-                                                        borderRadius:
-                                                            AppRadius
-                                                                .borderSmall,
-                                                      )
+                                                    ? classicControlShape
                                                     : const CircleBorder(),
                                               ),
                                               tooltip:
@@ -1560,7 +1560,8 @@ class AppFeedbackSurface extends StatelessWidget {
     final accent = iconColor ?? _accentColor(context, tone);
     final chipBackground = accent.withValues(alpha: 0.14);
     final resolvedBorderRadius =
-        borderRadius ?? (isClassic ? tokens.radiusSmall : tokens.radiusCapsule);
+        borderRadius ??
+        (isClassic ? tokens.classicRadiusSurface : tokens.radiusCapsule);
 
     final surfaceColor = isClassic
         ? appFloatingSurfaceColor(cs)
@@ -1580,7 +1581,9 @@ class AppFeedbackSurface extends StatelessWidget {
       decoration: BoxDecoration(
         color: chipBackground,
         shape: isClassic ? BoxShape.rectangle : BoxShape.circle,
-        borderRadius: isClassic ? BorderRadius.circular(6) : null,
+        borderRadius: isClassic
+            ? BorderRadius.circular(tokens.classicRadiusControl)
+            : null,
       ),
       child: Center(
         child: AnimatedSwitcher(
@@ -1635,7 +1638,7 @@ class AppFeedbackSurface extends StatelessWidget {
                 foregroundPainter: _FeedbackCountdownRingPainter(
                   fraction: fraction,
                   color: accent,
-                  cornerRadius: isClassic ? 6 : null,
+                  cornerRadius: isClassic ? tokens.classicRadiusControl : null,
                 ),
                 child: child,
               ),
@@ -1859,7 +1862,10 @@ class _FeedbackCountdownRingPainter extends CustomPainter {
       ..isAntiAlias = true;
     final radius = cornerRadius;
     if (radius != null) {
-      final rrect = RRect.fromRectAndRadius(rect, Radius.circular(radius));
+      final rrect = RRect.fromRectAndRadius(
+        Offset.zero & size,
+        Radius.circular(radius),
+      ).deflate(strokeWidth / 2);
       canvas.drawRRect(rrect, trackPaint);
       final path = Path()..addRRect(rrect);
       for (final metric in path.computeMetrics()) {

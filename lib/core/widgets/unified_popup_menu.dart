@@ -1125,7 +1125,7 @@ class _UnifiedPopupMenuRow<T> extends StatelessWidget {
     }
 
     final value = entry.value;
-    const itemRadius = AppControlMetrics.menuItemRadius;
+    final itemRadius = AppDesignTokens.of(context).radiusControl;
     final row = Material(
       color: Colors.transparent,
       child: AppEntryInkWell(

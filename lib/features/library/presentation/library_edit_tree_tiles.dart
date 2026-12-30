@@ -682,7 +682,7 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
                           const ShimmerContainer(
                             height: 11,
                             width: 60,
-                            borderRadius: 5.5,
+                            borderRadius: AppRadius.pill,
                           ),
                         ],
                       ),
@@ -694,7 +694,7 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
                         child: ShimmerContainer(
                           width: 22,
                           height: 22,
-                          borderRadius: 11,
+                          borderRadius: AppRadius.pill,
                         ),
                       ),
                     ),
@@ -702,7 +702,7 @@ class LibraryEditTreeSkeleton extends StatelessWidget {
                     const ShimmerContainer(
                       width: 18,
                       height: 18,
-                      borderRadius: 9,
+                      borderRadius: AppRadius.pill,
                     ),
                     const SizedBox(width: 4),
                   ],

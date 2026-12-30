@@ -15,6 +15,7 @@ import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../app/presentation/main_tab_state_mixin.dart';
 import '../../../app/presentation/screen_view_models.dart';
 import '../../../app/state/app_runtime_providers.dart';
+import '../../../core/ui/app_design_tokens.dart';
 import '../../../core/ui/undoable_removal_service.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/app_feedback.dart';
@@ -860,9 +861,17 @@ class _PlaylistTabState extends ConsumerState<PlaylistTab>
     AppLanguageProvider i18n,
     PlaylistHeaderState state,
   ) {
+    final tokens = AppDesignTokens.of(context);
+    final shape = tokens.isClassicBarStyle
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
+          )
+        : state.hasTimer
+        ? const StadiumBorder()
+        : const CircleBorder();
     return UnifiedContextMenuRegion(
       key: ValueKey(state.hasTimer),
-      shape: state.hasTimer ? const StadiumBorder() : const CircleBorder(),
+      shape: shape,
       skipTraversal: true,
       openOnAndroidLongPress: true,
       openOnWindowsLongPress: true,

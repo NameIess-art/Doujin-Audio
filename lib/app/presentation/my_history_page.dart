@@ -529,20 +529,7 @@ class _MyHistoryPageState extends ConsumerState<MyHistoryPage> {
                   builder: (_, value, _) => value.text.isEmpty
                       ? const SizedBox.shrink()
                       : IconButton(
-                          style: appCompactIconButtonStyle(
-                            size: isClassic
-                                ? 34
-                                : AppPageHeaderMetrics.buttonSize,
-                            iconSize: AppControlMetrics.buttonIconSize,
-                            shape: isClassic
-                                ? const RoundedRectangleBorder(
-                                    borderRadius: AppRadius.borderSmall,
-                                  )
-                                : HeaderFloatingButton.highlightShape,
-                            foregroundColor: Theme.of(
-                              context,
-                            ).colorScheme.onSurfaceVariant,
-                          ),
+                          style: AppSearchCapsule.clearButtonStyle(context),
                           tooltip: i18n.tr('clear'),
                           icon: const Icon(Icons.close_rounded),
                           onPressed: () {

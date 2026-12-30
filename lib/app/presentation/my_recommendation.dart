@@ -509,7 +509,7 @@ class _RecommendationBannerSkeleton extends StatelessWidget {
                                 ),
                                 width: double.infinity,
                                 height: 3,
-                                borderRadius: 1.5,
+                                borderRadius: AppRadius.pill,
                               ),
                               PositionedDirectional(
                                 start: -6,

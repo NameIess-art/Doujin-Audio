@@ -1129,17 +1129,8 @@ class _TimelineSubtitleViewState extends State<TimelineSubtitleView> {
                           children: [
                             if (_searchController.text.isNotEmpty)
                               IconButton(
-                                style: appCompactIconButtonStyle(
-                                  size: tokens.isClassicBarStyle
-                                      ? 34
-                                      : AppPageHeaderMetrics.buttonSize,
-                                  iconSize: AppControlMetrics.buttonIconSize,
-                                  shape: tokens.isClassicBarStyle
-                                      ? const RoundedRectangleBorder(
-                                          borderRadius: AppRadius.borderSmall,
-                                        )
-                                      : HeaderFloatingButton.highlightShape,
-                                  foregroundColor: cs.onSurfaceVariant,
+                                style: AppSearchCapsule.clearButtonStyle(
+                                  context,
                                 ),
                                 tooltip: i18n.tr('clear'),
                                 icon: const Icon(Icons.close_rounded),

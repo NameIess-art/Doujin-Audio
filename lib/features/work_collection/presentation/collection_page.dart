@@ -683,6 +683,7 @@ class _CollectionPageState extends ConsumerState<CollectionPage> {
       builder: (_, value, _) => value.text.isEmpty
           ? const SizedBox.shrink()
           : IconButton(
+              style: AppSearchCapsule.clearButtonStyle(context),
               tooltip: lang.tr('clear'),
               icon: const Icon(Icons.close_rounded, size: 18),
               onPressed: () {

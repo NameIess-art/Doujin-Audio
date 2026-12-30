@@ -33,10 +33,10 @@ class MetadataReviewSkeleton extends StatelessWidget {
             Center(
               child: ConstrainedBox(
                 constraints: coverBounds,
-                child: const AspectRatio(
-                  key: ValueKey<String>('dlsite_review_skeleton_cover'),
+                child: AspectRatio(
+                  key: const ValueKey<String>('dlsite_review_skeleton_cover'),
                   aspectRatio: kStandardCoverAspectRatio,
-                  child: ShimmerContainer(borderRadius: 16),
+                  child: ShimmerContainer(borderRadius: tokens.radiusSection),
                 ),
               ),
             ),
@@ -60,7 +60,7 @@ class MetadataReviewSkeleton extends StatelessWidget {
                     key: ValueKey<String>('dlsite_review_skeleton_save_cover'),
                     width: 52,
                     height: 32,
-                    borderRadius: 16,
+                    borderRadius: AppRadius.pill,
                   ),
                 ),
               ),

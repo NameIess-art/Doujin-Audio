@@ -1041,34 +1041,41 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
     ColorScheme cs,
     AppLanguageProvider i18n,
   ) {
-    const innerSize =
-        AppPageHeaderMetrics.buttonSize -
-        HeaderFloatingButton.highlightInset * 2;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
+    final switcherInset = HeaderFloatingSurface.innerInsetOf(context);
+    final innerSize = AppPageHeaderMetrics.buttonSize - switcherInset * 2;
+    final classicControlShape = RoundedRectangleBorder(
+      borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
+    );
+    final buttonShape = isClassic ? classicControlShape : const CircleBorder();
+    final labelShape = isClassic ? classicControlShape : const StadiumBorder();
     return HeaderFloatingSurface(
       followBarGlass: true,
-      padding: const EdgeInsets.symmetric(
-        horizontal: HeaderFloatingButton.highlightInset,
-      ),
+      padding: EdgeInsets.symmetric(horizontal: switcherInset),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           IconButton(
-            style: appCompactIconButtonStyle(size: innerSize),
+            style: appCompactIconButtonStyle(
+              size: innerSize,
+              shape: buttonShape,
+            ),
             icon: const Icon(Icons.chevron_left_rounded),
             tooltip: i18n.tr('prev_text_file'),
             onPressed: () => _onSwitchFile(_currentIndex - 1),
           ),
           Material(
             type: MaterialType.transparency,
-            shape: const StadiumBorder(),
+            shape: labelShape,
             clipBehavior: Clip.antiAlias,
             child: AppEntryInkWell(
-              customBorder: const StadiumBorder(),
+              customBorder: labelShape,
               onTap: widget.files.length > 2
                   ? () => _showFileListSheet(context)
                   : null,
-              child: ConstrainedBox(
-                constraints: const BoxConstraints(minHeight: innerSize),
+              child: SizedBox(
+                height: innerSize,
                 child: Center(
                   child: Padding(
                     padding: const EdgeInsets.symmetric(
@@ -1101,7 +1108,10 @@ class _WorkTextViewerPageState extends ConsumerState<WorkTextViewerPage> {
             ),
           ),
           IconButton(
-            style: appCompactIconButtonStyle(size: innerSize),
+            style: appCompactIconButtonStyle(
+              size: innerSize,
+              shape: buttonShape,
+            ),
             icon: const Icon(Icons.chevron_right_rounded),
             tooltip: i18n.tr('next_text_file'),
             onPressed: () => _onSwitchFile(_currentIndex + 1),

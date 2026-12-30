@@ -18,6 +18,7 @@ import 'package:doujin_audio/core/widgets/header_search_field.dart';
 import 'package:doujin_audio/core/widgets/scroll_activity_gate.dart';
 import 'package:doujin_audio/core/widgets/sliding_selection_indicator.dart';
 import 'package:doujin_audio/core/widgets/top_page_header.dart';
+import 'package:doujin_audio/features/library/presentation/dlsite_metadata_review_navigation.dart';
 import 'package:doujin_audio/features/player/application/playback_notification_service.dart';
 import 'package:doujin_audio/features/player/application/playback_session_snapshot.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_view_models.dart';
@@ -104,6 +105,11 @@ void main() {
           find.byKey(const ValueKey<String>('classic_page_header_surface')),
           findsOneWidget,
         );
+        // Row 1 leading icon aligns vertically with Row 2's first tab text.
+        expect(
+          tester.getTopLeft(find.byIcon(Icons.cloud_rounded)).dx,
+          closeTo(tester.getTopLeft(find.text('推荐')).dx, 1.0),
+        );
         expect(find.byType(AppEdgeFadeMask), findsNothing);
         expect(find.byType(HeaderFloatingSurface), findsNothing);
         expect(find.text('在线音频库'), findsOneWidget);
@@ -138,7 +144,7 @@ void main() {
     testWidgets(
       'displays full stats text whenever horizontal space remains beside title',
       (tester) async {
-        setTestViewport(tester, const Size(390, 720));
+        setTestViewport(tester, const Size(400, 720));
         const statsText = '4首会话 · 0首播放中';
 
         await tester.pumpWidget(
@@ -387,16 +393,243 @@ void main() {
         );
         await tester.pumpAndSettle();
 
+        final tokens = AppDesignTokens.of(
+          tester.element(find.byType(AppFeedbackSurface)),
+        );
         final glass = tester.widget<AppGlassSurface>(
           find.byType(AppGlassSurface),
         );
-        expect(glass.borderRadius, AppRadius.borderSmall);
+        expect(
+          glass.borderRadius,
+          BorderRadius.circular(tokens.classicRadiusSurface),
+        );
         final iconChip = tester.widget<AnimatedContainer>(
           find.byType(AnimatedContainer),
         );
         final chipDecoration = iconChip.decoration! as BoxDecoration;
         expect(chipDecoration.shape, BoxShape.rectangle);
-        expect(chipDecoration.borderRadius, BorderRadius.circular(6));
+        expect(
+          chipDecoration.borderRadius,
+          BorderRadius.circular(tokens.classicRadiusControl),
+        );
+        final countdownPaint = find.descendant(
+          of: find.byType(AppFeedbackSurface),
+          matching: find.byWidgetPredicate(
+            (w) => w is CustomPaint && w.foregroundPainter != null,
+          ),
+        );
+        expect(countdownPaint, findsOneWidget);
+        expect(
+          countdownPaint,
+          paints
+            ..rrect(
+              rrect: RRect.fromRectAndRadius(
+                const Rect.fromLTWH(0, 0, 24, 24),
+                Radius.circular(tokens.classicRadiusControl),
+              ),
+            )
+            ..rrect(
+              rrect: RRect.fromRectAndRadius(
+                const Rect.fromLTWH(0, 0, 24, 24),
+                Radius.circular(tokens.classicRadiusControl),
+              ).deflate(0.8),
+            )
+            ..path(),
+        );
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'classic search field uses concentric field and clear button radii at 1.0x and 1.5x text scale',
+      (tester) async {
+        final searchController = TextEditingController(text: 'asmr');
+        addTearDown(searchController.dispose);
+
+        for (final scale in const [1.0, 1.5]) {
+          await tester.pumpWidget(
+            MaterialApp(
+              theme: _classicTheme(),
+              home: MediaQuery(
+                data: MediaQueryData(textScaler: TextScaler.linear(scale)),
+                child: Scaffold(
+                  body: HeaderSearchField(
+                    controller: searchController,
+                    onChanged: (_) {},
+                    hint: '搜索',
+                    clearLabel: '清除',
+                  ),
+                ),
+              ),
+            ),
+          );
+          await tester.pumpAndSettle();
+
+          final tokens = AppDesignTokens.of(
+            tester.element(find.byType(HeaderSearchField)),
+          );
+          final decorated = tester.widget<DecoratedBox>(
+            find.descendant(
+              of: find.byType(HeaderSearchField),
+              matching: find.byWidgetPredicate(
+                (w) =>
+                    w is DecoratedBox &&
+                    w.decoration is BoxDecoration &&
+                    (w.decoration as BoxDecoration).borderRadius != null,
+              ),
+            ),
+          );
+          expect(
+            (decorated.decoration as BoxDecoration).borderRadius,
+            BorderRadius.circular(tokens.classicRadiusField),
+          );
+
+          final clearButtonFinder = find.descendant(
+            of: find.byType(HeaderSearchField),
+            matching: find.byType(IconButton),
+          );
+          final clearButton = tester.widget<IconButton>(clearButtonFinder);
+          final resolvedShape = clearButton.style?.shape?.resolve(
+            const <WidgetState>{},
+          );
+          expect(
+            resolvedShape,
+            AppInsetRoundedRectBorder(
+              inset: AppSearchCapsule.classicClearInset,
+              radius: tokens.classicRadiusControl,
+            ),
+          );
+          expect(
+            tester.getSize(clearButtonFinder).height,
+            AppSearchCapsule.classicHeight,
+          );
+        }
+      },
+      variant: kBothPlatforms,
+    );
+
+    testWidgets(
+      'HeaderFloatingActionPill, HeaderFloatingSurface, and ReviewWorkNavigation adapt cleanly across classic and capsule modes',
+      (tester) async {
+        Widget buildSample(ThemeData theme, {bool skeleton = false}) =>
+            MaterialApp(
+              theme: theme,
+              home: Scaffold(
+                body: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const HeaderFloatingSurface(
+                      key: ValueKey<String>('default_floating_surface'),
+                      child: Text('Badge'),
+                    ),
+                    HeaderFloatingActionPill(
+                      pillKey: const ValueKey<String>('floating_action_pill'),
+                      icon: Icons.add_rounded,
+                      label: '新增',
+                      onTap: () {},
+                    ),
+                    ReviewWorkNavigation(
+                      skeleton: skeleton,
+                      batchIndex: 1,
+                      batchTotal: 3,
+                      canNavigatePrevious: true,
+                      canNavigateNext: true,
+                      saving: false,
+                      previousLabel: '上一个',
+                      nextLabel: '下一个',
+                      onNavigatePrevious: () {},
+                      onNavigateNext: () {},
+                    ),
+                  ],
+                ),
+              ),
+            );
+
+        final capsuleTheme = ThemeData.light(
+          useMaterial3: true,
+        ).copyWith(extensions: const [AppDesignTokens.light]);
+
+        for (final isClassic in const [true, false, true]) {
+          await tester.pumpWidget(
+            buildSample(isClassic ? _classicTheme() : capsuleTheme),
+          );
+          await tester.pumpAndSettle();
+
+          final surfaceFinder = find.byKey(
+            const ValueKey<String>('default_floating_surface'),
+          );
+          final surfaceWidget = tester.widget<HeaderFloatingSurface>(
+            surfaceFinder,
+          );
+          final surfaceContext = tester.element(surfaceFinder);
+          final tokens = AppDesignTokens.of(surfaceContext);
+          final expectedSurfaceRadius = isClassic
+              ? tokens.classicRadiusSurface
+              : AppPageHeaderMetrics.buttonSize / 2;
+          expect(
+            surfaceWidget.effectiveRadiusOf(surfaceContext),
+            expectedSurfaceRadius,
+          );
+          expect(
+            HeaderFloatingSurface.innerInsetOf(surfaceContext),
+            isClassic
+                ? tokens.classicRadiusSurface - tokens.classicRadiusControl
+                : HeaderFloatingButton.highlightInset,
+          );
+
+          final pillFinder = find.byKey(
+            const ValueKey<String>('floating_action_pill'),
+          );
+          final pillMaterial = tester.widget<Material>(
+            find
+                .descendant(of: pillFinder, matching: find.byType(Material))
+                .first,
+          );
+          final pillInk = tester.widget<InkWell>(
+            find
+                .descendant(of: pillFinder, matching: find.byType(InkWell))
+                .first,
+          );
+          expect(
+            pillMaterial.shape,
+            isClassic
+                ? RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(
+                      tokens.classicRadiusSurface,
+                    ),
+                  )
+                : const StadiumBorder(),
+          );
+          expect(
+            pillInk.borderRadius,
+            BorderRadius.circular(
+              isClassic ? tokens.classicRadiusSurface : tokens.radiusCapsule,
+            ),
+          );
+
+          final navFinder = find.byKey(
+            const ValueKey<String>('dlsite_review_work_navigation'),
+          );
+          final navSurface = tester.widget<HeaderFloatingSurface>(navFinder);
+          final navSize = tester.getSize(navFinder);
+          expect(
+            navSurface.effectiveRadiusOf(tester.element(navFinder)),
+            isClassic ? tokens.classicRadiusSurface : 23.0,
+          );
+          if (isClassic) {
+            expect(navSize.height, 48.0);
+            await tester.pumpWidget(
+              buildSample(_classicTheme(), skeleton: true),
+            );
+            await tester.pump();
+            final skeletonNavFinder = find.byKey(
+              const ValueKey<String>('dlsite_review_skeleton_work_navigation'),
+            );
+            expect(tester.getSize(skeletonNavFinder).height, navSize.height);
+            await tester.pumpWidget(buildSample(_classicTheme()));
+            await tester.pump();
+          }
+        }
       },
       variant: kBothPlatforms,
     );
@@ -512,6 +745,33 @@ void main() {
               .height,
           kClassicMobileNavBarHeight,
         );
+
+        final dockTokens = AppDesignTokens.of(
+          tester.element(find.byType(MobileClassicBottomDock)),
+        );
+        final expectedDockRadius = BorderRadius.circular(
+          dockTokens.classicRadiusSurface,
+        );
+        final indicatorPaint = tester.widget<CustomPaint>(
+          find.byKey(const ValueKey<String>('mobile_navigation_indicator')),
+        );
+        final dockPainter = indicatorPaint.painter! as SlidingSelectionPainter;
+        expect(dockPainter.cornerRadius, dockTokens.classicRadiusSurface);
+        final navInk = tester.widget<InkWell>(
+          find.byKey(
+            const ValueKey<String>('main_destination_ink_nav_settings'),
+          ),
+        );
+        expect(navInk.borderRadius, expectedDockRadius);
+        final navMaterial = tester.widget<Material>(
+          find.ancestor(
+            of: find.byKey(
+              const ValueKey<String>('main_destination_ink_nav_settings'),
+            ),
+            matching: find.byType(Material),
+          ).first,
+        );
+        expect(navMaterial.borderRadius, expectedDockRadius);
 
         // Tapping a destination updates activeIndex.
         await tester.tap(

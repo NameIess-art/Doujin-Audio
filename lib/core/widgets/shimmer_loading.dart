@@ -4,6 +4,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/scheduler.dart';
 
 import '../ui/app_design_tokens.dart';
+import '../ui/app_styles.dart';
 import 'scroll_activity_gate.dart';
 
 class ShimmerLoader extends StatefulWidget {
@@ -225,7 +226,7 @@ class ShimmerContainer extends StatelessWidget {
     super.key,
     this.width,
     this.height,
-    this.borderRadius = 6.0,
+    this.borderRadius = AppRadius.compact,
     this.color,
   });
 

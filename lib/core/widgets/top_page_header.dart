@@ -636,7 +636,9 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       context,
       size: Size.square(buttonSize),
       foregroundColor: cs.onSurface,
-      shape: const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
+      ),
     );
     final titleStyle = theme.textTheme.titleMedium?.copyWith(
       color: cs.onSurface,
@@ -685,7 +687,7 @@ class _TopPageHeaderState extends State<TopPageHeader> {
           color: cs.surfaceContainerHighest.withValues(
             alpha: isDark ? 0.55 : 0.72,
           ),
-          borderRadius: AppRadius.borderMicro,
+          borderRadius: BorderRadius.circular(tokens.classicRadiusMicro),
         ),
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
@@ -694,12 +696,21 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       );
     }
 
+    // Align Row 1's visual leading edge (icon / title / back-arrow glyph) with
+    // Row 2's first tab text or action icon (8px strip + 10px item = 18px).
+    const classicContentStart = 18.0;
+    final classicLeadingButtonStart =
+        classicContentStart - (buttonSize - 20.0) / 2;
+
     late final Widget primaryRow;
     Widget? bottomSlot;
 
     if (widget.topCapsuleChild != null) {
+      final startInset = widget.topCapsuleChild is HeaderTopCapsule
+          ? classicContentStart
+          : classicLeadingButtonStart;
       primaryRow = Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
+        padding: EdgeInsetsDirectional.only(start: startInset, end: 8),
         child: Row(
           children: [
             Expanded(child: widget.topCapsuleChild!),
@@ -730,7 +741,10 @@ class _TopPageHeaderState extends State<TopPageHeader> {
           widget.trailing != null ||
           widget.topCapsuleTrailing != null;
       primaryRow = Padding(
-        padding: const EdgeInsetsDirectional.only(start: 12, end: 8),
+        padding: const EdgeInsetsDirectional.only(
+          start: classicContentStart,
+          end: 8,
+        ),
         child: Row(
           children: [
             Expanded(
@@ -845,7 +859,7 @@ class _TopPageHeaderState extends State<TopPageHeader> {
       }
       primaryRow = Padding(
         padding: EdgeInsetsDirectional.only(
-          start: hasLeading ? 4 : 12,
+          start: hasLeading ? classicLeadingButtonStart : classicContentStart,
           end: 8,
         ),
         child: Row(
@@ -903,7 +917,9 @@ class _TopPageHeaderState extends State<TopPageHeader> {
                           size: const Size.square(32),
                           foregroundColor: cs.onSurface,
                           shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(6),
+                            borderRadius: BorderRadius.circular(
+                              tokens.classicRadiusControl,
+                            ),
                           ),
                         ),
                         child: IconTheme.merge(
@@ -1076,7 +1092,7 @@ class HeaderFloatingSurface extends StatelessWidget {
   const HeaderFloatingSurface({
     super.key,
     required this.child,
-    this.radius = AppPageHeaderMetrics.buttonSize / 2,
+    double? radius,
     this.height = AppPageHeaderMetrics.contentHeight,
     this.width,
     this.padding,
@@ -1087,10 +1103,11 @@ class HeaderFloatingSurface extends StatelessWidget {
     this.hovered,
     this.pressed,
     this.focused = false,
-  });
+  }) : _radius = radius;
 
   final Widget child;
-  final double radius;
+  final double? _radius;
+  double get radius => _radius ?? AppPageHeaderMetrics.buttonSize / 2;
   final double? height;
   final double? width;
   final EdgeInsetsGeometry? padding;
@@ -1101,6 +1118,23 @@ class HeaderFloatingSurface extends StatelessWidget {
   final bool? hovered;
   final bool? pressed;
   final bool focused;
+
+  double effectiveRadiusOf(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    return _radius ??
+        (tokens.isClassicBarStyle
+            ? tokens.classicRadiusSurface
+            : AppPageHeaderMetrics.buttonSize / 2);
+  }
+
+  static double innerInsetOf(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    if (!tokens.isClassicBarStyle) return HeaderFloatingButton.highlightInset;
+    return (tokens.classicRadiusSurface - tokens.classicRadiusControl).clamp(
+      0.0,
+      double.infinity,
+    );
+  }
 
   static Color backgroundColorFor(ColorScheme colors) =>
       appFloatingChromeColor(colors);
@@ -1115,7 +1149,7 @@ class HeaderFloatingSurface extends StatelessWidget {
     final isHovered = hovered ?? false;
     final isPressed = pressed ?? false;
     final background = backgroundColorFor(cs);
-    final borderRadius = BorderRadius.circular(radius);
+    final borderRadius = BorderRadius.circular(effectiveRadiusOf(context));
     // Content capsules opt in explicitly; full-width glass bars own their filter.
     final glassEnabled = backgroundOpacity > 0 && tokens.barGlassEnabled;
     final inHeader =
@@ -1291,7 +1325,10 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
         widget.foregroundColor ??
         (interactive ? cs.onPrimary : cs.onSurface.withValues(alpha: 0.38));
     final tokens = AppDesignTokens.of(context);
-    final borderRadius = BorderRadius.circular(tokens.radiusCapsule);
+    final radius = tokens.isClassicBarStyle
+        ? tokens.classicRadiusSurface
+        : tokens.radiusCapsule;
+    final borderRadius = BorderRadius.circular(radius);
 
     return AppSurfaceButtonShell(
       enabled: enabled,
@@ -1312,13 +1349,15 @@ class _HeaderFloatingActionPillState extends State<HeaderFloatingActionPill> {
         return HeaderFloatingSurface(
           key: widget.pillKey,
           height: null,
-          radius: tokens.radiusCapsule,
+          radius: radius,
           padding: EdgeInsets.zero,
           focused: _focused && enabled,
           child: Material(
             color: surfaceColor,
             animationDuration: feedback.duration,
-            shape: const StadiumBorder(),
+            shape: tokens.isClassicBarStyle
+                ? RoundedRectangleBorder(borderRadius: borderRadius)
+                : const StadiumBorder(),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               mouseCursor: WidgetStateMouseCursor.clickable,
@@ -1462,14 +1501,13 @@ class HeaderFloatingButton extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
-    if (AppDesignTokens.of(context).isClassicBarStyle) {
+    final tokens = AppDesignTokens.of(context);
+    if (tokens.isClassicBarStyle) {
       final inBottomTrailing = ClassicHeaderScope.inBottomTrailingOf(context);
       final effectiveSize = inBottomTrailing
           ? 32.0
           : AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
-      final radius = inBottomTrailing
-          ? BorderRadius.circular(6)
-          : AppRadius.borderSmall;
+      final radius = BorderRadius.circular(tokens.classicRadiusControl);
       return SizedBox.square(
         dimension: effectiveSize,
         child: IconButtonTheme(
@@ -1839,11 +1877,14 @@ class HeaderActionPill extends StatelessWidget {
         : AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
     final buttonShape = !isClassic
         ? capsuleHighlightShape
-        : inBottomTrailing
-        ? RoundedRectangleBorder(borderRadius: BorderRadius.circular(6))
         : inBottomBar
-        ? const _InsetRoundedRectBorder(inset: 3, radius: 6)
-        : const RoundedRectangleBorder(borderRadius: AppRadius.borderSmall);
+        ? AppInsetRoundedRectBorder(
+            inset: 3,
+            radius: tokens.classicRadiusControl,
+          )
+        : RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
+          );
     return LayoutBuilder(
       builder: (context, constraints) {
         final horizontalPadding = inBottomBar
@@ -2128,8 +2169,8 @@ class HeaderActionPill extends StatelessWidget {
   }
 }
 
-class _InsetRoundedRectBorder extends OutlinedBorder {
-  const _InsetRoundedRectBorder({
+class AppInsetRoundedRectBorder extends OutlinedBorder {
+  const AppInsetRoundedRectBorder({
     required this.inset,
     required this.radius,
     super.side,
@@ -2166,15 +2207,15 @@ class _InsetRoundedRectBorder extends OutlinedBorder {
   }
 
   @override
-  _InsetRoundedRectBorder copyWith({BorderSide? side}) =>
-      _InsetRoundedRectBorder(
+  AppInsetRoundedRectBorder copyWith({BorderSide? side}) =>
+      AppInsetRoundedRectBorder(
         inset: inset,
         radius: radius,
         side: side ?? this.side,
       );
 
   @override
-  ShapeBorder scale(double t) => _InsetRoundedRectBorder(
+  ShapeBorder scale(double t) => AppInsetRoundedRectBorder(
     inset: inset * t,
     radius: radius * t,
     side: side.scale(t),
@@ -2183,7 +2224,7 @@ class _InsetRoundedRectBorder extends OutlinedBorder {
   @override
   bool operator ==(Object other) =>
       identical(this, other) ||
-      other is _InsetRoundedRectBorder &&
+      other is AppInsetRoundedRectBorder &&
           inset == other.inset &&
           radius == other.radius &&
           side == other.side;
@@ -2620,9 +2661,10 @@ class _HeaderCategorySegmentItemState
           : (widget.isWindows ? null : 13),
     );
     final showFocusRing = widget.isWindows && widget.onTap != null && _focused;
-    final radius = widget.isClassic
-        ? BorderRadius.circular(6)
-        : BorderRadius.circular(AppDesignTokens.of(context).radiusCapsule);
+    final tokens = AppDesignTokens.of(context);
+    final radius = BorderRadius.circular(
+      widget.isClassic ? tokens.classicRadiusControl : tokens.radiusCapsule,
+    );
 
     return Semantics(
       button: true,
@@ -2817,7 +2859,7 @@ class HeaderTopCapsule extends StatelessWidget {
                 color: cs.surfaceContainerHighest.withValues(
                   alpha: isDark ? 0.55 : 0.72,
                 ),
-                borderRadius: AppRadius.borderMicro,
+                borderRadius: BorderRadius.circular(tokens.classicRadiusMicro),
               ),
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),

@@ -742,6 +742,7 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
           child: content,
         ),
         builder: (context, offset, child) {
+          const maxDragCornerRadius = 24.0;
           final effectiveOffset = allowVerticalDismiss ? offset : 0.0;
           final dragFraction = (effectiveOffset / 320.0).clamp(0.0, 1.0);
           return Transform.translate(
@@ -751,7 +752,9 @@ class _SessionDetailScaffoldState extends ConsumerState<SessionDetailScaffold>
               alignment: Alignment.topCenter,
               child: ClipRRect(
                 clipBehavior: effectiveOffset > 0 ? Clip.antiAlias : Clip.none,
-                borderRadius: BorderRadius.circular(24.0 * dragFraction),
+                borderRadius: BorderRadius.circular(
+                  maxDragCornerRadius * dragFraction,
+                ),
                 child: child,
               ),
             ),

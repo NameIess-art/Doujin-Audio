@@ -1896,12 +1896,14 @@ class _QueueSectionCapsule extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final tokens = AppDesignTokens.of(context);
     const iconSize = 17.0;
+    const height = 32.0;
     return HeaderFloatingSurface(
       followBarGlass: true,
       backgroundOpacity: backgroundOpacity,
-      height: 32,
-      radius: 16,
+      height: height,
+      radius: tokens.isClassicBarStyle ? tokens.classicRadiusField : height / 2,
       padding: const EdgeInsets.symmetric(horizontal: 12),
       child: Center(
         widthFactor: 1.0,

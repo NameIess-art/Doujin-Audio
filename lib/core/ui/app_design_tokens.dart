@@ -17,6 +17,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   static const double defaultSpaceXxl = 32.0;
 
   static const double defaultRadiusMicro = 4.0;
+  static const double defaultRadiusCompact = 6.0;
   static const double defaultRadiusSmall = 8.0;
   static const double defaultRadiusControl = 10.0;
   static const double defaultRadiusCard = 12.0;
@@ -93,6 +94,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     this.compactContentMaxWidth = 720,
     this.readableContentMaxWidth = 1040,
     this.radiusMicro = defaultRadiusMicro,
+    this.radiusCompact = defaultRadiusCompact,
     this.radiusSmall = defaultRadiusSmall,
     this.radiusControl = defaultRadiusControl,
     this.radiusCard = defaultRadiusCard,
@@ -195,6 +197,11 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final bool pureBlack;
 
   bool get isClassicBarStyle => barStyle == AppBarStyle.classic;
+
+  double get classicRadiusMicro => radiusMicro;
+  double get classicRadiusControl => radiusCompact;
+  double get classicRadiusField => radiusSmall;
+  double get classicRadiusSurface => radiusControl;
   final bool highContrast;
   final double spaceMicro;
   final double spaceXxs;
@@ -212,6 +219,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
   final double compactContentMaxWidth;
   final double readableContentMaxWidth;
   final double radiusMicro;
+  final double radiusCompact;
   final double radiusSmall;
   final double radiusControl;
   final double radiusCard;
@@ -258,6 +266,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     double? compactContentMaxWidth,
     double? readableContentMaxWidth,
     double? radiusMicro,
+    double? radiusCompact,
     double? radiusSmall,
     double? radiusControl,
     double? radiusCard,
@@ -306,6 +315,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
       readableContentMaxWidth:
           readableContentMaxWidth ?? this.readableContentMaxWidth,
       radiusMicro: radiusMicro ?? this.radiusMicro,
+      radiusCompact: radiusCompact ?? this.radiusCompact,
       radiusSmall: radiusSmall ?? this.radiusSmall,
       radiusControl: radiusControl ?? this.radiusControl,
       radiusCard: radiusCard ?? this.radiusCard,
@@ -396,6 +406,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         t,
       )!,
       radiusMicro: lerpDouble(radiusMicro, other.radiusMicro, t)!,
+      radiusCompact: lerpDouble(radiusCompact, other.radiusCompact, t)!,
       radiusSmall: lerpDouble(radiusSmall, other.radiusSmall, t)!,
       radiusControl: lerpDouble(radiusControl, other.radiusControl, t)!,
       radiusCard: lerpDouble(radiusCard, other.radiusCard, t)!,
@@ -450,6 +461,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
         other.compactContentMaxWidth == compactContentMaxWidth &&
         other.readableContentMaxWidth == readableContentMaxWidth &&
         other.radiusMicro == radiusMicro &&
+        other.radiusCompact == radiusCompact &&
         other.radiusSmall == radiusSmall &&
         other.radiusControl == radiusControl &&
         other.radiusCard == radiusCard &&
@@ -497,6 +509,7 @@ class AppDesignTokens extends ThemeExtension<AppDesignTokens> {
     compactContentMaxWidth,
     readableContentMaxWidth,
     radiusMicro,
+    radiusCompact,
     radiusSmall,
     radiusControl,
     radiusCard,

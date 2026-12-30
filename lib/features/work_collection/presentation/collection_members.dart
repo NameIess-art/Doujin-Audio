@@ -398,7 +398,8 @@ class _MembersState extends ConsumerState<_Members> {
       onPressed: _pickSort,
     );
     final cs = Theme.of(context).colorScheme;
-    final isClassic = AppDesignTokens.of(context).isClassicBarStyle;
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
     final memberActions = isWindows
         ? HeaderActionPill(
             children: [
@@ -458,8 +459,10 @@ class _MembersState extends ConsumerState<_Members> {
                             : AppPageHeaderMetrics.buttonSize -
                                   HeaderFloatingButton.highlightInset * 2,
                         shape: isClassic
-                            ? const RoundedRectangleBorder(
-                                borderRadius: AppRadius.borderSmall,
+                            ? RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(
+                                  tokens.classicRadiusControl,
+                                ),
                               )
                             : const CircleBorder(),
                         foregroundColor: cs.onSurface,

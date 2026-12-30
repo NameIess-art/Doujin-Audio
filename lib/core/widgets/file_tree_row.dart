@@ -333,7 +333,7 @@ class FileTreeSkeleton extends StatelessWidget {
                     ShimmerContainer(
                       width: leadingSize,
                       height: leadingSize,
-                      borderRadius: 5,
+                      borderRadius: AppRadius.micro,
                     ),
                     SizedBox(width: leadingGap),
                     Expanded(
@@ -350,7 +350,7 @@ class FileTreeSkeleton extends StatelessWidget {
                     const ShimmerContainer(
                       width: 16,
                       height: 16,
-                      borderRadius: 8,
+                      borderRadius: AppRadius.pill,
                     ),
                   ],
                 ),

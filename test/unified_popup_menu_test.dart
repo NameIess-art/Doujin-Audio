@@ -2121,9 +2121,10 @@ void main() {
               matching: find.byType(InkWell),
             ).first,
       );
+      final tokens = AppDesignTokens.of(tester.element(find.text('Add folder')));
       final radius = rowInkWell.borderRadius!;
-      expect(radius.topLeft.x, closeTo(AppControlMetrics.menuItemRadius, 0.05));
-      expect(radius.bottomRight.x, closeTo(AppControlMetrics.menuItemRadius, 0.05));
+      expect(radius.topLeft.x, closeTo(tokens.radiusControl, 0.05));
+      expect(radius.bottomRight.x, closeTo(tokens.radiusControl, 0.05));
 
       final press = await tester.startGesture(tester.getCenter(find.text('Add folder')));
       await tester.pump(const Duration(milliseconds: 60));

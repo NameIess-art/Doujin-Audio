@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import '../../../core/ui/app_design_tokens.dart';
+import '../../../core/ui/app_styles.dart';
 import '../../../core/widgets/app_buttons.dart';
 import '../../../core/widgets/shimmer_loading.dart';
 import '../../../core/widgets/top_page_header.dart';
@@ -40,15 +42,29 @@ class ReviewWorkNavigation extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppDesignTokens.of(context);
+    final isClassic = tokens.isClassicBarStyle;
     final textTheme = Theme.of(context).textTheme;
     final labelStyle = textTheme.labelMedium?.copyWith(
       color: Theme.of(context).colorScheme.onSurface,
       fontWeight: FontWeight.w700,
     );
     final hasProgress = batchIndex != null && batchTotal != null;
+    final inset = HeaderFloatingSurface.innerInsetOf(context);
+    final minHeight = isClassic
+        ? AppControlMetrics.rowIconButtonSize + inset * 2
+        : 46.0;
+    final buttonShape = isClassic
+        ? RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
+          )
+        : const CircleBorder();
 
-    Widget iconPlaceholder() =>
-        const ShimmerContainer(width: 20, height: 20, borderRadius: 10);
+    Widget iconPlaceholder() => const ShimmerContainer(
+      width: 20,
+      height: 20,
+      borderRadius: AppRadius.pill,
+    );
 
     Widget navigationButton({
       required Key key,
@@ -58,7 +74,7 @@ class ReviewWorkNavigation extends StatelessWidget {
     }) {
       return IconButton(
         key: key,
-        style: appCompactIconButtonStyle(),
+        style: appCompactIconButtonStyle(shape: buttonShape),
         onPressed: skeleton ? null : onPressed,
         tooltip: tooltip,
         icon: skeleton ? iconPlaceholder() : Icon(icon),
@@ -72,12 +88,10 @@ class ReviewWorkNavigation extends StatelessWidget {
             : 'dlsite_review_work_navigation',
       ),
       height: null,
-      radius: 23,
-      padding: const EdgeInsets.symmetric(
-        horizontal: HeaderFloatingButton.highlightInset,
-      ),
+      radius: isClassic ? tokens.classicRadiusSurface : minHeight / 2,
+      padding: EdgeInsets.symmetric(horizontal: inset),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 46),
+        constraints: BoxConstraints(minHeight: minHeight),
         child: ShimmerLoader(
           enabled: skeleton,
           child: Row(
@@ -111,7 +125,7 @@ class ReviewWorkNavigation extends StatelessWidget {
                             const Positioned.fill(
                               child: ShimmerContainer(
                                 height: 14,
-                                borderRadius: 4,
+                                borderRadius: AppRadius.micro,
                               ),
                             ),
                           ],

@@ -349,8 +349,8 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     }) {
       if (isClassic) {
         final size = AppPageHeaderMetrics.classicButtonSizeFor(theme.platform);
-        const shape = RoundedRectangleBorder(
-          borderRadius: AppRadius.borderSmall,
+        final shape = RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(tokens.classicRadiusControl),
         );
         return SizedBox.square(
           dimension: size,
@@ -837,11 +837,12 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
     final theme = Theme.of(context);
     final cs = theme.colorScheme;
     final tr = widget.translate!;
+    final tokens = AppDesignTokens.of(context);
     return AppEntryInkWell(
       key: const ValueKey('app_search_element_summary'),
       onTap: edit,
-      borderRadius: AppDesignTokens.of(context).isClassicBarStyle
-          ? AppRadius.borderSmall
+      borderRadius: tokens.isClassicBarStyle
+          ? BorderRadius.circular(tokens.classicRadiusField)
           : AppRadius.borderCapsule,
       child: HorizontalEdgeFadeScroll(
         builder: (controller) => ListView(
@@ -884,7 +885,13 @@ class _AppSearchPageScaffoldState<T> extends State<AppSearchPageScaffold<T>>
                               size: AppControlMetrics.chipIconSize,
                             ),
                           ),
-                          shape: const StadiumBorder(),
+                          shape: tokens.isClassicBarStyle
+                              ? RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(
+                                    tokens.classicRadiusControl,
+                                  ),
+                                )
+                              : const StadiumBorder(),
                           label: ConstrainedBox(
                             constraints: const BoxConstraints(maxWidth: 200),
                             child: Text(
@@ -946,6 +953,42 @@ class _SearchFloatingCapsule extends StatelessWidget {
   }
 }
 
+Widget classicSearchFieldShell(
+  BuildContext context, {
+  Key? key,
+  required FocusNode focusNode,
+  required Widget child,
+  double height = AppSearchCapsule.classicHeight,
+  Color? accentColor,
+}) {
+  final theme = Theme.of(context);
+  final cs = theme.colorScheme;
+  final tokens = AppDesignTokens.of(context);
+  final radius = BorderRadius.circular(tokens.classicRadiusField);
+  final restBorder = appOverlayBorderColor(cs, tokens);
+  return SizedBox(
+    key: key,
+    height: height,
+    child: ListenableBuilder(
+      listenable: focusNode,
+      builder: (context, child) => DecoratedBox(
+        decoration: BoxDecoration(
+          color: theme.brightness == Brightness.dark
+              ? cs.surfaceContainer
+              : cs.surfaceContainerHigh.withValues(alpha: 0.72),
+          borderRadius: radius,
+          border: Border.all(
+            color: focusNode.hasFocus ? accentColor ?? cs.primary : restBorder,
+            width: focusNode.hasFocus ? 1.5 : 1.0,
+          ),
+        ),
+        child: child,
+      ),
+      child: ClipRRect(borderRadius: radius, child: child),
+    ),
+  );
+}
+
 class AppSearchCapsule extends StatelessWidget {
   const AppSearchCapsule({
     super.key,
@@ -966,11 +1009,33 @@ class AppSearchCapsule extends StatelessWidget {
   final Color? accentColor;
   final Widget? content, suffixIcon;
 
+  static const double classicHeight = 34.0;
+  static const double classicClearInset = 2.0;
+
+  static ButtonStyle clearButtonStyle(BuildContext context, {double? size}) {
+    final tokens = AppDesignTokens.of(context);
+    return appCompactIconButtonStyle(
+      size:
+          size ??
+          (tokens.isClassicBarStyle
+              ? classicHeight
+              : AppPageHeaderMetrics.buttonSize),
+      iconSize: AppControlMetrics.buttonIconSize,
+      shape: tokens.isClassicBarStyle
+          ? AppInsetRoundedRectBorder(
+              inset: classicClearInset,
+              radius: tokens.classicRadiusControl,
+            )
+          : HeaderFloatingButton.highlightShape,
+      foregroundColor: Theme.of(context).colorScheme.onSurfaceVariant,
+    );
+  }
+
   static double heightFor(BuildContext context) {
     final tokens = AppDesignTokens.of(context);
     final scaled = MediaQuery.textScalerOf(context).scale(14) * 1.45 + 16;
     if (tokens.isClassicBarStyle) {
-      return math.max(34.0, (scaled - 4).ceilToDouble());
+      return math.max(classicHeight, (scaled - 4).ceilToDouble());
     }
     return math.max(
       AppPageHeaderMetrics.contentHeight,
@@ -1016,8 +1081,8 @@ class AppSearchCapsule extends StatelessWidget {
                 size: isClassic ? 18 : 20,
               ),
               prefixIconConstraints: BoxConstraints.tightFor(
-                width: isClassic ? 34 : 38,
-                height: isClassic ? 34 : 38,
+                width: isClassic ? classicHeight : 38,
+                height: isClassic ? classicHeight : 38,
               ),
               hintText: hintText,
               suffixIcon: suffixIcon,
@@ -1034,32 +1099,14 @@ class AppSearchCapsule extends StatelessWidget {
           ),
         );
     if (isClassic) {
-      final isDark = theme.brightness == Brightness.dark;
-      final restBorderColor = appOverlayBorderColor(cs, tokens);
       final inBottomBar = ClassicHeaderScope.inBottomBarOf(context);
-      final box = SizedBox(
+      final box = classicSearchFieldShell(
+        context,
         key: const ValueKey<String>('app_search_field_shell'),
         height: height,
-        child: ListenableBuilder(
-          listenable: focusNode,
-          builder: (context, child) => DecoratedBox(
-            decoration: BoxDecoration(
-              color: isDark
-                  ? cs.surfaceContainer
-                  : cs.surfaceContainerHigh.withValues(alpha: 0.72),
-              borderRadius: AppRadius.borderSmall,
-              border: Border.all(
-                color: focusNode.hasFocus ? accent : restBorderColor,
-                width: focusNode.hasFocus ? 1.5 : 1.0,
-              ),
-            ),
-            child: ClipRRect(
-              borderRadius: AppRadius.borderSmall,
-              child: child,
-            ),
-          ),
-          child: Material(type: MaterialType.transparency, child: input),
-        ),
+        focusNode: focusNode,
+        accentColor: accent,
+        child: Material(type: MaterialType.transparency, child: input),
       );
       return inBottomBar
           ? Padding(

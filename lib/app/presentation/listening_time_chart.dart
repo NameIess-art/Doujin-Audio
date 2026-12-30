@@ -15,6 +15,7 @@ import '../../core/widgets/windows_horizontal_wheel_scroll.dart';
 import '../../core/widgets/horizontal_edge_fade_scroll.dart';
 import '../../core/widgets/shimmer_loading.dart';
 import '../localization/app_language_provider.dart';
+import '../theme/app_design_tokens.dart';
 import '../theme/app_styles.dart';
 import '../theme/theme_provider.dart';
 
@@ -465,7 +466,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
     Widget selectablePeriod(
       ListeningPeriod period,
       Widget child, {
-      double radius = 8,
+      double radius = AppRadius.small,
     }) {
       final description = descriptionFor(period);
       return Tooltip(
@@ -1020,7 +1021,7 @@ class _ListeningTimeChartState extends State<ListeningTimeChart>
                             },
                           ),
                         ),
-                        radius: 12,
+                        radius: AppDesignTokens.of(context).radiusSmall,
                         height: 32,
                         alignment: Alignment.center,
                       ),

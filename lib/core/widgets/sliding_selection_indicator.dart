@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 
+import '../ui/app_styles.dart';
 import 'app_transitions.dart';
 import 'interaction_effects.dart';
 
@@ -144,7 +145,7 @@ class SlidingSelectionPainter extends CustomPainter {
     this.railInset = 0,
     this.scrollOffset,
     this.style = SlidingSelectionStyle.pill,
-    this.cornerRadius = 8.0,
+    this.cornerRadius = AppRadius.small,
     this.underlineThickness = 2.5,
     this.underlineHorizontalInset = 10.0,
   }) : super(repaint: Listenable.merge([position, scrollOffset, railWidth]));

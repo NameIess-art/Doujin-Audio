@@ -713,9 +713,7 @@ class SegmentTimeRow extends StatelessWidget {
             ),
             Expanded(
               child: AppEntryInkWell(
-                borderRadius: BorderRadius.circular(
-                  AppControlMetrics.menuItemRadius,
-                ),
+                borderRadius: BorderRadius.circular(tokens.radiusControl),
                 onTap: onEdit,
                 child: Container(
                   constraints: const BoxConstraints(

@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../app/presentation/app_presentation_providers.dart';
 import '../../../core/media/path_matcher.dart';
+import '../../../core/ui/app_styles.dart';
 import '../../../core/ui/visual_settings_providers.dart';
 import '../../../core/widgets/async_cover_image.dart';
 import 'library_providers.dart';
@@ -16,7 +17,6 @@ class WorkImageEntryThumbnail extends StatelessWidget {
   });
 
   static const double size = 32;
-  static const double _radius = 6;
 
   final String path;
   final Widget fallbackIcon;
@@ -31,7 +31,7 @@ class WorkImageEntryThumbnail extends StatelessWidget {
       child: CoverArtworkFrame(
         showBorder: true,
         showShadow: false,
-        borderRadius: BorderRadius.circular(_radius),
+        borderRadius: AppRadius.borderCompact,
         clipBehavior: Clip.hardEdge,
         child: isRemote
             ? _RemoteImageEntryThumbnail(

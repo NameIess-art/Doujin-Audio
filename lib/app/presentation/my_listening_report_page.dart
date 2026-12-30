@@ -690,7 +690,9 @@ class _WeekdayBarColumn extends StatelessWidget {
                           : (isPeak
                                 ? colorScheme.primary
                                 : colorScheme.primary.withValues(alpha: 0.45)),
-                      borderRadius: BorderRadius.circular(6),
+                      borderRadius: BorderRadius.circular(
+                        AppDesignTokens.of(context).radiusCompact,
+                      ),
                     ),
                   ),
           ),

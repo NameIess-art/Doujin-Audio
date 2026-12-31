@@ -3,6 +3,7 @@ import 'package:doujin_audio/app/localization/app_language_provider.dart';
 import 'package:doujin_audio/app/state/app_runtime_providers.dart';
 import 'package:doujin_audio/app/state/subtitle_settings_provider.dart';
 import 'package:doujin_audio/core/persistence/app_preferences.dart';
+import 'package:doujin_audio/core/ui/app_styles.dart';
 import 'package:doujin_audio/core/widgets/subtitle_window_visual.dart';
 import 'package:doujin_audio/features/settings/presentation/subtitle_window_preview_card.dart';
 import 'package:doujin_audio/core/widgets/unified_dropdown.dart';
@@ -355,54 +356,44 @@ void main() {
       final language = AppLanguageProvider();
       addTearDown(language.dispose);
 
-      // Short & narrow: compact pinned preview strip without outer title row.
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 420,
-                height: 440,
-                child: SubtitleWindowSettingsSheet(),
-              ),
-            ),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      expect(find.text(language.tr('subtitle_window_preview')), findsNothing);
-      expect(
-        find.byKey(const ValueKey<String>('subtitle_window_preview_card')),
-        findsOneWidget,
-      );
-      expect(tester.takeException(), isNull);
+      final preview = find.byType(SubtitleWindowPreviewCard);
+      final title = find.text(language.tr('subtitle_window_preview'));
 
-      // Landscape: proportional left preview width (40% clamped to 240..340).
-      await tester.pumpWidget(
-        ProviderScope(
-          overrides: [
-            appLanguageProviderInstanceProvider.overrideWithValue(language),
-          ],
-          child: const MaterialApp(
-            home: Scaffold(
-              body: SizedBox(
-                width: 720,
-                height: 420,
-                child: SubtitleWindowSettingsSheet(),
+      Future<Rect> pumpSheet(double width, double height) async {
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              appLanguageProviderInstanceProvider.overrideWithValue(language),
+            ],
+            child: MaterialApp(
+              home: Scaffold(
+                body: SizedBox(
+                  width: width,
+                  height: height,
+                  child: const SubtitleWindowSettingsSheet(),
+                ),
               ),
             ),
           ),
-        ),
-      );
-      await tester.pumpAndSettle();
-      final cardSize = tester.getSize(
-        find.byKey(const ValueKey<String>('subtitle_window_preview_card')),
-      );
-      expect(cardSize.width, closeTo(288.0, 1.0));
-      expect(tester.takeException(), isNull);
+        );
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        return tester.getRect(preview);
+      }
+
+      final short = await pumpSheet(420, 380);
+      expect(title, findsNothing);
+
+      final narrow = await pumpSheet(420, 440);
+      expect(title, findsOneWidget);
+      expect(narrow.height, greaterThan(short.height));
+
+      final landscape = await pumpSheet(720, 420);
+      final sheet = tester.getRect(find.byType(SubtitleWindowSettingsSheet));
+      const inset = AppControlMetrics.dialogContentInset + AppSpacing.xs;
+      expect(landscape.left - sheet.left, inset);
+      expect(sheet.right - landscape.right, inset);
     },
+    variant: kBothPlatforms,
   );
 }

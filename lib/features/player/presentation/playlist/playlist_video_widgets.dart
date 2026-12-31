@@ -262,7 +262,12 @@ class _SessionVideoFullscreenPageState
   static const _skipAccumulationWindow = Duration(milliseconds: 900);
   static const _gestureThreshold = 4.0;
   static const _controlRowHeight = 48.0;
+  static const _utilityRowHeight = 36.0;
+  static const _volumeCapsuleHeight = 44.0;
   static const _controlRowSpacing = 8.0;
+  static const _bottomScrimOverhang = 36.0;
+  static const _stackVolumeBreakpoint = 420.0;
+  static const _stackUtilityBreakpoint = 312.0;
 
   late final PlaybackFacade _playback;
   late final GlobalKey _effectiveSurfaceKey =
@@ -1099,19 +1104,27 @@ class _SessionVideoFullscreenPageState
       max(16, safeInsets.left + 8),
       8,
       max(16, safeInsets.right + 8),
-      8 + safeInsets.bottom,
+      max(12, 8 + safeInsets.bottom),
     );
   }
 
-  double _bottomControlsHeight(bool stackVolumeControls) => stackVolumeControls
-      ? 2 * _controlRowHeight + _controlRowSpacing
-      : _controlRowHeight;
+  double _bottomControlsHeight({
+    required bool stackVolumeControls,
+    required bool stackUtilityControls,
+  }) {
+    if (!stackVolumeControls) return _controlRowHeight;
+    return _controlRowHeight +
+        _controlRowSpacing +
+        _volumeCapsuleHeight +
+        (stackUtilityControls ? _controlRowSpacing + _utilityRowHeight : 0);
+  }
 
   double _controlBarHeight(
     BuildContext context,
-    EdgeInsets padding,
-    bool stackVolumeControls,
-  ) {
+    EdgeInsets padding, {
+    required bool stackVolumeControls,
+    required bool stackUtilityControls,
+  }) {
     final inlineTimecodes =
         MediaQuery.orientationOf(context) == Orientation.landscape;
     final timelineHeight = SessionProgressBar.preferredHeight(
@@ -1120,7 +1133,10 @@ class _SessionVideoFullscreenPageState
     );
     return timelineHeight +
         _controlRowSpacing +
-        _bottomControlsHeight(stackVolumeControls) +
+        _bottomControlsHeight(
+          stackVolumeControls: stackVolumeControls,
+          stackUtilityControls: stackUtilityControls,
+        ) +
         padding.vertical;
   }
 
@@ -1263,14 +1279,21 @@ class _SessionVideoFullscreenPageState
                       final viewportSize = constraints.biggest;
                       final fullscreenRect = Offset.zero & viewportSize;
                       final controlBarPadding = _controlBarPadding(context);
+                      final availableWidth =
+                          viewportSize.width - controlBarPadding.horizontal;
                       // A separate row keeps the track usable beside the mute button.
                       final stackVolumeControls =
-                          viewportSize.width - controlBarPadding.horizontal <
-                          420;
+                          availableWidth < _stackVolumeBreakpoint;
+                      // Very narrow portrait widths stack speed/subtitle actions
+                      // cleanly below volume so transport stays optically centered.
+                      final stackUtilityControls =
+                          stackVolumeControls &&
+                          availableWidth < _stackUtilityBreakpoint;
                       final controlBarHeight = _controlBarHeight(
                         context,
                         controlBarPadding,
-                        stackVolumeControls,
+                        stackVolumeControls: stackVolumeControls,
+                        stackUtilityControls: stackUtilityControls,
                       );
                       final gestureRect = sessionVideoFullscreenGestureRect(
                         viewportSize: viewportSize,
@@ -1438,7 +1461,7 @@ class _SessionVideoFullscreenPageState
                                       left: max(24.0, viewPadding.left + 12),
                                       right: max(24.0, viewPadding.right + 12),
                                       bottom: _controlsVisible
-                                          ? controlBarHeight + 12
+                                          ? controlBarHeight + 16
                                           : 24 + viewPadding.bottom,
                                       duration:
                                           MediaQuery.disableAnimationsOf(
@@ -1489,6 +1512,8 @@ class _SessionVideoFullscreenPageState
                                       padding: controlBarPadding,
                                       height: controlBarHeight,
                                       stackVolumeControls: stackVolumeControls,
+                                      stackUtilityControls:
+                                          stackUtilityControls,
                                     ),
                                   ),
                                 ],
@@ -1556,38 +1581,49 @@ class _SessionVideoFullscreenPageState
                                 key: const ValueKey<String>(
                                   'fullscreen_video_feedback_card',
                                 ),
-                                color: Colors.black.withValues(alpha: 0.68),
+                                color: Colors.black.withValues(alpha: 0.70),
                                 shape: const CircleBorder(),
                                 clipBehavior: Clip.antiAlias,
-                                child: SizedBox.square(
-                                  dimension: 68,
-                                  child: Stack(
-                                    fit: StackFit.expand,
-                                    alignment: Alignment.center,
-                                    children: [
-                                      if (feedback.progress != null)
-                                        Padding(
-                                          padding: const EdgeInsets.all(4),
-                                          child: CircularProgressIndicator(
-                                            value: feedback.progress!,
-                                            strokeWidth: 3,
-                                            strokeCap: StrokeCap.round,
-                                            backgroundColor: Colors.white
-                                                .withValues(alpha: 0.18),
-                                            valueColor:
-                                                AlwaysStoppedAnimation<Color>(
-                                                  primaryColor,
-                                                ),
+                                child: DecoratedBox(
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.14,
+                                      ),
+                                      width: 0.75,
+                                    ),
+                                  ),
+                                  child: SizedBox.square(
+                                    dimension: 68,
+                                    child: Stack(
+                                      fit: StackFit.expand,
+                                      alignment: Alignment.center,
+                                      children: [
+                                        if (feedback.progress != null)
+                                          Padding(
+                                            padding: const EdgeInsets.all(4),
+                                            child: CircularProgressIndicator(
+                                              value: feedback.progress!,
+                                              strokeWidth: 3,
+                                              strokeCap: StrokeCap.round,
+                                              backgroundColor: Colors.white
+                                                  .withValues(alpha: 0.18),
+                                              valueColor:
+                                                  AlwaysStoppedAnimation<Color>(
+                                                    primaryColor,
+                                                  ),
+                                            ),
+                                          ),
+                                        Center(
+                                          child: Icon(
+                                            feedback.icon,
+                                            color: Colors.white,
+                                            size: 30,
                                           ),
                                         ),
-                                      Center(
-                                        child: Icon(
-                                          feedback.icon,
-                                          color: Colors.white,
-                                          size: 30,
-                                        ),
-                                      ),
-                                    ],
+                                      ],
+                                    ),
                                   ),
                                 ),
                               )
@@ -1595,17 +1631,21 @@ class _SessionVideoFullscreenPageState
                                 key: const ValueKey<String>(
                                   'fullscreen_video_feedback_card',
                                 ),
-                                color: Colors.black.withValues(alpha: 0.72),
+                                color: Colors.black.withValues(alpha: 0.74),
                                 shape: RoundedRectangleBorder(
                                   borderRadius: BorderRadius.circular(
                                     AppDesignTokens.of(context).radiusSection,
+                                  ),
+                                  side: BorderSide(
+                                    color: Colors.white.withValues(alpha: 0.14),
+                                    width: 0.75,
                                   ),
                                 ),
                                 clipBehavior: Clip.antiAlias,
                                 child: Padding(
                                   padding: const EdgeInsets.symmetric(
-                                    horizontal: 14,
-                                    vertical: 10,
+                                    horizontal: 16,
+                                    vertical: 12,
                                   ),
                                   child: Column(
                                     mainAxisSize: MainAxisSize.min,
@@ -1671,9 +1711,12 @@ class _SessionVideoFullscreenPageState
     required EdgeInsets padding,
     required double height,
     required bool stackVolumeControls,
+    required bool stackUtilityControls,
   }) {
     final i18n = ref.read(appLanguageProviderInstanceProvider);
-    final cs = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final cs = theme.colorScheme;
+    final tokens = AppDesignTokens.of(context);
     final playLabel = i18n.tr(
       hasError
           ? 'retry_playback'
@@ -1695,7 +1738,17 @@ class _SessionVideoFullscreenPageState
     const exitButtonSize = 48.0;
     const exitButtonOffset =
         (AppPageHeaderMetrics.buttonSize - exitButtonSize) / 2;
+    const utilityButtonSize = 38.0;
+    const speedButtonHeight = 36.0;
     final exitTooltip = i18n.tr('exit_fullscreen');
+    final exitCorner = tokens.iconButtonRadiusFor(exitButtonSize);
+    final titleLeftInset = max(
+      16.0,
+      MediaQuery.paddingOf(context).left + AppPageHeaderMetrics.padding.left,
+    );
+    final overlayBorderColor = Colors.white.withValues(alpha: 0.14);
+    final overlayFillColor = Colors.white.withValues(alpha: 0.10);
+
     Widget trackButton({
       required bool previous,
       required bool enabled,
@@ -1721,158 +1774,298 @@ class _SessionVideoFullscreenPageState
       constraints: const BoxConstraints.tightFor(width: 44, height: 44),
       icon: previous ? Icons.skip_previous_rounded : Icons.skip_next_rounded,
     );
-    final transportControls = SizedBox(
-      height: _controlRowHeight,
-      child: IconButtonTheme(
-        data: IconButtonThemeData(
-          style: appButtonPressInk(
-            appCompactIconButtonStyle(size: 44, iconSize: 26),
-            appPressedTint(cs),
+
+    final speedButton = Consumer(
+      builder: (context, ref, _) {
+        final speed = ref.watch(
+          playbackSessionProvider(session.id).select(
+            (value) => value?.effectiveSpeed ?? session.effectiveSpeed,
           ),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            ValueListenableBuilder<bool>(
-              valueListenable: _pastRestartThreshold,
-              builder: (context, pastRestartThreshold, _) => trackButton(
-                previous: true,
-                enabled: hasPrevious || pastRestartThreshold,
+        );
+        final isDefaultSpeed = (speed - 1.0).abs() < 0.001;
+        final label = formatSpeedValue(speed);
+        return Tooltip(
+          message: '${i18n.tr('playback_speed')} $label',
+          child: TextButton(
+            key: const ValueKey('fullscreen_video_speed'),
+            onPressed: () {
+              _showControls();
+              const options = PlaybackFacade.playbackSpeedOptions;
+              final current = _playback.sessionById(session.id)?.speed;
+              final next = options.firstWhere(
+                (value) => value > (current ?? speed) + 0.001,
+                orElse: () => options.first,
+              );
+              unawaited(_playback.setSessionSpeed(session.id, next));
+            },
+            style: appCompactTextButtonStyle(
+              shape: tokens.buttonShape.copyWith(
+                side: BorderSide(
+                  color: isDefaultSpeed
+                      ? overlayBorderColor
+                      : primaryColor.withValues(alpha: 0.45),
+                  width: 0.75,
+                ),
+              ),
+              minWidth: 54,
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              foregroundColor: isDefaultSpeed ? Colors.white : primaryColor,
+              textStyle: theme.textTheme.labelMedium?.copyWith(
+                fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ).copyWith(
+              maximumSize: const WidgetStatePropertyAll(
+                Size(88, speedButtonHeight),
+              ),
+              backgroundColor: WidgetStatePropertyAll(
+                isDefaultSpeed
+                    ? overlayFillColor
+                    : primaryColor.withValues(alpha: 0.22),
               ),
             ),
-            const SizedBox(width: 4),
-            Container(
-              decoration: sessionDetailPlayButtonDecoration(
-                context,
-                primaryColor,
-                enabled: true,
-                buttonSize: 48,
+            child: FittedBox(
+              fit: BoxFit.scaleDown,
+              child: Text(label, maxLines: 1),
+            ),
+          ),
+        );
+      },
+    );
+
+    Widget buildSubtitleSlot({EdgeInsetsGeometry padding = EdgeInsets.zero}) =>
+        ListenableBuilder(
+          listenable: subtitles,
+          builder: (context, _) {
+            if (!subtitles.hasKnownSubtitle(session.currentTrackPath)) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: padding,
+              child: IconButton(
+                key: const ValueKey('fullscreen_video_subtitle_toggle'),
+                tooltip: i18n.tr(
+                  _subtitleEnabled ? 'turn_off_subtitle' : 'turn_on_subtitle',
+                ),
+                isSelected: _subtitleEnabled,
+                selectedIcon: const Icon(Icons.closed_caption_rounded),
+                icon: const Icon(Icons.closed_caption_off_rounded),
+                style: appCompactIconButtonStyle(
+                  size: utilityButtonSize,
+                  foregroundColor: _subtitleEnabled
+                      ? primaryColor
+                      : Colors.white.withValues(alpha: 0.90),
+                  backgroundColor: _subtitleEnabled
+                      ? primaryColor.withValues(alpha: 0.24)
+                      : overlayFillColor,
+                  shape: tokens
+                      .iconButtonShapeFor(utilityButtonSize)
+                      .copyWith(
+                        side: BorderSide(
+                          color: _subtitleEnabled
+                              ? primaryColor.withValues(alpha: 0.48)
+                              : overlayBorderColor,
+                          width: 0.75,
+                        ),
+                      ),
+                ),
+                onPressed: () {
+                  _showControls();
+                  ref
+                      .read(subtitleSettingsProvider.notifier)
+                      .toggleShowSubtitles(session.id);
+                },
               ),
-              child: AppPlaybackTooltip(
-                message: playLabel,
-                shortcut: 'Space',
-                child: IconButton(
-                  key: const ValueKey<String>('fullscreen_video_play_pause'),
-                  tooltip: playLabel,
-                  onPressed: () {
-                    _showControls();
-                    unawaited(
-                      AppInteractionFeedback.trigger(
-                        AppInteractionFeedbackType.confirmation,
-                      ),
-                    );
-                    unawaited(
-                      _playback.toggleSessionPlayPause(widget.sessionId),
-                    );
-                  },
-                  style: appTransportIconButtonStyle(
-                    playbackIconColors(
-                      foregroundColor: onPrimaryColor,
-                    ).copyWith(
-                      fixedSize: const WidgetStatePropertyAll(Size.square(48)),
-                      minimumSize: const WidgetStatePropertyAll(
-                        Size.square(48),
-                      ),
-                      shape: WidgetStatePropertyAll(
-                        AppDesignTokens.of(context).iconButtonShapeFor(48),
-                      ),
-                      padding: const WidgetStatePropertyAll(EdgeInsets.zero),
+            );
+          },
+        );
+
+    final transportCluster = IconButtonTheme(
+      data: IconButtonThemeData(
+        style: appButtonPressInk(
+          appCompactIconButtonStyle(size: 44, iconSize: 26),
+          appPressedTint(cs),
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          ValueListenableBuilder<bool>(
+            valueListenable: _pastRestartThreshold,
+            builder: (context, pastRestartThreshold, _) => trackButton(
+              previous: true,
+              enabled: hasPrevious || pastRestartThreshold,
+            ),
+          ),
+          const SizedBox(width: 4),
+          Container(
+            decoration: sessionDetailPlayButtonDecoration(
+              context,
+              primaryColor,
+              enabled: true,
+              buttonSize: 48,
+            ),
+            child: AppPlaybackTooltip(
+              message: playLabel,
+              shortcut: 'Space',
+              child: IconButton(
+                key: const ValueKey<String>('fullscreen_video_play_pause'),
+                tooltip: playLabel,
+                onPressed: () {
+                  _showControls();
+                  unawaited(
+                    AppInteractionFeedback.trigger(
+                      AppInteractionFeedbackType.confirmation,
                     ),
+                  );
+                  unawaited(_playback.toggleSessionPlayPause(widget.sessionId));
+                },
+                style: appTransportIconButtonStyle(
+                  playbackIconColors(foregroundColor: onPrimaryColor).copyWith(
+                    fixedSize: const WidgetStatePropertyAll(Size.square(48)),
+                    minimumSize: const WidgetStatePropertyAll(Size.square(48)),
+                    shape: WidgetStatePropertyAll(
+                      tokens.iconButtonShapeFor(48),
+                    ),
+                    padding: const WidgetStatePropertyAll(EdgeInsets.zero),
                   ),
-                  iconSize: 30,
-                  constraints: const BoxConstraints.tightFor(
-                    width: 48,
-                    height: 48,
-                  ),
-                  icon: RepaintBoundary(
-                    child: AppPlaybackIconTransition(
-                      child: loading && !hasError
-                          ? SizedBox.square(
-                              key: const ValueKey('loading'),
-                              dimension: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 3,
-                                color: onPrimaryColor,
-                              ),
-                            )
-                          : Icon(
-                              hasError
-                                  ? Icons.refresh_rounded
-                                  : playing
-                                  ? Icons.pause_rounded
-                                  : Icons.play_arrow_rounded,
-                              key: ValueKey((hasError, playing)),
+                ),
+                iconSize: 30,
+                constraints: const BoxConstraints.tightFor(
+                  width: 48,
+                  height: 48,
+                ),
+                icon: RepaintBoundary(
+                  child: AppPlaybackIconTransition(
+                    child: loading && !hasError
+                        ? SizedBox.square(
+                            key: const ValueKey('loading'),
+                            dimension: 20,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 3,
+                              color: onPrimaryColor,
                             ),
-                    ),
+                          )
+                        : Icon(
+                            hasError
+                                ? Icons.refresh_rounded
+                                : playing
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            key: ValueKey((hasError, playing)),
+                          ),
                   ),
                 ),
               ),
             ),
-            const SizedBox(width: 4),
-            trackButton(previous: false, enabled: hasNext),
-            const SizedBox(width: 8),
-            Consumer(
-              builder: (context, ref, _) {
-                final speed = ref.watch(
-                  playbackSessionProvider(session.id).select(
-                    (value) => value?.effectiveSpeed ?? session.effectiveSpeed,
-                  ),
-                );
-                final label = formatSpeedValue(speed);
-                return IconButton(
-                  key: const ValueKey('fullscreen_video_speed'),
-                  tooltip: '${i18n.tr('playback_speed')} $label',
-                  onPressed: () {
-                    _showControls();
-                    const options = PlaybackFacade.playbackSpeedOptions;
-                    final current = _playback.sessionById(session.id)?.speed;
-                    final next = options.firstWhere(
-                      (value) => value > (current ?? speed) + 0.001,
-                      orElse: () => options.first,
-                    );
-                    unawaited(_playback.setSessionSpeed(session.id, next));
-                  },
-                  icon: FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      style: Theme.of(context).textTheme.labelLarge?.copyWith(
-                        color: cs.onSurface,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                );
-              },
+          ),
+          const SizedBox(width: 4),
+          trackButton(previous: false, enabled: hasNext),
+        ],
+      ),
+    );
+
+    final volumeCapsule = ConstrainedBox(
+      constraints: BoxConstraints(
+        maxWidth: stackVolumeControls
+            ? 280.0
+            : playbackSecondaryControlsWidth -
+                  playbackSecondaryControlButtonWidth +
+                  4.0,
+      ),
+      child: SizedBox(
+        height: _volumeCapsuleHeight,
+        child: DecoratedBox(
+          decoration: ShapeDecoration(
+            color: Colors.white.withValues(alpha: 0.08),
+            shape: tokens.buttonShape.copyWith(
+              side: BorderSide(
+                color: Colors.white.withValues(alpha: 0.10),
+                width: 0.75,
+              ),
             ),
-            ListenableBuilder(
-              listenable: subtitles,
-              builder: (context, _) {
-                if (!subtitles.hasKnownSubtitle(session.currentTrackPath)) {
-                  return const SizedBox.shrink();
-                }
-                return IconButton(
-                  key: const ValueKey('fullscreen_video_subtitle_toggle'),
-                  tooltip: i18n.tr(
-                    _subtitleEnabled ? 'turn_off_subtitle' : 'turn_on_subtitle',
-                  ),
-                  isSelected: _subtitleEnabled,
-                  selectedIcon: const Icon(Icons.closed_caption_rounded),
-                  icon: const Icon(Icons.closed_caption_off_rounded),
-                  onPressed: () {
-                    _showControls();
-                    ref
-                        .read(subtitleSettingsProvider.notifier)
-                        .toggleShowSubtitles(session.id);
-                  },
-                );
-              },
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: SessionVolumeControls(
+              session: session,
+              playback: _playback,
+              volumePreview: _volumePreview,
+              onInteractionStart: _beginControlInteraction,
+              onInteractionEnd: _endControlInteraction,
+              onOperationFailure: _showOperationFailure,
             ),
-          ],
+          ),
         ),
       ),
     );
+
+    final bottomControlsRow = stackVolumeControls
+        ? Column(
+            children: [
+              SizedBox(
+                height: _controlRowHeight,
+                width: double.infinity,
+                child: stackUtilityControls
+                    ? Center(child: transportCluster)
+                    : Stack(
+                        alignment: Alignment.center,
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: buildSubtitleSlot(),
+                          ),
+                          transportCluster,
+                          Align(
+                            alignment: Alignment.centerRight,
+                            child: speedButton,
+                          ),
+                        ],
+                      ),
+              ),
+              const SizedBox(height: _controlRowSpacing),
+              Center(child: volumeCapsule),
+              if (stackUtilityControls) ...[
+                const SizedBox(height: _controlRowSpacing),
+                SizedBox(
+                  height: _utilityRowHeight,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      speedButton,
+                      buildSubtitleSlot(
+                        padding: const EdgeInsets.only(left: 8),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          )
+        : SizedBox(
+            height: _controlRowHeight,
+            child: Row(
+              children: [
+                transportCluster,
+                const SizedBox(width: 12),
+                Container(
+                  width: 1,
+                  height: 20,
+                  color: Colors.white.withValues(alpha: 0.22),
+                ),
+                const SizedBox(width: 12),
+                speedButton,
+                buildSubtitleSlot(padding: const EdgeInsets.only(left: 6)),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Align(
+                    alignment: Alignment.centerRight,
+                    child: volumeCapsule,
+                  ),
+                ),
+              ],
+            ),
+          );
 
     final controls = AnimatedOpacity(
       curve: kAppFadeCurve,
@@ -1899,9 +2092,11 @@ class _SessionVideoFullscreenPageState
                         begin: Alignment.topCenter,
                         end: Alignment.bottomCenter,
                         colors: [
-                          Colors.black.withValues(alpha: 0.6 * 0.9),
+                          Colors.black.withValues(alpha: 0.72),
+                          Colors.black.withValues(alpha: 0.36),
                           Colors.transparent,
                         ],
+                        stops: const [0.0, 0.55, 1.0],
                       ),
                     ),
                     // The app retains system-bar insets while immersive mode is
@@ -1920,25 +2115,25 @@ class _SessionVideoFullscreenPageState
                               AppPageHeaderMetrics.padding.top +
                               exitButtonOffset,
                         ),
-                        bottom: 8,
+                        bottom: 20,
                       ),
                       child: Row(
                         children: [
                           Expanded(
                             child: Padding(
                               padding: EdgeInsets.only(
-                                left: MediaQuery.paddingOf(context).left + 20,
+                                left: titleLeftInset,
                                 right: 12,
                               ),
                               child: Text(
                                 title,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(
-                                      color: Colors.white,
-                                      fontWeight: FontWeight.w600,
-                                    ),
+                                style: theme.textTheme.titleMedium?.copyWith(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w600,
+                                  shadows: AppOverlayIconButton.iconShadows,
+                                ),
                               ),
                             ),
                           ),
@@ -1947,14 +2142,32 @@ class _SessionVideoFullscreenPageState
                             label: TooltipVisibility.of(context)
                                 ? null
                                 : exitTooltip,
-                            child: AppOverlayIconButton(
+                            child: DecoratedBox(
                               key: const ValueKey<String>(
-                                'fullscreen_video_exit',
+                                'fullscreen_video_exit_plate',
                               ),
-                              tooltip: exitTooltip,
-                              onPressed: _requestExit,
-                              buttonSize: exitButtonSize,
-                              icon: const Icon(Icons.fullscreen_exit_rounded),
+                              decoration: BoxDecoration(
+                                shape: exitCorner == null
+                                    ? BoxShape.circle
+                                    : BoxShape.rectangle,
+                                borderRadius: exitCorner == null
+                                    ? null
+                                    : BorderRadius.circular(exitCorner),
+                                color: Colors.black.withValues(alpha: 0.42),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.18),
+                                  width: 0.75,
+                                ),
+                              ),
+                              child: AppOverlayIconButton(
+                                key: const ValueKey<String>(
+                                  'fullscreen_video_exit',
+                                ),
+                                tooltip: exitTooltip,
+                                onPressed: _requestExit,
+                                buttonSize: exitButtonSize,
+                                icon: const Icon(Icons.fullscreen_exit_rounded),
+                              ),
                             ),
                           ),
                         ],
@@ -1968,22 +2181,35 @@ class _SessionVideoFullscreenPageState
               left: 0,
               right: 0,
               bottom: 0,
-              height: height,
-              child: MouseRegion(
-                onEnter: (_) => _setControlsHovered(true),
-                onExit: (_) => _setControlsHovered(false),
+              height: height + _bottomScrimOverhang,
+              child: IgnorePointer(
                 child: DecoratedBox(
-                  key: const ValueKey<String>('fullscreen_video_control_bar'),
                   decoration: BoxDecoration(
                     gradient: LinearGradient(
                       begin: Alignment.topCenter,
                       end: Alignment.bottomCenter,
                       colors: [
                         Colors.transparent,
-                        Colors.black.withValues(alpha: 0.92),
+                        Colors.black.withValues(alpha: 0.32),
+                        Colors.black.withValues(alpha: 0.72),
+                        Colors.black.withValues(alpha: 0.90),
                       ],
+                      stops: const [0.0, 0.34, 0.70, 1.0],
                     ),
                   ),
+                ),
+              ),
+            ),
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: 0,
+              height: height,
+              child: MouseRegion(
+                onEnter: (_) => _setControlsHovered(true),
+                onExit: (_) => _setControlsHovered(false),
+                child: SizedBox.expand(
+                  key: const ValueKey<String>('fullscreen_video_control_bar'),
                   child: Padding(
                     padding: padding,
                     child: Column(
@@ -2012,44 +2238,7 @@ class _SessionVideoFullscreenPageState
                           ),
                         ),
                         const SizedBox(height: _controlRowSpacing),
-                        SizedBox(
-                          height: _bottomControlsHeight(stackVolumeControls),
-                          child: Flex(
-                            direction: stackVolumeControls
-                                ? Axis.vertical
-                                : Axis.horizontal,
-                            children: [
-                              transportControls,
-                              const SizedBox(
-                                width: 12,
-                                height: _controlRowSpacing,
-                              ),
-                              Expanded(
-                                child: Align(
-                                  alignment: stackVolumeControls
-                                      ? Alignment.center
-                                      : Alignment.centerRight,
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth:
-                                          playbackSecondaryControlsWidth -
-                                          playbackSecondaryControlButtonWidth,
-                                    ),
-                                    child: SessionVolumeControls(
-                                      session: session,
-                                      playback: _playback,
-                                      volumePreview: _volumePreview,
-                                      onInteractionStart:
-                                          _beginControlInteraction,
-                                      onInteractionEnd: _endControlInteraction,
-                                      onOperationFailure: _showOperationFailure,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
+                        bottomControlsRow,
                       ],
                     ),
                   ),

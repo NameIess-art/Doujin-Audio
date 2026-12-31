@@ -950,7 +950,6 @@ class SessionDetailContentState extends ConsumerState<SessionDetailContent>
     final progress = buildProgressBar();
     final transport = buildTransportControls();
     Widget layout(bool hasWaveform) => SessionDetailLayout(
-      isVideo: track?.isVideo == true,
       hasTimeSegments: progressLabels.isNotEmpty,
       hasWaveform: hasWaveform,
       showCoverOverlays: widget.showCoverOverlays,

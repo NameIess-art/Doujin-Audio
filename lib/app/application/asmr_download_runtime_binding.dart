@@ -37,10 +37,17 @@ final class AsmrDownloadRuntimeBinding implements RuntimeBinding {
     binding._settingsSubscription = settings.slice.stream.listen(
       (_) => syncConcurrency(),
     );
-    binding._completionSubscription = downloads.completedTasks.listen((_) {
+    void requestRefresh() {
       binding._refreshPending = true;
       binding._startRefresh();
-    });
+    }
+
+    binding._completionSubscription = downloads.completedTasks.listen(
+      (_) => requestRefresh(),
+    );
+    binding._deletionSubscription = downloads.deletedDownloads.listen(
+      (_) => requestRefresh(),
+    );
     binding._librarySubscription = library.states.listen(
       (_) => binding._startRefresh(),
     );
@@ -55,6 +62,7 @@ final class AsmrDownloadRuntimeBinding implements RuntimeBinding {
   late final StreamSubscription<SettingsState> _settingsSubscription;
   late final StreamSubscription<AsmrDownloadTaskSnapshot>
   _completionSubscription;
+  late final StreamSubscription<void> _deletionSubscription;
   late final StreamSubscription<LibraryState> _librarySubscription;
   bool _refreshPending = false;
   bool _disposed = false;
@@ -129,6 +137,7 @@ final class AsmrDownloadRuntimeBinding implements RuntimeBinding {
     _refreshPending = false;
     _stopping.complete();
     await _completionSubscription.cancel();
+    await _deletionSubscription.cancel();
     await _settingsSubscription.cancel();
     await _librarySubscription.cancel();
     final generation = _scanGeneration;

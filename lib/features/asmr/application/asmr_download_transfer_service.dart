@@ -8,6 +8,7 @@ import '../domain/asmr_download.dart';
 import '../../../core/cache/app_cache_service.dart';
 import '../../../core/persistence/json_document_store.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
+import '../../../core/media/cover_image_format.dart';
 import '../../../core/media/path_matcher.dart';
 import '../../../core/media/remote_media_file.dart';
 import '../../../core/logging/app_log_service.dart';
@@ -19,6 +20,10 @@ import 'asmr_download_task_store.dart';
 import 'asmr_download_io.dart';
 import 'asmr_download_media_transfer.dart';
 import 'asmr_request_cancellation.dart';
+
+final class _MissingLanCover implements Exception {
+  const _MissingLanCover();
+}
 
 enum _CommitOutcome { committed, skipped, failed }
 
@@ -97,6 +102,8 @@ class AsmrDownloadTransferService {
         conflictPolicy: conflictPolicy,
         client: client,
       );
+    } on _MissingLanCover {
+      return const DownloadWriteResult.skipped(bytesDownloaded: 0);
     } on AsmrOriginalUnavailable {
       if (reference?.isHls != true) rethrow;
     }
@@ -659,14 +666,6 @@ class AsmrDownloadTransferService {
             true) {
       return const DownloadWriteResult.skipped(bytesDownloaded: 0);
     }
-    if (!await _outputs.ensureFolderPath(
-      basePath: task.workRootPath,
-      relativePath: 'cover',
-      overwrite: false,
-    )) {
-      return const DownloadWriteResult.failure(bytesDownloaded: 0);
-    }
-
     // Local commits rename the staging file, which must stay on the target volume.
     final stagingFile = await _prepareStagingFile(
       workId: workId,
@@ -685,12 +684,29 @@ class AsmrDownloadTransferService {
 
     try {
       throwIfCancelled(workId);
-      if (tempResult.bytesDownloaded <= 0 ||
-          (tempResult.mimeType != null &&
-              !tempResult.mimeType!.toLowerCase().startsWith('image/'))) {
+      if (tempResult.bytesDownloaded <= 0) {
         return const DownloadWriteResult.failure(bytesDownloaded: 0);
       }
-      final extension = _planner.coverExtension(item.url, tempResult.mimeType);
+      var mime = tempResult.mimeType?.toLowerCase();
+      if (mime == 'application/octet-stream' || mime == null) {
+        final header = await tempResult.file
+            .openRead(0, tempResult.bytesDownloaded.clamp(1, 64))
+            .first;
+        mime = detectCoverMimeType('', header);
+      }
+      if (mime == null || !mime.startsWith('image/')) {
+        return const DownloadWriteResult.failure(bytesDownloaded: 0);
+      }
+      throwIfCancelled(workId);
+      if (!await _outputs.ensureFolderPath(
+        basePath: task.workRootPath,
+        relativePath: 'cover',
+        overwrite: false,
+      )) {
+        return const DownloadWriteResult.failure(bytesDownloaded: 0);
+      }
+
+      final extension = _planner.coverExtension(item.url, mime);
       final relativePath = 'cover/${item.coverFileStem!}$extension';
       final targetPath = _planner.joinFolderPath(
         task.workRootPath,
@@ -938,6 +954,13 @@ class AsmrDownloadTransferService {
         } catch (_) {
           // The status code is sufficient to classify this attempt.
         }
+        // LAN advertises a lazy cover endpoint even for folders without artwork.
+        if (item.isCover &&
+            response.statusCode == HttpStatus.notFound &&
+            _store[workId]?.work.sourceType == 'remote-source' &&
+            uri.path.contains('/api/v1/covers/')) {
+          throw const _MissingLanCover();
+        }
         if (item.mediaReference?.isHls == true &&
             (response.statusCode == HttpStatus.forbidden ||
                 response.statusCode == HttpStatus.notFound ||
@@ -1102,6 +1125,8 @@ class AsmrDownloadTransferService {
         received,
         mimeType: response.headers.contentType?.mimeType,
       );
+    } on _MissingLanCover {
+      rethrow;
     } on AsmrOriginalUnavailable {
       rethrow;
     } on DownloadCancelled {

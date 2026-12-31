@@ -173,14 +173,33 @@ class _NativeSessionVideoSurfaceState extends State<NativeSessionVideoSurface> {
     if (Platform.isWindows) {
       final controller = _controller;
       if (controller == null) return const SizedBox.shrink();
-      return Video(
-        key: ValueKey<String>('native_video_surface_$sessionId'),
-        controller: controller,
-        controls: null,
-        // Subtitles are rendered by the existing synchronized subtitle UI.
-        subtitleViewConfiguration: const SubtitleViewConfiguration(
-          visible: false,
+      return ValueListenableBuilder<Rect?>(
+        valueListenable: controller.rect,
+        child: Video(
+          key: ValueKey<String>('native_video_surface_$sessionId'),
+          controller: controller,
+          controls: null,
+          fill: Colors.transparent,
+          // Subtitles are rendered by the existing synchronized subtitle UI.
+          subtitleViewConfiguration: const SubtitleViewConfiguration(
+            visible: false,
+          ),
         ),
+        builder: (context, rect, video) {
+          final hasFrame =
+              rect != null && rect.width > 1.0 && rect.height > 1.0;
+          // Keep Video mounted before the first frame without exposing
+          // media_kit's 1x1 initialization texture when fill is transparent.
+          return hasFrame
+              ? video!
+              : Visibility(
+                  visible: false,
+                  maintainState: true,
+                  maintainAnimation: true,
+                  maintainSize: true,
+                  child: video!,
+                );
+        },
       );
     }
     if (!Platform.isAndroid) return const SizedBox.shrink();

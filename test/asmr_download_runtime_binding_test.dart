@@ -126,7 +126,7 @@ void main() {
     },
   );
 
-  test('completion discovers new audio only inside existing library', () async {
+  test('download and explicit deletion refresh the watched library', () async {
     final temporary = await Directory.systemTemp.createTemp(
       'download_refresh_',
     );
@@ -134,14 +134,15 @@ void main() {
     final outside = await Directory(
       path.join(temporary.path, 'outside'),
     ).create();
+    final workDir = await Directory(path.join(watched.path, 'work')).create();
     final insideAudio = await File(
-      path.join(watched.path, 'new.mp3'),
+      path.join(workDir.path, 'new.mp3'),
     ).writeAsBytes([1]);
     final outsideAudio = await File(
       path.join(outside.path, 'outside.mp3'),
     ).writeAsBytes([1]);
     addTearDown(() async {
-      await insideAudio.delete();
+      if (await workDir.exists()) await workDir.delete(recursive: true);
       await outsideAudio.delete();
       await watched.delete();
       await outside.delete();
@@ -159,15 +160,16 @@ void main() {
       scanLabels: () => labels,
       scanCoordinator: scans,
     );
-    final finished = Completer<void>();
+    var finished = Completer<void>();
     scans.addListener(() {
-      if (scans.state.phase == LibraryScanPhase.success ||
-          scans.state.phase == LibraryScanPhase.failure) {
+      if (!finished.isCompleted &&
+          (scans.state.phase == LibraryScanPhase.success ||
+              scans.state.phase == LibraryScanPhase.failure)) {
         finished.complete();
       }
     });
 
-    downloads.complete();
+    final task = downloads.complete(destination: watched.path);
     await finished.future.timeout(const Duration(seconds: 10));
     expect(
       scans.state.phase,
@@ -178,6 +180,15 @@ void main() {
     expect(library.watchedLibraries, [watched.path]);
     expect(library.watchedFolders, isNot(contains(outside.path)));
     expect(repository.saveCount, 1);
+
+    finished = Completer<void>();
+    downloads.debugSetCurrentTaskForTesting(task);
+    downloads.debugRecordCommittedOutput(task.workKey, insideAudio.path, [1]);
+    await downloads.deleteTask(task.workKey);
+    await finished.future.timeout(const Duration(seconds: 10));
+    expect(await insideAudio.exists(), isFalse);
+    expect(library.library, isEmpty);
+    expect(await outsideAudio.exists(), isTrue);
   });
 
   test(
@@ -498,10 +509,12 @@ class _CompletionDownloads extends AsmrDownloadManager {
   @override
   List<AsmrDownloadTaskSnapshot> get tasks => _tasks;
 
-  AsmrDownloadTaskSnapshot complete() {
+  AsmrDownloadTaskSnapshot complete({
+    String destination = r'C:\Downloads outside library',
+  }) {
     final task = AsmrDownloadTaskSnapshot(
       work: AsmrWork.fromJson({'id': _tasks.length + 1, 'title': 'Downloaded'}),
-      destinationRoot: r'C:\Downloads outside library',
+      destinationRoot: destination,
       workFolderName: 'work',
       conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
       status: AsmrDownloadTaskStatus.completed,

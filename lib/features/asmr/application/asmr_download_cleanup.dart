@@ -116,7 +116,7 @@ class AsmrDownloadOutputStore {
 
   Future<void> deleteTaskDownloadedFiles(
     AsmrDownloadTaskSnapshot task, {
-    required bool pruneEmptyDirectories,
+    required bool explicitDeletion,
   }) async {
     final workId = task.work.workKey;
     final workRootPath = task.workRootPath;
@@ -131,7 +131,13 @@ class AsmrDownloadOutputStore {
           _planner.collectTaskFiles(task),
         );
     final filesToDelete = <String>{};
-    for (final value in ownedPaths ?? const <String>{}) {
+    // Overwrites also commit a fingerprint, but never enter the created set.
+    // Only an explicit delete may remove those verified replacements.
+    final candidates = <String>{
+      ...?ownedPaths,
+      if (explicitDeletion) ...?fingerprints[workId]?.keys,
+    };
+    for (final value in candidates) {
       if (isPathWithinTaskScope(value, workRootPath: workRootPath)) {
         filesToDelete.add(value);
       } else if (value.trim().endsWith('.doujin.part') &&
@@ -225,7 +231,7 @@ class AsmrDownloadOutputStore {
       fingerprints[workId]?.remove(targetPath);
     }
 
-    if (!pruneEmptyDirectories || localFilesRemoved.isEmpty) return;
+    if (!explicitDeletion || localFilesRemoved.isEmpty) return;
     final workRoot = path.normalize(
       path.absolute(stripWindowsExtendedLocalPath(workRootPath)),
     );

@@ -740,18 +740,25 @@ void main() {
       );
       expect(find.text('Circle'), findsOneWidget);
       expect(find.text('Voice'), findsOneWidget);
-      final mask = tester.widget<Container>(
+      final headingStack = find
+          .ancestor(of: filename, matching: find.byType(Stack))
+          .first;
+      final mask = tester.widget<DecoratedBox>(
         find
-            .ancestor(
-              of: filename,
+            .descendant(
+              of: headingStack,
               matching: find.byWidgetPredicate(
                 (widget) =>
-                    widget is Container &&
+                    widget is DecoratedBox &&
                     widget.decoration is BoxDecoration &&
                     (widget.decoration as BoxDecoration).gradient != null,
               ),
             )
             .first,
+      );
+      expect(
+        find.ancestor(of: find.byWidget(mask), matching: find.byType(IgnorePointer)),
+        findsWidgets,
       );
       final gradient = (mask.decoration as BoxDecoration).gradient!;
       expect(gradient.colors.last.a, inExclusiveRange(0, 1));
@@ -12461,15 +12468,18 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(SessionVideoBlurredBackdrop), findsNothing);
       expect(queueSession.currentTrackPath, track.path);
-      expect(
-        tester
-            .getSize(find.byKey(const ValueKey('playback_secondary_controls')))
-            .width,
-        282,
-      );
       final secondaryControls = find.byKey(
         const ValueKey('playback_secondary_controls'),
       );
+      final secondaryRect = tester.getRect(secondaryControls);
+      final prevRect = tester.getRect(
+        find.byTooltip(languageProvider.tr('previous_track')),
+      );
+      final nextRect = tester.getRect(
+        find.byTooltip(languageProvider.tr('next_track')),
+      );
+      expect(secondaryRect.left, closeTo(prevRect.left, 0.5));
+      expect(secondaryRect.right, closeTo(nextRect.right, 0.5));
       final secondaryButtons = find.descendant(
         of: secondaryControls,
         matching: find.byType(IconButton),
@@ -15499,7 +15509,7 @@ void main() {
   testWidgets(
     'secondary controls has 6 evenly spaced buttons and navigates to work detail',
     (tester) async {
-      await _pumpSubtitleDetail(
+      final harness = await _pumpSubtitleDetail(
         tester: tester,
         subtitleTrack: SubtitleTrack(sourcePath: 'empty.srt', cues: const []),
         initialPosition: Duration.zero,
@@ -15522,11 +15532,19 @@ void main() {
       final loopRect = tester.getRect(loopButton);
       final detailRect = tester.getRect(workDetailButton);
 
-      expect(capsuleRect.size, const Size(282, 46));
-      expect(loopRect.width, 46.0);
-      expect(loopRect.height, 40.0);
-      expect(detailRect.width, 46.0);
-      expect(detailRect.height, 40.0);
+      final prevRect = tester.getRect(
+        find.byTooltip(harness.fixture.languageProvider.tr('previous_track')),
+      );
+      final nextRect = tester.getRect(
+        find.byTooltip(harness.fixture.languageProvider.tr('next_track')),
+      );
+      expect(capsuleRect.height, 46.0);
+      expect(capsuleRect.left, closeTo(prevRect.left, 0.5));
+      expect(capsuleRect.right, closeTo(nextRect.right, 0.5));
+      expect(loopRect.width, closeTo(46.0, 0.01));
+      expect(loopRect.height, closeTo(40.0, 0.01));
+      expect(detailRect.width, closeTo(46.0, 0.01));
+      expect(detailRect.height, closeTo(40.0, 0.01));
 
       // End buttons share semicircle centers (23px from left/right, centered
       // vertically) with 3px concentric inset from the 46px outer capsule.
@@ -15539,11 +15557,15 @@ void main() {
         matching: find.byType(IconButton),
       );
       expect(buttons, findsNWidgets(6));
+      final expectedGap =
+          tester.getRect(buttons.at(1)).left -
+          tester.getRect(buttons.at(0)).right;
+      expect(expectedGap, greaterThanOrEqualTo(0));
       for (var index = 1; index < 6; index++) {
         expect(
           tester.getRect(buttons.at(index)).left -
               tester.getRect(buttons.at(index - 1)).right,
-          closeTo(0, 0.5),
+          closeTo(expectedGap, 0.5),
         );
       }
 

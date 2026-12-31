@@ -382,6 +382,10 @@ void main() {
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       _setDetailViewport(tester);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        tester.view.devicePixelRatio = 3;
+        tester.view.physicalSize = const Size(1080, 2310);
+      }
 
       late final AppRuntimeWidgetTestFixture fixture;
       final cache = CoverArtworkCacheService(
@@ -441,16 +445,26 @@ void main() {
       await pumpUntilFound(tester, decodedImageAt(ownCover));
       expect(_byKey('session_video_surface'), findsOneWidget);
       final coverRect = tester.getRect(cover);
+      expect(coverRect.width / coverRect.height, closeTo(4 / 3, 0.01));
       final filename = tester.getRect(find.byKey(ValueKey('title_marquee_${session.id}')));
       if (defaultTargetPlatform == TargetPlatform.android) {
-        // Portrait inline video places title & credits outside the video frame
-        // so the dark heading gradient never obscures video playback.
-        expect(coverRect.contains(filename.topLeft), isFalse);
+        expect(coverRect.contains(filename.topLeft), isTrue);
+        expect(filename.top, greaterThan(coverRect.center.dy));
+        expect(
+          filename.left - coverRect.left,
+          closeTo(coverRect.right - filename.right, 1),
+        );
+        final credits = tester.getRect(
+          find.byKey(ValueKey('session_detail_credits_${session.id}')),
+        );
+        expect(credits.left, filename.left);
+        expect(credits.right, filename.right);
+        expect(credits.top, greaterThan(filename.bottom));
+        expect(credits.bottom, lessThan(coverRect.bottom));
         for (final credit in ['Video Circle', 'Video Voice']) {
-          final creditRect = tester.getRect(find.text(credit));
-          expect(creditRect.top, greaterThan(filename.bottom));
-          expect(coverRect.contains(creditRect.bottomRight), isFalse);
+          expect(credits.overlaps(tester.getRect(find.text(credit))), isTrue);
         }
+        expect(_byKey('session_video_tap_target').hitTestable(), findsOneWidget);
       } else {
         expect(filename.left, greaterThan(coverRect.right));
         expect(coverRect.contains(filename.topLeft), isFalse);
@@ -469,6 +483,11 @@ void main() {
       expect(imageAt(folderCover), findsOneWidget);
       expect(imageAt(ownCover), findsNothing);
       expect(tester.getRect(cover), coverRect);
+      if (defaultTargetPlatform == TargetPlatform.android) {
+        tester.view.physicalSize = const Size(960, 2130);
+        await tester.pumpAndSettle();
+        expect(_byKey('session_video_tap_target').hitTestable(), findsOneWidget);
+      }
       expect(tester.takeException(), isNull);
     },
     variant: kBothPlatforms,

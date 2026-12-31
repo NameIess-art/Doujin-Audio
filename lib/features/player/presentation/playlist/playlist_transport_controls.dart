@@ -36,6 +36,45 @@ const double playbackSecondaryControlsWidth = 282;
 // button and 3px concentric insets yield a 46x286px vertical capsule.
 const double playbackSecondaryControlsVerticalHeight = 286;
 
+({
+  double skipIconSize,
+  double sideButtonSize,
+  double playIconSize,
+  double playButtonSize,
+  double outerInset,
+})
+_portraitPrimaryTransportMetrics(double availableWidth) {
+  final double skipIconSize;
+  final double sideButtonSize;
+  final double playIconSize;
+  final double playButtonSize;
+  if (availableWidth < 280) {
+    final scale = (availableWidth / 280.0).clamp(0.65, 1.0);
+    skipIconSize = 27.0 * scale;
+    sideButtonSize = 46.0 * scale;
+    playIconSize = 46.0 * scale;
+    playButtonSize = 68.0 * scale;
+  } else {
+    final compact = availableWidth < 400;
+    skipIconSize = compact ? 27.0 : 30.0;
+    sideButtonSize = compact ? 46.0 : 50.0;
+    playIconSize = compact ? 46.0 : 54.0;
+    playButtonSize = compact ? 68.0 : 74.0;
+  }
+  final buttonsWidth = sideButtonSize * 4 + playButtonSize;
+  // Matches MainAxisAlignment.spaceEvenly across 5 transport buttons (6 gaps).
+  final outerInset = availableWidth <= 0
+      ? 0.0
+      : max(0.0, (availableWidth - buttonsWidth) / 6);
+  return (
+    skipIconSize: skipIconSize,
+    sideButtonSize: sideButtonSize,
+    playIconSize: playIconSize,
+    playButtonSize: playButtonSize,
+    outerInset: outerInset,
+  );
+}
+
 class TransportPlaybackControlPanel extends StatelessWidget {
   static const _portraitSecondaryTopPadding = 8.0;
   static const portraitHeight =
@@ -351,8 +390,6 @@ class _PrimaryPlaybackControlsState
       height: rowHeight,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 400;
-
           final double skipIconSize;
           final double sideButtonSize;
           final double playIconSize;
@@ -390,17 +427,14 @@ class _PrimaryPlaybackControlsState
                 : tight
                 ? 36.0
                 : 42.0;
-          } else if (constraints.maxWidth < 280) {
-            final scale = (constraints.maxWidth / 280.0).clamp(0.65, 1.0);
-            skipIconSize = 27.0 * scale;
-            sideButtonSize = 46.0 * scale;
-            playIconSize = 46.0 * scale;
-            playButtonSize = 68.0 * scale;
           } else {
-            skipIconSize = compact ? 27.0 : 30.0;
-            sideButtonSize = compact ? 46.0 : 50.0;
-            playIconSize = compact ? 46.0 : 54.0;
-            playButtonSize = compact ? 68.0 : 74.0;
+            final metrics = _portraitPrimaryTransportMetrics(
+              constraints.maxWidth,
+            );
+            skipIconSize = metrics.skipIconSize;
+            sideButtonSize = metrics.sideButtonSize;
+            playIconSize = metrics.playIconSize;
+            playButtonSize = metrics.playButtonSize;
           }
           final sideBox = BoxConstraints.tightFor(
             width: sideButtonSize,
@@ -916,7 +950,7 @@ class _PlaybackSecondaryControlsState
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
-                mainAxisAlignment: MainAxisAlignment.center,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
                 children: [
                   for (final button in buttons)
                     _buildSecondaryControlSlot(context, button),
@@ -928,61 +962,77 @@ class _PlaybackSecondaryControlsState
       );
     }
 
-    final capsule = PlaybackSecondaryControlSurface(
-      axis: axis,
-      transitionActive: widget.transitionActive,
-      child: AppInteractionEffects.of(context).buildControlPanelTransition(
-        _volumeMode
-            ? SizedBox(
-                key: const ValueKey('secondary_volume_mode'),
-                height: axis == Axis.vertical
-                    ? playbackSecondaryControlsVerticalHeight
-                    : null,
-                child: SessionVolumeControls(
-                  session: widget.session,
-                  playback: widget.playback,
-                  volumePreview: _volumePreview,
-                  axis: axis,
-                  tooltipBuilder: tooltipBuilder,
-                  onBack: () => setState(() => _volumeMode = false),
-                ),
-              )
-            : buildButtonsBar(),
-        disableAnimations: MediaQuery.disableAnimationsOf(context),
-      ),
-    );
-
-    if (axis == Axis.vertical) {
-      return SizedBox(
-        key: const ValueKey('playback_secondary_controls'),
-        width: PlaybackSecondaryControlSurface.height,
-        child: MouseRegion(
-          onEnter: _keepVerticalBarOpen,
-          onExit: _scheduleVerticalBarCollapse,
-          child: ScrollConfiguration(
-            behavior: ScrollConfiguration.of(
-              context,
-            ).copyWith(scrollbars: false),
-            child: capsule,
+    final capsule = LayoutBuilder(
+      builder: (context, constraints) {
+        final inset =
+            axis == Axis.horizontal && constraints.maxWidth.isFinite
+            ? _portraitPrimaryTransportMetrics(constraints.maxWidth).outerInset
+            : 0.0;
+        final targetWidth =
+            axis == Axis.horizontal && constraints.maxWidth.isFinite
+            ? max(0.0, constraints.maxWidth - inset * 2)
+            : playbackSecondaryControlsWidth;
+        final innerWidth = max(0.0, targetWidth - 6);
+        final slotGap = axis == Axis.horizontal
+            ? max(0.0, (innerWidth - 6 * playbackSecondaryControlButtonWidth) / 5)
+            : 0.0;
+        final surface = PlaybackSecondaryControlSurface(
+          axis: axis,
+          transitionActive: widget.transitionActive,
+          child: AppInteractionEffects.of(context).buildControlPanelTransition(
+            _volumeMode
+                ? SizedBox(
+                    key: const ValueKey('secondary_volume_mode'),
+                    height: axis == Axis.vertical
+                        ? playbackSecondaryControlsVerticalHeight
+                        : null,
+                    child: SessionVolumeControls(
+                      session: widget.session,
+                      playback: widget.playback,
+                      volumePreview: _volumePreview,
+                      axis: axis,
+                      slotGap: slotGap,
+                      tooltipBuilder: tooltipBuilder,
+                      onBack: () => setState(() => _volumeMode = false),
+                    ),
+                  )
+                : buildButtonsBar(),
+            disableAnimations: MediaQuery.disableAnimationsOf(context),
           ),
-        ),
-      );
-    }
+        );
 
-    return Padding(
-      padding: const EdgeInsets.only(
-        top: TransportPlaybackControlPanel._portraitSecondaryTopPadding,
-        left: 4,
-        right: 4,
-      ),
-      child: ConstrainedBox(
-        key: const ValueKey('playback_secondary_controls'),
-        constraints: const BoxConstraints(
-          maxWidth: playbackSecondaryControlsWidth,
-        ),
-        child: capsule,
-      ),
+        if (axis == Axis.vertical) {
+          return SizedBox(
+            key: const ValueKey('playback_secondary_controls'),
+            width: PlaybackSecondaryControlSurface.height,
+            child: MouseRegion(
+              onEnter: _keepVerticalBarOpen,
+              onExit: _scheduleVerticalBarCollapse,
+              child: ScrollConfiguration(
+                behavior: ScrollConfiguration.of(
+                  context,
+                ).copyWith(scrollbars: false),
+                child: surface,
+              ),
+            ),
+          );
+        }
+
+        return Padding(
+          padding: EdgeInsets.only(
+            top: TransportPlaybackControlPanel._portraitSecondaryTopPadding,
+            left: inset,
+            right: inset,
+          ),
+          child: SizedBox(
+            key: const ValueKey('playback_secondary_controls'),
+            width: targetWidth,
+            child: surface,
+          ),
+        );
+      },
     );
+    return capsule;
   }
 }
 
@@ -1051,6 +1101,7 @@ class SessionVolumeControls extends ConsumerStatefulWidget {
     required this.playback,
     required this.volumePreview,
     this.axis = Axis.horizontal,
+    this.slotGap = 0,
     this.tooltipBuilder,
     this.onBack,
     this.onInteractionStart,
@@ -1062,6 +1113,7 @@ class SessionVolumeControls extends ConsumerStatefulWidget {
   final PlaybackFacade playback;
   final ValueNotifier<double?> volumePreview;
   final Axis axis;
+  final double slotGap;
   final Widget Function(String message, Widget button)? tooltipBuilder;
   final VoidCallback? onBack;
   final VoidCallback? onInteractionStart;
@@ -1369,7 +1421,14 @@ class _SessionVolumeControlsState extends ConsumerState<SessionVolumeControls> {
                 )
               : Flex(
                   direction: Axis.horizontal,
-                  children: [?backSlot, muteSlot, slider, percentButton],
+                  children: [
+                    ?backSlot,
+                    if (backSlot != null && widget.slotGap > 0)
+                      SizedBox(width: widget.slotGap),
+                    muteSlot,
+                    slider,
+                    percentButton,
+                  ],
                 ),
         );
       },

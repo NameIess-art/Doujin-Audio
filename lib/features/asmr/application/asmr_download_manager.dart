@@ -101,6 +101,7 @@ class AsmrDownloadManager {
   late final AsmrDownloadTaskStore _store;
   final StreamController<AsmrDownloadTaskSnapshot> _completedTasksController =
       StreamController<AsmrDownloadTaskSnapshot>.broadcast();
+  final _deletedDownloads = StreamController<void>.broadcast();
   // The default Dart set preserves enqueue order and ignores duplicate IDs.
   final _queue = <String>{};
   final Set<String> _startingTasks = {};
@@ -147,6 +148,7 @@ class AsmrDownloadManager {
       _store.taskStream(workId);
   Stream<AsmrDownloadButtonViewState> get buttonViewStateStream =>
       _store.buttonViewStateStream;
+  Stream<void> get deletedDownloads => _deletedDownloads.stream;
   Stream<AsmrDownloadTaskSnapshot> get completedTasks =>
       _completedTasksController.stream;
 
@@ -301,7 +303,7 @@ class AsmrDownloadManager {
               wasActive ||
               task.status == AsmrDownloadTaskStatus.failed ||
               task.status == AsmrDownloadTaskStatus.paused),
-      pruneEmptyDirectories: false,
+      explicitDeletion: false,
     );
   }
 
@@ -346,7 +348,8 @@ class AsmrDownloadManager {
       await pauseTask(workId);
       final task = _store[workId];
       if (task == null || _disposed || _shutdownFuture != null) return;
-      await _finishTaskRemoval(task, deleteDownloaded: true);
+      await _finishTaskRemoval(task, deleteDownloaded: true, explicitDeletion: true);
+      _deletedDownloads.add(null);
     } finally {
       _startingTasks.remove(workId);
     }
@@ -355,14 +358,14 @@ class AsmrDownloadManager {
   Future<void> _finishTaskRemoval(
     AsmrDownloadTaskSnapshot task, {
     required bool deleteDownloaded,
-    bool pruneEmptyDirectories = true,
+    required bool explicitDeletion,
   }) async {
     final workId = task.work.workKey;
     try {
       if (deleteDownloaded) {
         await _outputs.deleteTaskDownloadedFiles(
           task,
-          pruneEmptyDirectories: pruneEmptyDirectories,
+          explicitDeletion: explicitDeletion,
         );
       }
       await _discardTaskStaging(task);
@@ -913,6 +916,7 @@ class AsmrDownloadManager {
     } finally {
       _disposed = true;
       unawaited(_completedTasksController.close());
+      unawaited(_deletedDownloads.close());
     }
   }
 

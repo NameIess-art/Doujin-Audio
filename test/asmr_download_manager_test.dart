@@ -2404,6 +2404,98 @@ void main() {
     );
   });
 
+  for (final scenario in [
+    'missing cover',
+    'binary cover',
+    'denied cover',
+    'invalid cover',
+    'overwrite',
+    'edited overwrite',
+    'missing audio',
+  ]) {
+    test('LAN to Android SAF handles $scenario and durable cleanup', () async {
+      const root = 'content://com.android.externalstorage.documents/tree/primary%3AMusic';
+      const target = '$root::Work/Track.mp3';
+      final temp = await Directory.systemTemp.createTemp('lan_saf_');
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      final image = await File('assets/icons/app_mark_light.png').readAsBytes();
+      server.listen((request) async {
+        final cover = request.uri.path.startsWith('/api/v1/covers/');
+        if (cover && scenario == 'denied cover') {
+          request.response.statusCode = HttpStatus.forbidden;
+        } else if (scenario == (cover ? 'missing cover' : 'missing audio')) {
+          request.response.statusCode = HttpStatus.notFound;
+        } else {
+          request.response.headers.contentType = ContentType.binary;
+          request.response.add(
+            cover && scenario != 'invalid cover' ? image : [1, 2, 3],
+          );
+        }
+        await request.response.close();
+      });
+      final gateway = _StatefulSafGateway();
+      if (scenario.endsWith('overwrite')) gateway.existingPaths.add(target);
+      String? payload;
+      AsmrDownloadManager create() => AsmrDownloadManager(
+        fileCacheGateway: gateway,
+        stagingDirectoryProvider: () async => temp,
+        persistenceWriter: (value) async => payload = value,
+        persistenceReader: () async => payload,
+      );
+      final manager = create();
+      final restored = create();
+      addTearDown(() async {
+        await manager.shutdown();
+        await restored.shutdown();
+        await server.close(force: true);
+        await temp.delete(recursive: true);
+      });
+      final work = AsmrWork.fromJson({
+        ..._work(mainCoverUrl: scenario.endsWith('cover')
+            ? _url(server, 'api/v1/covers/abc?v=1') : '').toJson(),
+        'sourceType': 'remote-source',
+      });
+      await manager.startDownload(
+        work: work,
+        selectedRoots: [
+          _file(downloadUrl: _url(server, 'api/v1/stream/abc/Track.mp3'), size: 3),
+        ],
+        destinationRoot: root,
+        conflictPolicy: AsmrDownloadConflictPolicy.overwrite,
+        customWorkFolderName: 'Work',
+        saveMetadata: false,
+        automaticFileRetryCount: 0,
+      );
+      if (scenario == 'missing audio') {
+        await _waitForFailure(manager);
+        expect(manager.getTask(work.workKey)!.failedFilePaths, {'Track.mp3'});
+        return;
+      }
+      if (scenario == 'denied cover' || scenario == 'invalid cover') {
+        await _waitForFailure(manager);
+        expect(manager.getTask(work.workKey)!.failedFilePaths, {'cover/cover.cover'});
+      } else {
+        await _waitForTaskStatus(manager, 1, AsmrDownloadTaskStatus.completed);
+      }
+      expect(gateway.documents[target], [1, 2, 3]);
+      if (scenario == 'binary cover') {
+        expect(gateway.documents['$root::Work/cover/cover.png'], image);
+      }
+      await manager.shutdown();
+      await restored.initialize();
+      if (scenario == 'edited overwrite') {
+        gateway.documents[target] = Uint8List.fromList([3, 2, 1]);
+      }
+      await restored.deleteTask(work.workKey);
+      if (scenario == 'edited overwrite') {
+        expect(gateway.existingPaths, {target});
+      } else {
+        expect(gateway.existingPaths, isEmpty);
+      }
+      expect(restored.getTask(work.workKey), isNull);
+    });
+  }
+
   test('saves a cover through an Android SAF destination', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     unawaited(

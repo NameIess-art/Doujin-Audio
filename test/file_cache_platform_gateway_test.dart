@@ -119,6 +119,28 @@ void main() {
   );
 
   test(
+    'archive cleanup uses the actual document URI and unsigned CRC',
+    () async {
+      const uri = 'content://test/tree/root/document/child';
+      mockSuccess({'name': 'actual', 'uri': uri});
+      final entry = await gateway.createArchiveEntry(
+        parent: 'content://test/tree/root',
+        root: true,
+        name: 'requested',
+      );
+      expect(entry, (name: 'actual', uri: uri));
+      expect(calls.single.method, FileCacheMethod.createArchiveEntry);
+      mockSuccess(true);
+      expect(await gateway.rollbackArchiveEntry(uri, 0xffffffff), isTrue);
+      expect(calls.last.arguments, {
+        'uri': uri,
+        'directory': false,
+        'crc': 0xffffffff,
+      });
+    },
+  );
+
+  test(
     'ensureFolderPath returns the actual provider directory names',
     () async {
       mockSuccess('作品.../音声 (1)');

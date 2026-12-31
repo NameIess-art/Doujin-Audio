@@ -12,6 +12,7 @@ import 'package:path_provider/path_provider.dart';
 import 'cover_image_format.dart';
 
 enum _Source {
+  verified('verified/'),
   bangumi(''),
   vtuber('vtuber2/'),
   iikoe('iikoe/'),
@@ -21,12 +22,62 @@ enum _Source {
   final String prefix;
 }
 
+/// Stable ASMR.ONE IDs from /api/vas/. Public profile URLs are stable,
+/// while the CDNs may rotate their signed image URLs.
+enum VerifiedVoiceProfile {
+  hazuki('cf5e9d1f-9256-503c-9516-dc8b08304a9a', '葉月'),
+  anri('f73d64c2-e840-51ce-b36d-c41d29d8b536', '安里'),
+  uzulim('0e2e8931-b076-5a3d-9d85-23ee413e5d80', '兎月りりむ。');
+
+  const VerifiedVoiceProfile(this.id, this.name);
+  final String id;
+  final String name;
+
+  static final _byId = {for (final profile in values) profile.id: profile};
+  static final _byName = {for (final profile in values) profile.name: profile};
+
+  // Eara's popular-voice suggestions carry only the display name. Never
+  // substitute a name match when a different ASMR.ONE ID is supplied.
+  static VerifiedVoiceProfile? resolve(String name, String? asmrOneId) =>
+      asmrOneId == null
+      ? _byName[name.trim()]
+      : _byId[asmrOneId.trim().toLowerCase()];
+
+  Uri get page => this == uzulim
+      ? Uri.https('www.youtube.com', '/channel/UCIyS_Ohh2r1_cBnyo_Zkg7w')
+      : Uri.https('bedtimestoryasmr.com', '/');
+
+  Uri? portrait(String html, {bool alternate = false}) {
+    if (this == uzulim) {
+      final meta = RegExp(
+        r'<meta property="og:image" content="(https://yt3\.googleusercontent\.com/[^"]+)"',
+      );
+      final url = meta.firstMatch(html)?[1];
+      if (url == null) return null;
+      return Uri.tryParse(url.replaceFirst(RegExp(r'=s\d+-c-'), '=s100-c-'));
+    }
+    final tag = RegExp(
+      '<img alt="被談聲聆 $name 配音 網配 聲演 演員"[^>]*>',
+    ).firstMatch(html)?[0];
+    if (tag == null) return null;
+    final urls = RegExp(
+      r'https://img\.portaly\.cc/[^\s"]+/rs:fill:(64|96|128)/[^\s"]+',
+    ).allMatches(tag);
+    final sizes = {for (final match in urls) match[1]: match[0]!};
+    final url = alternate
+        ? sizes['128'] ?? sizes['64'] ?? sizes['96']
+        : sizes['96'] ?? sizes['128'] ?? sizes['64'];
+    return url == null ? null : Uri.tryParse(url);
+  }
+}
+
 String _normalizeVoiceActorName(String value) => value.trim().toLowerCase();
 
 /// A missing image is a confirmed miss. Transport failures are never cached.
 class VoiceAvatarService {
   VoiceAvatarService({
     this.fetch,
+    this.fetchVerified,
     Future<Uint8List?> Function(String)? fetchVtuber,
     this.directory = getTemporaryDirectory,
   }) : _fetchVtuber = fetchVtuber;
@@ -34,8 +85,10 @@ class VoiceAvatarService {
   final Future<Uint8List?> Function(String)? _fetchVtuber;
 
   final Future<Uint8List?> Function(String)? fetch;
+  final Future<Uint8List?> Function(String)? fetchVerified;
   final Future<Directory> Function() directory;
   Future<Directory>? _root;
+  final _profilePages = <Uri, Future<String>>{};
   final _pending = <String, Future<Uint8List?>>{};
   final _waiting = Queue<Completer<void>>();
   int _active = 0;
@@ -48,15 +101,38 @@ class VoiceAvatarService {
     Iterable<String> aliases, {
     bool Function()? canFetch,
     bool cacheOnly = false,
+    String? asmrOneId,
   }) async {
+    final profile = VerifiedVoiceProfile.resolve(name, asmrOneId);
+    // Keep verified identities separate from both positive and negative
+    // name caches, including those left behind by older app versions.
+    if (profile != null) {
+      return _lookupSources(
+        {profile.id: profile.id},
+        const [_Source.verified],
+        cacheOnly,
+        canFetch,
+      );
+    }
     final names = <String, String>{};
     for (final candidate in [name, ...aliases]) {
       final key = _normalizeVoiceActorName(candidate);
       if (key.isNotEmpty) names.putIfAbsent(key, candidate.trim);
     }
-    final sources = fetch == null
-        ? _Source.values
-        : [_Source.bangumi, if (_fetchVtuber != null) _Source.vtuber];
+    final sources = [
+      _Source.bangumi,
+      if (fetch == null || _fetchVtuber != null) _Source.vtuber,
+      if (fetch == null) ...[_Source.iikoe, _Source.twitcast],
+    ];
+    return _lookupSources(names, sources, cacheOnly, canFetch);
+  }
+
+  Future<Uint8List?> _lookupSources(
+    Map<String, String> names,
+    List<_Source> sources,
+    bool cacheOnly,
+    bool Function()? canFetch,
+  ) async {
     // Check every cache before starting network work. A fresh fallback
     // should survive an expired miss or a temporarily unreachable primary.
     final missing = <(File, String, _Source)>[];
@@ -68,10 +144,16 @@ class VoiceAvatarService {
           final stat = await file.stat();
           if (stat.type == FileSystemEntityType.file && stat.size > 0) {
             final age = DateTime.now().difference(stat.modified);
-            if (stat.size == 1 && age < const Duration(days: 1)) continue;
+            if (stat.size == 1 &&
+                source != _Source.verified &&
+                age < const Duration(days: 1)) {
+              continue;
+            }
             if (stat.size > 1 && age < const Duration(days: 30)) {
               final bytes = await file.readAsBytes();
-              if (detectCoverMimeType('', bytes) != null) return bytes;
+              if (detectCoverMimeType('', bytes) != null) {
+                return bytes;
+              }
             }
           }
           if (!cacheOnly) missing.add((file, entry.value, source));
@@ -131,13 +213,34 @@ class VoiceAvatarService {
     try {
       if (canFetch?.call() == false) return null;
       final override = switch (source) {
+        _Source.verified => fetchVerified,
         _Source.bangumi => fetch,
         _Source.vtuber => _fetchVtuber,
         _ => null,
       };
-      final bytes =
-          await (override?.call(name) ??
-              _fetch(name, source: source, canFetch: canFetch));
+      Future<Uint8List?> request({bool alternate = false}) =>
+          override?.call(name) ??
+          _fetch(
+            name,
+            source: source,
+            canFetch: canFetch,
+            alternate: alternate,
+          );
+      Uint8List? bytes;
+      try {
+        bytes = await request();
+      } on Exception {
+        if (source != _Source.verified) rethrow;
+      }
+      // Verified profiles have a known portrait. A failed CDN response
+      // must not turn into a day-long negative name cache.
+      if (source == _Source.verified && bytes == null) {
+        if (canFetch?.call() == false) return null;
+        await Future<void>.delayed(const Duration(milliseconds: 300));
+        if (canFetch?.call() == false) return null;
+        bytes = await request(alternate: true);
+        if (bytes == null) return null;
+      }
       try {
         await file.parent.create(recursive: true);
         final temp = File('${file.path}.$pid.tmp');
@@ -388,21 +491,25 @@ class VoiceAvatarService {
     }
   }
 
-  static Future<Uint8List?> _fetch(
+  Future<Uint8List?> _fetch(
     String name, {
     required _Source source,
+    required bool alternate,
     bool Function()? canFetch,
   }) async {
     final client = HttpClient()
       ..userAgent = 'DoujinAudio/0.41.0 (voice actor avatars)';
-    Future<Uint8List> read(HttpClientRequest request) async {
+    Future<Uint8List> read(
+      HttpClientRequest request, {
+      int limit = 1024 * 1024,
+    }) async {
       final response = await request.close();
       if (response.statusCode != HttpStatus.ok) {
         throw HttpException('HTTP ${response.statusCode}');
       }
       final bytes = BytesBuilder(copy: false);
       await for (final chunk in response) {
-        if (bytes.length + chunk.length > 1024 * 1024) {
+        if (bytes.length + chunk.length > limit) {
           throw const FormatException('Oversized avatar response');
         }
         bytes.add(chunk);
@@ -411,6 +518,22 @@ class VoiceAvatarService {
     }
 
     Future<Uri?> lookup() async {
+      if (source == _Source.verified) {
+        final profile = VerifiedVoiceProfile._byId[name]!;
+        final page = profile.page;
+        final html = await _profilePages.putIfAbsent(page, () async {
+          try {
+            final request = await client.getUrl(page);
+            request.followRedirects = false;
+            return utf8.decode(await read(request, limit: 3 * 1024 * 1024));
+          } finally {
+            unawaited(_profilePages.remove(page));
+          }
+        });
+        final uri = profile.portrait(html, alternate: alternate);
+        if (uri == null) throw const FormatException('Missing profile image');
+        return uri;
+      }
       if (source != _Source.bangumi) {
         final (url, parse) = switch (source) {
           _Source.iikoe => (
@@ -432,6 +555,7 @@ class VoiceAvatarService {
             Uri.https('www.vtuberranking.com', '/channel', {'word': name}),
             matchVtuber,
           ),
+          _Source.verified ||
           _Source.bangumi => throw StateError('Expected a profile directory'),
         };
         final request = await client.getUrl(url);

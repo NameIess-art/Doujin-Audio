@@ -100,6 +100,7 @@ abstract final class PathMatcher {
   }
 
   static bool equalsNormalized(String first, String second) {
+    if (first == second) return true;
     if (isRemoteUri(first) || isRemoteUri(second)) {
       return normalize(first) == normalize(second);
     }

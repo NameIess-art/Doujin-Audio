@@ -11,6 +11,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
+import '../../../core/media/cover_image_format.dart';
 import '../../../core/media/cross_platform_media_identity.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/music_track.dart';
@@ -1847,49 +1848,57 @@ class RemoteLibraryController extends ChangeNotifier {
 
     Uint8List? downloadedCoverBytes;
     var coverExt = 'jpg';
-    if (saveCover &&
-        metadata.coverUrl != null &&
-        metadata.coverUrl!.trim().isNotEmpty) {
-      final fetched = await _tryDownloadCoverBytes(metadata.coverUrl!.trim());
-      if (fetched != null) {
-        downloadedCoverBytes = fetched.bytes;
-        coverExt = fetched.extension;
-      } else if (source.isLan && !source.allowEdit) {
-        throw const HttpException('cover_download_failed');
+    if (saveCover) {
+      final url = metadata.coverUrl?.trim() ?? '';
+      final fetched = url.isEmpty ? null : await _tryDownloadCoverBytes(url);
+      if (fetched == null) throw const HttpException('cover_download_failed');
+      downloadedCoverBytes = fetched;
+      if (source.isLan) {
+        final mime = await validatedRemoteCoverMime(fetched);
+        if (mime == null) throw const HttpException('cover_download_failed');
+        coverExt = extensionForCoverMimeType(mime);
       }
     }
 
-    final updatedWork = source.isLan
-        ? await _sendLanWorkMutation(source, work, 'PUT', 'detail', {
-            if (newFolderName != null && newFolderName.trim().isNotEmpty)
-              'newFolderName': newFolderName.trim(),
-            'rjCode': metadata.rjCode.trim(),
-            'title': metadata.workTitle.trim(),
-            'circleName': metadata.circleName.trim(),
-            'voiceActors': AudioDetail.normalizeList(metadata.voiceActors),
-            'tags': AudioDetail.normalizeList(metadata.tags),
-            'releaseDateMs': metadata.releaseDate?.millisecondsSinceEpoch,
-            'durationMs': metadata.duration?.inMilliseconds,
-            if (metadata.salesCount != null) 'salesCount': metadata.salesCount,
-            'rating': metadata.rating,
-            'preserveDuration': preserveDuration,
-            if (downloadedCoverBytes != null) ...<String, Object?>{
-              'coverBytesBase64': base64Encode(downloadedCoverBytes),
-              'coverExtension': coverExt,
-            },
-          })
-        : await _withWebDavClient(
-            source,
-            (client) => _webDavAdapter.saveWorkDetail(
-              work: work,
-              client: client,
-              metadata: metadata,
-              newFolderName: newFolderName,
-              coverBytes: downloadedCoverBytes,
-              coverExtension: coverExt,
-              preserveDuration: preserveDuration,
-            ),
-          );
+    late final RemoteLibraryWork updatedWork;
+    try {
+      updatedWork = source.isLan
+          ? await _sendLanWorkMutation(source, work, 'PUT', 'detail', {
+              if (newFolderName != null && newFolderName.trim().isNotEmpty)
+                'newFolderName': newFolderName.trim(),
+              'rjCode': metadata.rjCode.trim(),
+              'title': metadata.workTitle.trim(),
+              'circleName': metadata.circleName.trim(),
+              'voiceActors': AudioDetail.normalizeList(metadata.voiceActors),
+              'tags': AudioDetail.normalizeList(metadata.tags),
+              'releaseDateMs': metadata.releaseDate?.millisecondsSinceEpoch,
+              'durationMs': metadata.duration?.inMilliseconds,
+              if (metadata.salesCount != null)
+                'salesCount': metadata.salesCount,
+              'rating': metadata.rating,
+              'preserveDuration': preserveDuration,
+              if (downloadedCoverBytes != null) ...<String, Object?>{
+                'coverBytesBase64': base64Encode(downloadedCoverBytes),
+                'coverExtension': coverExt,
+              },
+            })
+          : await _withWebDavClient(
+              source,
+              (client) => _webDavAdapter.saveWorkDetail(
+                work: work,
+                client: client,
+                metadata: metadata,
+                newFolderName: newFolderName,
+                coverBytes: downloadedCoverBytes,
+                preserveDuration: preserveDuration,
+              ),
+            );
+    } catch (_) {
+      if (newFolderName?.trim().isNotEmpty == true) {
+        await _refreshAfterFailedRename(source.id);
+      }
+      rethrow;
+    }
 
     if (await _replaceCachedWork(work, updatedWork)) {
       await _mirrorWorkToSyncLedger(
@@ -1936,6 +1945,21 @@ class RemoteLibraryController extends ChangeNotifier {
     return updatedWork;
   }
 
+  Future<void> _refreshAfterFailedRename(String sourceId) async {
+    if (_disposed) return;
+    _webDavSidecars.remove(sourceId);
+    unawaited(_inFlightRefreshes.remove(sourceId));
+    try {
+      await refreshSource(sourceId);
+    } catch (error, stack) {
+      AppLogService.warning(
+        'remote_rename_refresh_failed',
+        error: error,
+        stackTrace: stack,
+      );
+    }
+  }
+
   Future<void> renameWorkEntry(
     RemoteLibraryWork work, {
     required String relativePath,
@@ -1945,34 +1969,44 @@ class RemoteLibraryController extends ChangeNotifier {
   }) async {
     final source = await _requireEditableSource(work.sourceId);
 
-    if (source.isLan) {
-      await _sendLanJson(
-        source,
-        'POST',
-        _resolveLanPath(
-          Uri.parse(source.baseUrl),
-          '/api/v1/works/${Uri.encodeComponent(work.workId)}/entry-rename',
-        ),
-        <String, Object?>{
-          'relativePath': relativePath,
-          'newName': newName.trim(),
-          'isDirectory': isDirectory,
-          'isMedia': isMedia,
-        },
-      );
-    } else {
-      await _withWebDavClient(
-        source,
-        (client) => _webDavAdapter.renameWorkEntry(
-          work: work,
-          client: client,
-          relativePath: relativePath,
-          newName: newName,
-          isDirectory: isDirectory,
-        ),
-      );
+    try {
+      if (source.isLan) {
+        await _sendLanJson(
+          source,
+          'POST',
+          _resolveLanPath(
+            Uri.parse(source.baseUrl),
+            '/api/v1/works/${Uri.encodeComponent(work.workId)}/entry-rename',
+          ),
+          <String, Object?>{
+            'relativePath': relativePath,
+            'newName': newName.trim(),
+            'isDirectory': isDirectory,
+            'isMedia': isMedia,
+          },
+        );
+      } else {
+        final updated = await _withWebDavClient(
+          source,
+          (client) => _webDavAdapter.renameWorkEntry(
+            work: work,
+            client: client,
+            relativePath: relativePath,
+            newName: newName,
+            isDirectory: isDirectory,
+          ),
+        );
+        if (work.coverUrl != updated.coverUrl ||
+            work.detailUpdatedAtMs != updated.detailUpdatedAtMs) {
+          await _replaceCachedWork(work, updated);
+        }
+      }
+    } catch (_) {
+      await _refreshAfterFailedRename(source.id);
+      rethrow;
+    } finally {
+      _workDirectories.remove(work.uniqueKey)?.close();
     }
-    _workDirectories.remove(work.uniqueKey)?.close();
   }
 
   Future<RemoteLibraryWork> setWorkCoverFromEntry(
@@ -2978,7 +3012,7 @@ class RemoteLibraryController extends ChangeNotifier {
     );
   }
 
-  Future<({Uint8List bytes, String extension})?> _tryDownloadCoverBytes(
+  Future<Uint8List?> _tryDownloadCoverBytes(
     String coverUrl,
   ) async {
     final uri = Uri.tryParse(coverUrl);
@@ -3000,14 +3034,7 @@ class RemoteLibraryController extends ChangeNotifier {
         if (total > maxBytes) return null;
         builder.add(chunk);
       }
-      final rawExt = path.posix
-          .extension(uri.path)
-          .replaceFirst('.', '')
-          .toLowerCase();
-      final ext = const {'jpg', 'jpeg', 'png', 'webp'}.contains(rawExt)
-          ? rawExt
-          : 'jpg';
-      return (bytes: builder.takeBytes(), extension: ext);
+      return builder.takeBytes();
     } on Object {
       return null;
     } finally {

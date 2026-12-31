@@ -1,6 +1,6 @@
 part of 'timer_facade.dart';
 
-enum NativeTimerRuntimeLoadResult { loaded, empty, completed, stale, failed }
+enum NativeTimerRuntimeLoadResult { loaded, empty, stale, failed }
 
 extension TimerPersistenceExtension on TimerFacade {
   static const _settingsKey = 'timer_settings_v1';
@@ -53,14 +53,27 @@ extension TimerPersistenceExtension on TimerFacade {
   }
 
   Future<void> loadRuntimeFromSystem() async {
-    if (await _loadNativeRuntime() == NativeTimerRuntimeLoadResult.loaded) {
-      return;
-    }
+    int? completedGeneration;
+    final result = await _loadNativeRuntime(
+      onStartupCompletion: (generation) => completedGeneration = generation,
+    );
+    if (result == NativeTimerRuntimeLoadResult.loaded) return;
     try {
       final raw = (await _preferences).getString(_runtimeKey);
       if (raw == null || raw.isEmpty) return;
+      final map = json.decode(raw) as Map<String, dynamic>;
+      // On cold start the in-memory generation has not been restored yet.
+      if (completedGeneration != null &&
+          completedGeneration == _readMillisValue(map['generation'])) {
+        _service.timerGeneration = completedGeneration!;
+        await _finishTimer(
+          autoResume:
+              map['autoResumeEnabled'] as bool? ?? _service.autoResumeEnabled,
+        );
+        return;
+      }
       await _restoreRuntimeFromMap(
-        json.decode(raw) as Map<String, dynamic>,
+        map,
         removeLegacyPrefsWhenEmpty: true,
         syncNativeAfterRestore: true,
       );
@@ -176,6 +189,7 @@ extension TimerPersistenceExtension on TimerFacade {
 
   Future<NativeTimerRuntimeLoadResult> _loadNativeRuntime({
     int? expectedGeneration,
+    void Function(int)? onStartupCompletion,
     bool Function()? canApply,
     void Function(int?)? onAutoResumeRestored,
   }) async {
@@ -200,10 +214,15 @@ extension TimerPersistenceExtension on TimerFacade {
             completedGeneration != expectedGeneration) {
           return NativeTimerRuntimeLoadResult.stale;
         }
-        if (completedGeneration == _service.timerGeneration) {
-          return NativeTimerRuntimeLoadResult.completed;
+        if (onStartupCompletion != null) {
+          onStartupCompletion(completedGeneration);
+          return NativeTimerRuntimeLoadResult.empty;
         }
-        return NativeTimerRuntimeLoadResult.empty;
+        if (!_isCurrentGeneration(completedGeneration)) {
+          return NativeTimerRuntimeLoadResult.stale;
+        }
+        await _finishTimer(autoResume: _service.autoResumeEnabled);
+        return NativeTimerRuntimeLoadResult.loaded;
       }
       final nativeGeneration = _readMillisValue(map['generation']);
       if (expectedGeneration != null &&

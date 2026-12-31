@@ -782,12 +782,12 @@ class _ReportRankedListCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final voices = type == MyInterestType.voiceActors;
-    final aliases = <String, List<String>>{
+    final actors = <String, AsmrTag>{
       if (voices)
         for (final entry
             in ref.watch(asmrVoiceActorInterestsProvider).value ??
                 const <AsmrTagInterest>[])
-          normalizeAsmrTag(entry.tag.name): entry.tag.aliases,
+          normalizeAsmrTag(entry.tag.name): entry.tag,
     };
     final maxMs = items.firstOrNull?.duration.inMilliseconds ?? 0;
     return _ReportCard(
@@ -812,10 +812,8 @@ class _ReportRankedListCard extends ConsumerWidget {
                     child: _ReportRankEntry(
                       rank: i + 1,
                       title: items[i].label,
-                      voiceAliases: voices
-                          ? aliases[normalizeAsmrTag(items[i].label)] ??
-                                const []
-                          : null,
+                      isVoice: voices,
+                      actor: actors[normalizeAsmrTag(items[i].label)],
                       details: [
                         compactListeningTime(
                           i18n,
@@ -900,7 +898,8 @@ class _ReportRankEntry extends StatelessWidget {
     required this.details,
     required this.fraction,
     required this.onTap,
-    this.voiceAliases,
+    this.isVoice = false,
+    this.actor,
   });
 
   final int rank;
@@ -908,7 +907,8 @@ class _ReportRankEntry extends StatelessWidget {
   final String details;
   final double fraction;
   final VoidCallback onTap;
-  final List<String>? voiceAliases;
+  final bool isVoice;
+  final AsmrTag? actor;
 
   @override
   Widget build(BuildContext context) {
@@ -936,11 +936,12 @@ class _ReportRankEntry extends StatelessWidget {
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
-        label: voiceAliases == null
+        label: !isVoice
             ? label
             : VoiceActorLabel(
                 name: title,
-                aliases: voiceAliases!,
+                catalogKey: actor?.key,
+                aliases: actor?.aliases ?? const [],
                 size: AppControlMetrics.standardIconSize,
                 child: label,
               ),

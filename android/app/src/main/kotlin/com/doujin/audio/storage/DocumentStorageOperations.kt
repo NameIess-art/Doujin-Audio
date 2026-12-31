@@ -284,6 +284,61 @@ internal class DocumentStorageOperations(
         return saved?.uri?.toString()
     }
 
+    // Never resolve a newly created child through fromTreeUri: that returns the
+    // grant root even for a nested document URI.
+    fun createArchiveEntry(parent: String, root: Boolean, name: String, source: String?): Map<String, String> {
+        require(name.isNotBlank() && name != "." && name != ".." && '/' !in name && '\\' !in name)
+        val folder = if (root) {
+            resolveDocumentUri(parent) ?: throw IOException("Missing import root")
+        } else Uri.parse(parent)
+        val mime = if (source == null) DocumentsContract.Document.MIME_TYPE_DIR else
+            MimeTypeMap.getSingleton().getMimeTypeFromExtension(name.substringAfterLast('.', "").lowercase(Locale.US))
+                ?: "application/octet-stream"
+        val prior = listReadableDirectoryDocuments(context, folder, requireComplete = true)
+        if (prior.any { paths.sameDocumentName(it.name, name) }) throw IOException("Import name occupied")
+        val uri = DocumentsContract.createDocument(contentResolver, folder, mime, name)
+            ?: throw IOException("Cannot create archive entry")
+        if (prior.any { it.uri == uri }) throw IOException("Provider reused existing document")
+        try {
+            val actual = DocumentFile.fromSingleUri(context, uri)?.name ?: throw IOException("Missing display name")
+            if (!root && actual != name) throw IOException("Provider changed archive path")
+            if (source != null) {
+                File(source).inputStream().use { input ->
+                    contentResolver.openOutputStream(uri, "w")?.use { output ->
+                        input.copyTo(output, 64 * 1024)
+                    } ?: throw IOException("Cannot write archive entry")
+                }
+            }
+            return mapOf("uri" to uri.toString(), "name" to actual)
+        } catch (error: Exception) {
+            runCatching {
+                if (source != null) DocumentsContract.deleteDocument(contentResolver, uri)
+                else rollbackArchiveEntry(uri, null)
+            }.onFailure(error::addSuppressed)
+            throw error
+        }
+    }
+
+    fun rollbackArchiveEntry(uri: Uri, crc: Long?): Boolean {
+        val document = DocumentFile.fromSingleUri(context, uri) ?: return false
+        if (crc == null) {
+            if (!document.isDirectory || listReadableDirectoryDocuments(context, uri, requireComplete = true).isNotEmpty()) return false
+        } else {
+            if (!document.isFile) return false
+            val checksum = java.util.zip.CRC32()
+            contentResolver.openInputStream(uri)?.use { input ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    checksum.update(buffer, 0, count)
+                }
+            } ?: return false
+            if (checksum.value != crc) return false
+        }
+        return DocumentsContract.deleteDocument(contentResolver, uri)
+    }
+
     fun ensureFolderPath(
         folderPath: String,
         relativePath: String,

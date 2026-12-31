@@ -6,6 +6,7 @@ import 'package:archive/archive.dart'
     show Archive, ArchiveFile, CompressionType, ZipEncoder;
 import 'package:charset/charset.dart';
 import 'package:doujin_audio/features/library/application/library_archive_import_service.dart';
+import 'package:doujin_audio/core/platform/file_cache_platform_gateway.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as path;
 
@@ -394,25 +395,10 @@ void main() {
       await zip.writeAsBytes(encode(['work/a.mp3', 'work/sub/b.jpg']));
       service = LibraryArchiveImportService(
         temporaryDirectory: () async => root,
-        safPathExists: (folder) async =>
-            stored.any((file) => file.startsWith('$folder/')),
-        deleteSafPath: (folder) async {
-          deleted.add(folder);
-          stored.removeWhere((file) => file.startsWith('$folder/'));
-          return true;
-        },
-        copyFileToSafFolder:
-            ({
-              required sourcePath,
-              required folder,
-              required relativePath,
-              required overwrite,
-            }) async {
-              expect(overwrite, isFalse);
-              attempts++;
-              if (attempts == failAt) return false;
-              return stored.add('$folder::$relativePath');
-            },
+        gateway: _ArchiveGateway(stored, deleted, (file, relative) async {
+          attempts++;
+          return attempts != failAt;
+        }),
       );
     });
 
@@ -424,7 +410,7 @@ void main() {
         throwsA(isA<ArchiveImportCancelled>()),
       );
       expect(attempts, 1);
-      expect(deleted, ['$uri::work (2)']);
+      expect(deleted, ['$uri::work (2)/a.mp3', '$uri::work (2)']);
       expect(stored, {'$uri::work/old.wav'});
       expect(await root.list().toList(), isEmpty);
     });
@@ -439,12 +425,35 @@ void main() {
             failsWith(ArchiveImportErrorCode.ioError),
           );
           expect(attempts, index);
-          expect(deleted, [if (index == 2) '$uri::work']);
+          expect(deleted, [
+            if (index == 2) ...['$uri::work/sub', '$uri::work/a.mp3'],
+            '$uri::work',
+          ]);
           expect(stored, isEmpty);
           expect(await root.list().toList(), isEmpty);
         },
       );
     }
+
+    test(
+      'rollback preserves a foreign file created during extraction',
+      () async {
+        final token = ArchiveImportCancelToken();
+        await expectLater(
+          run(
+            destination: uri,
+            token: token,
+            progress: (_) {
+              stored.add('$uri::work/foreign.wav');
+              token.cancel();
+            },
+          ),
+          throwsA(isA<ArchiveImportCancelled>()),
+        );
+        expect(stored, {'$uri::work/foreign.wav'});
+        expect(deleted, ['$uri::work/a.mp3']);
+      },
+    );
 
     test('skips occupied suffixes for every copy and the result', () async {
       stored.addAll(['$uri::work/old.wav', '$uri::work (2)/old.wav']);
@@ -468,20 +477,12 @@ void main() {
       final staged = <File>[];
       service = LibraryArchiveImportService(
         temporaryDirectory: () async => root,
-        copyFileToSafFolder:
-            ({
-              required sourcePath,
-              required folder,
-              required relativePath,
-              required overwrite,
-            }) async {
-              expect(folder, uri);
-              expect(overwrite, isFalse);
-              paths.add(relativePath);
-              staged.add(File(sourcePath));
-              expect(await staged.last.readAsBytes(), [42, 0, 0, 0]);
-              return success;
-            },
+        gateway: _ArchiveGateway({}, [], (file, relative) async {
+          paths.add(relative);
+          staged.add(file);
+          expect(await file.readAsBytes(), [42, 0, 0, 0]);
+          return success;
+        }),
       );
       await zip.writeAsBytes(encode(['work/a.mp3', 'work/sub/b.jpg']));
       final future = run(
@@ -497,5 +498,40 @@ void main() {
       expect(staged, isNotEmpty);
       expect(await root.list().toList(), isEmpty);
     });
+  }
+}
+
+class _ArchiveGateway extends FileCachePlatformGateway {
+  _ArchiveGateway(this.files, this.deleted, this.copy);
+  final Set<String> files;
+  final List<String> deleted;
+  final Future<bool> Function(File, String) copy;
+
+  @override
+  Future<bool?> documentPathExistence(String path) async =>
+      files.any((file) => file.startsWith('$path/'));
+
+  @override
+  Future<({String name, String uri})?> createArchiveEntry({
+    required String parent,
+    required bool root,
+    required String name,
+    String? source,
+  }) async {
+    final uri = root ? '$parent::$name' : '$parent/$name';
+    if (source != null) {
+      if (!await copy(File(source), uri.split('::').last) || !files.add(uri)) {
+        return null;
+      }
+    }
+    return (name: name, uri: uri);
+  }
+
+  @override
+  Future<bool> rollbackArchiveEntry(String uri, int? crc) async {
+    if (crc == null && await documentPathExistence(uri) == true) return false;
+    deleted.add(uri);
+    files.remove(uri);
+    return true;
   }
 }

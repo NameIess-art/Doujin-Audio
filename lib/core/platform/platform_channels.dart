@@ -159,6 +159,8 @@ abstract final class FileCacheMethod {
   static const String openContainingFolder = 'openContainingFolder';
   static const String resolveDocumentFileSystemPath =
       'resolveDocumentFileSystemPath';
+  static const String createArchiveEntry = 'createArchiveEntry';
+  static const String rollbackArchiveEntry = 'rollbackArchiveEntry';
   static const String ensureFolderPath = 'ensureFolderPath';
   static const String copyFileToFolder = 'copyFileToFolder';
   static const String exportFile = 'exportFile';

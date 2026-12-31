@@ -1285,27 +1285,15 @@ class _ActiveSessionCoverState extends ConsumerState<_ActiveSessionCover> {
       child: Stack(
         fit: StackFit.expand,
         children: [
-          SessionDetailBlurredCoverBackground(
-            isDark: theme.brightness == Brightness.dark,
-            requestKey: requestKey,
-            coverPathFuture: coverFuture,
-            initialCoverPath: initialPath,
-            onImageError: coverCache.reportArtworkReadFailure,
-          ),
-          if (theme.platform == TargetPlatform.windows)
-            Builder(
-              builder: (context) {
-                final tokens = AppDesignTokens.of(context);
-                final isDark = theme.brightness == Brightness.dark;
-                final scrimAlpha = tokens.pureBlack && isDark
-                    ? 0.90
-                    : tokens.highContrast
-                    ? (isDark ? 0.82 : 0.78)
-                    : (isDark ? 0.58 : 0.38);
-                return ColoredBox(
-                  color: cs.surface.withValues(alpha: scrimAlpha),
-                );
-              },
+          if (windowsBar)
+            ColoredBox(color: cs.surface)
+          else
+            SessionDetailBlurredCoverBackground(
+              isDark: theme.brightness == Brightness.dark,
+              requestKey: requestKey,
+              coverPathFuture: coverFuture,
+              initialCoverPath: initialPath,
+              onImageError: coverCache.reportArtworkReadFailure,
             ),
           Material(
             type: MaterialType.transparency,

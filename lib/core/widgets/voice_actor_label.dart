@@ -14,6 +14,7 @@ class VoiceActorLabel extends StatefulWidget {
     required this.name,
     required this.child,
     this.aliases = const [],
+    this.catalogKey,
     this.size = 24,
     this.catalog,
   });
@@ -22,6 +23,12 @@ class VoiceActorLabel extends StatefulWidget {
   static const chipSize = 22.0;
   static const catalogSize = 20.0;
   final VoiceAvatarCatalog? catalog;
+  final String? catalogKey;
+  String? get asmrOneId => catalogKey?.startsWith('online:') == true
+      ? catalogKey!.substring('online:'.length)
+      : null;
+  String get portraitKey =>
+      VerifiedVoiceProfile.resolve(name, asmrOneId)?.id ?? catalogKey ?? name;
   final String name;
   final List<String> aliases;
   final double size;
@@ -162,7 +169,7 @@ class _VoiceActorLabelState extends State<VoiceActorLabel> {
   void _start() {
     _generation++;
     final catalog = widget.catalog;
-    _bytes = catalog?._cached(widget.name);
+    _bytes = catalog?._cached(widget.portraitKey);
     if (_bytes != null) return;
     // A disk hit must not wait behind unrelated slow network lookups.
     unawaited(_read(cacheOnly: catalog != null));
@@ -176,6 +183,7 @@ class _VoiceActorLabelState extends State<VoiceActorLabel> {
     final bytes = await (catalog?._service ?? _service).lookup(
       widget.name,
       widget.aliases,
+      asmrOneId: widget.asmrOneId,
       cacheOnly: cacheOnly,
       canFetch: catalog == null || cacheOnly ? null : allowed,
     );
@@ -184,14 +192,15 @@ class _VoiceActorLabelState extends State<VoiceActorLabel> {
       if (catalog != null && (cacheOnly || !allowed())) catalog._register(this);
       return;
     }
-    catalog?._remember(widget.name, bytes);
+    catalog?._remember(widget.portraitKey, bytes);
     setState(() => _bytes = bytes);
   }
 
   @override
   void didUpdateWidget(VoiceActorLabel oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (widget.name != oldWidget.name ||
+    if (widget.catalogKey != oldWidget.catalogKey ||
+        widget.name != oldWidget.name ||
         widget.catalog != oldWidget.catalog ||
         !listEquals(widget.aliases, oldWidget.aliases)) {
       oldWidget.catalog?._remove(this);

@@ -101,6 +101,7 @@ class _ProbeService extends VoiceAvatarService {
     Iterable<String> aliases, {
     bool Function()? canFetch,
     bool cacheOnly = false,
+    String? asmrOneId,
   }) async {
     if (cacheOnly) {
       reads.add(name);

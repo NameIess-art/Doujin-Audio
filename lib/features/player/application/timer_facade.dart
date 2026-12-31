@@ -722,15 +722,27 @@ final class TimerFacade {
   }
 
   Future<void> resetPersistedState() async {
-    _cancelPendingDraftUpdate();
     _cachedPreferences = null;
     resetRuntimeState();
+    _resetTimerSettings();
+  }
+
+  void _resetTimerSettings() {
+    _cancelPendingDraftUpdate();
+    _autoResumeSettingsRevision++;
     _service
       ..timerDraftMode = TimerMode.manual
       ..timerDraftDuration = const Duration(minutes: 30)
       ..autoResumeEnabled = false
       ..autoResumeHour = 7
       ..autoResumeMinute = 0;
+  }
+
+  Future<void> _finishTimer({required bool autoResume}) async {
+    resetRuntimeState(restoreFadeMultiplier: !autoResume || _fadeMultiplier != 1);
+    if (autoResume) _resetTimerSettings();
+    _changed();
+    await Future.wait([saveRuntime(), if (autoResume) saveSettings()]);
   }
 
   void scheduleAutoResumeTimer(DateTime target) {
@@ -805,14 +817,6 @@ final class TimerFacade {
       final nativeRuntime = await _loadNativeRuntime(
         expectedGeneration: generation,
       );
-      if (nativeRuntime == NativeTimerRuntimeLoadResult.completed) {
-        if (_isCurrentGeneration(generation)) {
-          _maybeResetTimerAfterExpiry();
-          _changed();
-          unawaited(saveRuntime());
-        }
-        return;
-      }
       if (nativeRuntime == NativeTimerRuntimeLoadResult.empty ||
           nativeRuntime == NativeTimerRuntimeLoadResult.failed) {
         await _applyLocalTimerExpiryFallback(generation);
@@ -966,9 +970,7 @@ final class TimerFacade {
       return deadline <= DateTime.now().millisecondsSinceEpoch;
     }
     if (!completed) return false;
-    resetRuntimeState(restoreFadeMultiplier: false);
-    _changed();
-    await saveRuntime();
+    await _finishTimer(autoResume: true);
     return true;
   }
 
@@ -1013,9 +1015,7 @@ final class TimerFacade {
           _service.pausedByTimerSessionIds.isNotEmpty) {
         return;
       }
-      resetRuntimeState(restoreFadeMultiplier: false);
-      _changed();
-      unawaited(saveRuntime());
+      await _finishTimer(autoResume: true);
     } finally {
       _activeAutoResumes.remove(occurrence);
     }
@@ -1124,10 +1124,9 @@ final class TimerFacade {
     );
     if (_service.pausedByTimerSessionIds.isEmpty) {
       _service.autoResumeAt = null;
-      resetRuntimeState(
-        clearPausedSessions: false,
-        restoreFadeMultiplier: false,
-      );
+      resetRuntimeState(restoreFadeMultiplier: false);
+      _resetTimerSettings();
+      unawaited(saveSettings());
     } else {
       _service.autoResumeTimer?.cancel();
       _service.autoResumeTimer = null;
@@ -1161,12 +1160,6 @@ final class TimerFacade {
     );
     if (!isCurrent() || result == NativeTimerRuntimeLoadResult.loaded) return;
     if (await _reconcileAutoResumeCompletion()) return;
-    if (result == NativeTimerRuntimeLoadResult.completed && isCurrent()) {
-      resetRuntimeState();
-      _changed();
-      await saveRuntime();
-      return;
-    }
     if (result == NativeTimerRuntimeLoadResult.empty &&
         isCurrent() &&
         _service.stopAfterCurrentTrack &&

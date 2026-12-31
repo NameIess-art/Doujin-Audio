@@ -95,14 +95,6 @@ String decodeZipEntryNameBytes(
   }
 }
 
-typedef ArchiveSafCopy =
-    Future<bool> Function({
-      required String sourcePath,
-      required String folder,
-      required String relativePath,
-      required bool overwrite,
-    });
-
 class LibraryArchiveImportService {
   LibraryArchiveImportService({
     this.maxEntryCount = 5000,
@@ -111,25 +103,17 @@ class LibraryArchiveImportService {
     this.maxEntryPathBytes = 1024,
     this.maxPathDepth = 32,
     Future<Directory> Function()? temporaryDirectory,
-    ArchiveSafCopy? copyFileToSafFolder,
-    Future<bool> Function(String path)? deleteSafPath,
-    Future<bool> Function(String folderPath)? safPathExists,
+    FileCachePlatformGateway? gateway,
   }) : _temporaryDirectory = temporaryDirectory ?? getTemporaryDirectory,
-       _deleteSafPath =
-           deleteSafPath ??
-           FileCachePlatformGateway.instance.deleteDocumentPath,
-       _safPathExists = safPathExists,
-       _copy = copyFileToSafFolder;
+       _gateway = gateway ?? FileCachePlatformGateway.instance;
 
+  final FileCachePlatformGateway _gateway;
+  final Future<Directory> Function() _temporaryDirectory;
   final int maxEntryCount;
   final int maxExpandedBytes;
   final int maxCentralDirectoryBytes;
   final int maxEntryPathBytes;
   final int maxPathDepth;
-  final Future<bool> Function(String) _deleteSafPath;
-  final Future<bool> Function(String)? _safPathExists;
-  final Future<Directory> Function() _temporaryDirectory;
-  final ArchiveSafCopy? _copy;
 
   Future<ArchiveImportResult> importZipArchive({
     required String archivePath,
@@ -144,8 +128,7 @@ class LibraryArchiveImportService {
       );
     }
     final saf = PathMatcher.isContentUri(destinationRoot);
-    if (destinationRoot.trim().isEmpty ||
-        (saf && _copy == null && !Platform.isAndroid)) {
+    if (destinationRoot.trim().isEmpty) {
       throw const ArchiveImportException(
         ArchiveImportErrorCode.destinationUnavailable,
       );
@@ -158,33 +141,45 @@ class LibraryArchiveImportService {
         var folder = name;
         var target = '$destinationRoot::$folder';
         if (saf) {
-          // Native copies can reuse existing directories. Never roll back an
-          // unverified native folder. Custom stores without a probe retain
-          // non-overwriting copies and must supply a fresh destination.
-          final exists =
-              _safPathExists ??
-              (_copy == null
-                  ? FileCachePlatformGateway.instance.documentPathExistence
-                  : null);
-          if (exists != null) {
-            for (var suffix = 2; ; suffix++) {
-              _checkCancelled(cancelToken);
-              final occupied = await exists(target);
-              if (occupied == null) {
-                throw const ArchiveImportException(
-                  ArchiveImportErrorCode.destinationUnavailable,
-                );
-              }
-              if (!occupied) break;
-              folder = '$name ($suffix)';
-              target = '$destinationRoot::$folder';
+          for (var suffix = 2; ; suffix++) {
+            _checkCancelled(cancelToken);
+            final occupied = await _gateway.documentPathExistence(target);
+            if (occupied == null) {
+              throw const ArchiveImportException(
+                ArchiveImportErrorCode.destinationUnavailable,
+              );
             }
+            if (!occupied) break;
+            folder = '$name ($suffix)';
+            target = '$destinationRoot::$folder';
           }
         }
         _checkCancelled(cancelToken);
         final stage = await _createStage(destinationRoot, saf);
         var committed = false;
-        var copiedAnyToSaf = false;
+        final created = <(String, int?)>[];
+        final directories = <String, String>{};
+        Future<({String name, String uri})> create(
+          String parent,
+          String name, {
+          bool root = false,
+          String? source,
+          int? crc,
+        }) async {
+          _checkCancelled(cancelToken);
+          final entry = await _gateway.createArchiveEntry(
+            parent: parent,
+            root: root,
+            name: name,
+            source: source,
+          );
+          if (entry == null) {
+            throw ArchiveImportException(ArchiveImportErrorCode.ioError, name);
+          }
+          created.add((entry.uri, crc));
+          return entry;
+        }
+
         try {
           var count = 0;
           var media = 0;
@@ -210,20 +205,28 @@ class LibraryArchiveImportService {
             );
             _checkCancelled(cancelToken);
             if (saf) {
-              final copy =
-                  _copy ?? FileCachePlatformGateway.instance.copyFileToFolder;
-              if (!await copy(
-                sourcePath: output.path,
-                folder: destinationRoot,
-                relativePath: '$folder/$relative',
-                overwrite: false,
-              )) {
-                throw ArchiveImportException(
-                  ArchiveImportErrorCode.ioError,
-                  relative,
-                );
+              if (directories.isEmpty) {
+                final root = await create(destinationRoot, folder, root: true);
+                folder = root.name;
+                target = '$destinationRoot::$folder';
+                directories[''] = root.uri;
               }
-              copiedAnyToSaf = true;
+              var parent = directories['']!;
+              var prefix = '';
+              final segments = relative.split('/');
+              for (final segment in segments.take(segments.length - 1)) {
+                prefix = '$prefix/$segment';
+                parent = directories[prefix] ??= (await create(
+                  parent,
+                  segment,
+                )).uri;
+              }
+              await create(
+                parent,
+                segments.last,
+                source: output.path,
+                crc: file.value.crc,
+              );
               await output.delete();
             }
             if (isSupportedMediaFile(relative)) media++;
@@ -264,11 +267,11 @@ class LibraryArchiveImportService {
             detectedRjCode: AudioDetail.findRjCodeInText('$name $stem'),
           );
         } catch (_) {
-          if (copiedAnyToSaf) {
+          for (final (uri, crc) in created.reversed) {
             try {
-              await _deleteSafPath(target);
-            } catch (_) {
-              // Preserve the original cancellation or extraction failure.
+              await _gateway.rollbackArchiveEntry(uri, crc);
+            } on Exception {
+              // Keep unwinding independent siblings after a provider failure.
             }
           }
           rethrow;

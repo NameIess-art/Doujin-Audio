@@ -377,6 +377,24 @@ internal class FileCacheMethodHandler(
                     operations.documentStorage.contentUriToFilePath(targetPath)
                 }
             }
+            FileCacheMethods.CREATE_ARCHIVE_ENTRY -> {
+                val parent = arguments.requiredString("parent")
+                val root = arguments.requiredBoolean("root")
+                val name = arguments.requiredString("name")
+                val directory = arguments.requiredBoolean("directory")
+                val source = if (directory) null else arguments.requiredString("source")
+                runAsync(result, errorCode = { "archive_create_failed" }, queue = Queue.TRANSFER) {
+                    operations.documentStorage.createArchiveEntry(parent, root, name, source)
+                }
+            }
+            FileCacheMethods.ROLLBACK_ARCHIVE_ENTRY -> {
+                val uri = arguments.requiredString("uri")
+                val directory = arguments.requiredBoolean("directory")
+                val crc = if (directory) null else arguments.requiredLong("crc")
+                runAsync(result, errorCode = { "archive_rollback_failed" }, queue = Queue.TRANSFER) {
+                    operations.documentStorage.rollbackArchiveEntry(android.net.Uri.parse(uri), crc)
+                }
+            }
             FileCacheMethods.ENSURE_FOLDER_PATH -> {
                 val folder = arguments.requiredString("folder")
                 val relativePath = arguments.requiredString("relativePath", allowBlank = true)

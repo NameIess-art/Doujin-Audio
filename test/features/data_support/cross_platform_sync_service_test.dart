@@ -1294,6 +1294,10 @@ void main() {
       ]);
       await restarted.syncWithWebDav(resolveSources: sources);
       expect(client.uploadCount, 3);
+      final own = client.uploads.keys.single;
+      client.uploads[own] = Uint8List(client.uploads[own]!.length);
+      await restarted.syncWithWebDav(resolveSources: sources);
+      expect(client.uploadCount, 4);
     },
   );
 
@@ -1398,6 +1402,7 @@ void main() {
       final directories = {'/sync/', '/sync/.dasync/', '/other/'};
       var peerDownloads = 0;
       String? failedMethod;
+      late String firstDeviceFile;
 
       final webDavServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => webDavServer.close(force: true));
@@ -1432,7 +1437,7 @@ void main() {
             req.response.statusCode = HttpStatus.noContent;
             await req.response.close();
           case 'GET':
-            peerDownloads++;
+            if (path.endsWith('/$firstDeviceFile')) peerDownloads++;
             req.response.statusCode = HttpStatus.ok;
             req.response.add(shards[path]!);
             await req.response.close();
@@ -1513,7 +1518,7 @@ void main() {
       );
       await AppPreferences.setString(configKey, legacySettings);
       await serviceA.syncWithWebDav();
-      final firstDeviceFile = shards.keys.single.split('/').last;
+      firstDeviceFile = shards.keys.single.split('/').last;
 
       // Clear peer marker prefs to simulate Device B's own SharedPreferences store.
       SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -2113,6 +2118,7 @@ class _RecordingWebDavUploads extends WebDavClient {
     Uri fileUri, {
     int maxBytes = 64 * 1024 * 1024,
   }) async {
+    if (uploads.containsKey(fileUri)) return uploads[fileUri]!;
     final peer = fileUri.pathSegments.last;
     if (failedPeers.containsKey(peer)) {
       failedPeerDownloads++;
@@ -2124,7 +2130,12 @@ class _RecordingWebDavUploads extends WebDavClient {
   }
 
   @override
-  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async {
+  Future<void> putBytesAtomic(
+    Uri fileUri,
+    Uint8List bytes, {
+    String? expectedEtag,
+    bool createOnly = false,
+  }) async {
     uploadCount++;
     uploads[fileUri] = bytes;
   }

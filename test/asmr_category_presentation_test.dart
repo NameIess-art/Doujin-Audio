@@ -11,6 +11,7 @@ import 'package:doujin_audio/core/widgets/app_feedback.dart';
 import 'package:doujin_audio/core/widgets/operation_feedback.dart';
 import 'package:doujin_audio/core/widgets/app_transitions.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
+import 'package:doujin_audio/core/widgets/voice_actor_label.dart';
 import 'package:doujin_audio/core/widgets/library_like_cards.dart';
 import 'package:doujin_audio/core/widgets/async_cover_image.dart';
 import 'package:doujin_audio/core/widgets/drag_only_scrollbar.dart';
@@ -1609,6 +1610,11 @@ void main() {
         await tester.tap(_byKey('asmr_search_button'));
         await pumpUntilFound(tester, _byKey('asmr_search_voice_actors'));
         AppSearchSuggestionSection section(String key) => tester.widget(find.byKey(ValueKey(key)));
+        final voices = find.descendant(
+          of: _byKey('asmr_search_voice_actors'),
+          matching: find.byType(VoiceActorLabel),
+        );
+        expect(tester.widget<VoiceActorLabel>(voices).name, 'Voice Actor');
         expect(section('asmr_search_voice_actors').items, ['Voice Actor']);
         expect(section('asmr_search_tags').items, ['Sleep']);
         expect(section('asmr_search_voice_actors').isLoading, isFalse);
@@ -1623,6 +1629,7 @@ void main() {
           AsmrSearchSuggestions(voiceActors: ['Refreshed Voice'], tags: ['Sleep', 'Refreshed Tag']),
         );
         await tester.pumpAndSettle();
+        expect(tester.widget<VoiceActorLabel>(voices).name, 'Refreshed Voice');
         expect(section('asmr_search_voice_actors').items, ['Refreshed Voice']);
         expect(section('asmr_search_tags').items, ['Sleep', 'Refreshed Tag']);
         expect(section('asmr_search_tags').isSelected('Sleep'), isTrue);

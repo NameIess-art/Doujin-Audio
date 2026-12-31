@@ -93,7 +93,11 @@ List<_SettingsSectionCard> _buildSettingsAppearanceSection({
               key: const ValueKey<String>('appearance_shape_settings_tile'),
               icon: Icons.rounded_corner_rounded,
               title: i18n.tr('appearance_shape_settings'),
-              subtitle: appearanceShapeSummaryLabel(i18n, shapeSettings),
+              subtitle: appearanceShapeSummaryLabel(
+                i18n,
+                shapeSettings,
+                Theme.of(tileContext).platform,
+              ),
               onTap: () => AppearanceShapeSettingsSheet.show(tileContext),
             );
           },

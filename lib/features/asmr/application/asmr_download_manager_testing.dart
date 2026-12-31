@@ -9,7 +9,7 @@ extension AsmrDownloadManagerTesting on AsmrDownloadManager {
   }) {
     if (task != null) {
       _store[task.work.workKey] = task;
-      if (queued && !_queue.contains(task.work.workKey)) {
+      if (queued) {
         _queue.add(task.work.workKey);
       }
       if (task.status == AsmrDownloadTaskStatus.completed) {

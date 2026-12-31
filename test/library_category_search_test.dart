@@ -7,6 +7,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/widgets/search_highlight.dart';
 import 'package:doujin_audio/core/widgets/app_search_page.dart';
+import 'package:doujin_audio/core/widgets/voice_actor_label.dart';
 import 'package:doujin_audio/features/library/presentation/library_search_page.dart';
 import 'package:doujin_audio/features/library/presentation/library_search_all_results.dart';
 import 'package:doujin_audio/features/library/presentation/library_providers.dart';
@@ -179,12 +180,22 @@ void main() {
         expect(find.text('搜索历史'), findsOneWidget);
         expect(find.text('声优'), findsOneWidget);
         expect(find.text('标签'), findsOneWidget);
-        await tester.tap(
-          find.descendant(
-            of: find.byKey(const ValueKey('library_search_voices')),
-            matching: find.text('Voice'),
-          ),
+        final voice = find.descendant(
+          of: find.byKey(const ValueKey('library_search_voices')),
+          matching: find.byType(VoiceActorLabel),
         );
+        expect(tester.widget<VoiceActorLabel>(voice).name, 'Voice');
+        final avatar = find.descendant(of: voice, matching: find.byType(ClipOval));
+        final name = find.descendant(of: voice, matching: find.text('Voice'));
+        expect(tester.getRect(avatar).right, lessThan(tester.getRect(name).left));
+        expect(
+          find.descendant(
+            of: find.byKey(const ValueKey('library_search_tags')),
+            matching: find.byType(VoiceActorLabel),
+          ),
+          findsNothing,
+        );
+        await tester.tap(avatar);
         await tester.pumpAndSettle();
         final field = find.byKey(const ValueKey('app_search_field'));
         expect(tester.widget<TextField>(field).controller!.text, 'Voice');

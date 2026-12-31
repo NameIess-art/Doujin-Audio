@@ -13,6 +13,7 @@ import 'package:path/path.dart' as path;
 
 import '../../../core/logging/app_log_service.dart';
 import '../../../core/media/audio_detail.dart';
+import '../../../core/media/cover_image_format.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/music_track.dart';
 import '../../../core/media/natural_sort.dart';
@@ -972,88 +973,6 @@ class LanMediaServerService extends ChangeNotifier {
       _writeError(request.response, HttpStatus.badRequest, 'invalid_argument');
       return;
     }
-    final currentName = path.basename(detail.target.targetPath);
-    if (newFolderName.isNotEmpty && newFolderName != currentName) {
-      try {
-        final renameResult = await _library.renameAudioDetailTargetToName(
-          detail,
-          newFolderName,
-          onRenamed: _onPathRenamed,
-        );
-        detail = renameResult.detail;
-        groupKey = PathMatcher.normalize(detail.target.targetPath);
-        _populateWorkIndex();
-      } on AudioDetailRenameException catch (error) {
-        _writeError(request.response, HttpStatus.conflict, error.reason);
-        return;
-      } on FileSystemException {
-        _writeError(request.response, HttpStatus.conflict, 'renameFailed');
-        return;
-      }
-    }
-
-    final coverBase64 = body['coverBytesBase64']?.toString() ?? '';
-    if (coverBase64.isNotEmpty && detail.target.isLibraryRootFolder) {
-      final Uint8List bytes;
-      try {
-        bytes = base64Decode(coverBase64);
-      } on FormatException {
-        _writeError(request.response, HttpStatus.badRequest, 'invalid_cover');
-        return;
-      }
-      final mime = lookupMimeType('', headerBytes: bytes);
-      final extension = switch (mime) {
-        'image/jpeg' => 'jpg',
-        'image/png' => 'png',
-        'image/webp' => 'webp',
-        _ => null,
-      };
-      if (extension == null) {
-        _writeError(request.response, HttpStatus.badRequest, 'invalid_cover');
-        return;
-      }
-      final folder = detail.target.targetPath;
-      final name = 'cover.$extension';
-      final String displayPath;
-      String? sourcePath;
-      if (PathMatcher.isContentUri(folder)) {
-        final saved = await _documents.writeFileBytesToFolder(
-          folder: folder,
-          name: name,
-          bytes: bytes,
-          mimeType: mime,
-        );
-        if (saved == null) {
-          _writeError(request.response, HttpStatus.conflict, 'cover_save_failed');
-          return;
-        }
-        displayPath = saved.displayPath;
-        sourcePath = saved.sourcePath;
-      } else {
-        final file = File(path.join(folder, name));
-        if (!_library.isActiveAllowedFileSystemPath(file.path)) {
-          _writeError(request.response, HttpStatus.forbidden, 'invalid_path');
-          return;
-        }
-        await file.writeAsBytes(bytes, flush: true);
-        displayPath = file.path;
-      }
-      final savedCover = await _library.setFolderManualCover(
-        folder,
-        displayPath,
-        sourcePath: sourcePath,
-        newlySaved: true,
-      );
-      if (savedCover == null) {
-        _writeError(request.response, HttpStatus.conflict, 'cover_save_failed');
-        return;
-      }
-      detail = detail.copyWith(
-        cardCoverPath: savedCover,
-        cardCoverSelected: true,
-      );
-    }
-
     final rjCode = body['rjCode']?.toString().trim() ?? detail.rjCode;
     final workTitle = body['title']?.toString().trim() ?? detail.workTitle;
     final circleName =
@@ -1080,20 +999,142 @@ class LanMediaServerService extends ChangeNotifier {
         : detail.rating;
     final preserveDuration = body['preserveDuration'] == true;
 
-    await _library.saveAudioDetail(
-      detail.copyWith(
-        rjCode: rjCode,
-        workTitle: workTitle,
-        circleName: circleName,
-        voiceActors: voiceActors,
-        tags: tags,
-        releaseDate: releaseDate,
-        duration: duration,
-        salesCount: salesCount,
-        rating: rating,
-      ),
-      preserveExistingDuration: preserveDuration,
+    final coverBase64 = body['coverBytesBase64']?.toString() ?? '';
+    Uint8List? bytes;
+    String? mime;
+    if (coverBase64.isNotEmpty) {
+      try {
+        bytes = base64Decode(coverBase64);
+        mime = await validatedRemoteCoverMime(bytes);
+      } on FormatException {
+        mime = null;
+      }
+      if (mime == null || !detail.target.isLibraryRootFolder) {
+        _writeError(request.response, HttpStatus.badRequest, 'invalid_cover');
+        return;
+      }
+    }
+
+    var renamed = false;
+    var committed = false;
+    final currentName = PathDisplay.fileName(
+      detail.target.targetPath,
+      withoutExtension: !detail.target.isLibraryRootFolder,
     );
+    try {
+      if (newFolderName.isNotEmpty && newFolderName != currentName) {
+        try {
+          final renameResult = await _library.renameAudioDetailTargetToName(
+            detail,
+            newFolderName,
+            onRenamed: _onPathRenamed,
+          );
+          renamed = renameResult.renamed;
+          detail = renameResult.detail;
+          groupKey = PathMatcher.normalize(detail.target.targetPath);
+          _populateWorkIndex();
+        } on AudioDetailRenameException catch (error) {
+          _writeError(request.response, HttpStatus.conflict, error.reason);
+          return;
+        } on FileSystemException {
+          _writeError(request.response, HttpStatus.conflict, 'renameFailed');
+          return;
+        }
+      }
+
+      if (bytes != null && mime != null) {
+        final extension = extensionForCoverMimeType(mime);
+        final folder = detail.target.targetPath;
+        final name = 'cover.$extension';
+        final String displayPath;
+        String? sourcePath;
+        if (PathMatcher.isContentUri(folder)) {
+          final saved = await _documents.writeFileBytesToFolder(
+            folder: folder,
+            name: name,
+            bytes: bytes,
+            mimeType: mime,
+          );
+          if (saved == null) {
+            _writeError(
+              request.response,
+              HttpStatus.conflict,
+              'cover_save_failed',
+            );
+            return;
+          }
+          displayPath = saved.displayPath;
+          sourcePath = saved.sourcePath;
+        } else {
+          final file = File(path.join(folder, name));
+          if (!_library.isActiveAllowedFileSystemPath(file.path)) {
+            _writeError(request.response, HttpStatus.forbidden, 'invalid_path');
+            return;
+          }
+          await file.writeAsBytes(bytes, flush: true);
+          displayPath = file.path;
+        }
+        final savedCover = await _library.setFolderManualCover(
+          folder,
+          displayPath,
+          sourcePath: sourcePath,
+          newlySaved: true,
+        );
+        if (savedCover == null) {
+          _writeError(
+            request.response,
+            HttpStatus.conflict,
+            'cover_save_failed',
+          );
+          return;
+        }
+        detail = detail.copyWith(
+          cardCoverPath: savedCover,
+          cardCoverSelected: true,
+        );
+      }
+
+      final saved = await _library.saveAudioDetail(
+        detail.copyWith(
+          rjCode: rjCode,
+          workTitle: workTitle,
+          circleName: circleName,
+          voiceActors: voiceActors,
+          tags: tags,
+          releaseDate: releaseDate,
+          duration: duration,
+          salesCount: salesCount,
+          rating: rating,
+        ),
+        preserveExistingDuration: preserveDuration,
+      );
+      // The catalog has committed even when the optional folder backup failed.
+      committed = true;
+      if (saved.documentFailed) {
+        AppLogService.warning(
+          'lan_detail_backup_failed',
+          error: saved.documentError,
+        );
+      }
+    } finally {
+      if (renamed && !committed) {
+        try {
+          await _library.renameAudioDetailTargetToName(
+            detail,
+            currentName,
+            onRenamed: _onPathRenamed,
+          );
+        } catch (error, stack) {
+          AppLogService.error(
+            'lan_detail_rename_rollback_failed',
+            error: error,
+            stackTrace: stack,
+          );
+        } finally {
+          _populateWorkIndex();
+        }
+      }
+    }
     await _writeSerializedWork(request.response, groupKey);
   }
 

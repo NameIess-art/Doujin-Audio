@@ -568,6 +568,7 @@ const Map<String, String> appLanguageJa = {
   'theme_dark': 'ダーク',
   'black_theme': '純黒テーマ',
   'bar_glass_enabled': 'メニューバーのすりガラス',
+  'appearance_preview_track': '夜の雨',
   'appearance_shape_settings': '角丸とバーのスタイル',
   'appearance_shape_preset_capsule': 'フローティング',
   'appearance_shape_preset_classic_soft': 'ソフトクラシック',

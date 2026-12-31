@@ -101,7 +101,8 @@ class AsmrDownloadManager {
   late final AsmrDownloadTaskStore _store;
   final StreamController<AsmrDownloadTaskSnapshot> _completedTasksController =
       StreamController<AsmrDownloadTaskSnapshot>.broadcast();
-  final List<String> _queue = [];
+  // The default Dart set preserves enqueue order and ignores duplicate IDs.
+  final _queue = <String>{};
   final Set<String> _startingTasks = {};
   final Map<String, Future<void>> _startingTaskFutures = {};
   final Set<String> _activeTasks = {};
@@ -400,8 +401,7 @@ class AsmrDownloadManager {
       _transfers.pause(workId);
       await _transfers.waitFor(workId);
       await flushPersistence();
-    } else if (_queue.contains(workId)) {
-      _queue.remove(workId);
+    } else if (_queue.remove(workId)) {
       _manualRetryOnlyPaths.remove(workId);
       _plannedFilesMap.remove(workId);
       _store[workId] = task.copyWith(
@@ -585,7 +585,7 @@ class AsmrDownloadManager {
       );
       _plannedFilesMap[workId] = plannedFiles;
       _store[workId] = queuedTask;
-      if (!_queue.contains(workId) && !_activeTasks.contains(workId)) {
+      if (!_activeTasks.contains(workId)) {
         _queue.add(workId);
       }
       _store.notifyTaskChanged();
@@ -605,7 +605,8 @@ class AsmrDownloadManager {
   void _processQueue() {
     if (_disposed || _shutdownFuture != null) return;
     while (_activeTasks.length < _maxConcurrentDownloads && _queue.isNotEmpty) {
-      final workId = _queue.removeAt(0);
+      final workId = _queue.first;
+      _queue.remove(workId);
       if (!_activeTasks.add(workId)) continue;
       unawaited(_runTask(workId));
     }
@@ -1010,7 +1011,7 @@ class AsmrDownloadManager {
       status: AsmrDownloadTaskStatus.idle,
       message: 'queued',
     );
-    if (!_queue.contains(workId)) _queue.add(workId);
+    _queue.add(workId);
     _store.notifyTaskChanged();
     await _store.flushPersistence();
     _processQueue();

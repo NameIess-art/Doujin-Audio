@@ -1381,6 +1381,36 @@ class FileCachePlatformGateway {
   }
 
   /// Returns the provider's actual relative path, which may differ from the request.
+  Future<({String name, String uri})?> createArchiveEntry({
+    required String parent,
+    required bool root,
+    required String name,
+    String? source,
+  }) => _invokeAndroid(
+    FileCacheMethod.createArchiveEntry,
+    arguments: {
+      'parent': parent,
+      'root': root,
+      'name': name,
+      'directory': source == null,
+      'source': source,
+    },
+    decode: (value) {
+      final entry = value as Map;
+      return (name: entry['name'] as String, uri: entry['uri'] as String);
+    },
+    logFailure: true,
+  );
+
+  Future<bool> rollbackArchiveEntry(String uri, int? crc) async =>
+      await _invokeAndroid<bool>(
+        FileCacheMethod.rollbackArchiveEntry,
+        arguments: {'uri': uri, 'directory': crc == null, 'crc': crc},
+        decode: (value) => value as bool,
+        logFailure: true,
+      ) ??
+      false;
+
   Future<String?> ensureFolderPath({
     required String folder,
     required String relativePath,

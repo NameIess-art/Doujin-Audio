@@ -155,6 +155,10 @@ class FileCacheMethodHandlerTest {
                 return response as Map<*, *>
             }
 
+            for (method in listOf(FileCacheMethods.CREATE_ARCHIVE_ENTRY, FileCacheMethods.ROLLBACK_ARCHIVE_ENTRY)) {
+                val response = invoke(method, emptyMap<String, Any>())
+                assertEquals(ChannelErrorCodes.INVALID_ARGUMENT, response["errorCode"])
+            }
             for (badSize in listOf(0, -10)) {
                 val resp = invoke(
                     FileCacheMethods.START_FOLDER_SCAN,

@@ -568,6 +568,7 @@ const Map<String, String> appLanguageZh = {
   'theme_dark': '深色',
   'black_theme': '纯黑主题',
   'bar_glass_enabled': '菜单栏毛玻璃',
+  'appearance_preview_track': '雨夜',
   'appearance_shape_settings': '界面圆角与样式',
   'appearance_shape_preset_capsule': '悬浮胶囊',
   'appearance_shape_preset_classic_soft': '经典柔和',

@@ -1575,6 +1575,56 @@ void main() {
       },
     );
 
+    for (final startup in [true, false]) {
+      test('background resume finishes a stale countdown on '
+          '${startup ? "startup" : "foreground"} without pausing', () async {
+        debugDefaultTargetPlatformOverride = TargetPlatform.android;
+        addTearDown(() => debugDefaultTargetPlatformOverride = null);
+        final service = TimerService()
+          ..timerGeneration = 17
+          ..timerMode = TimerMode.trigger
+          ..timerDraftMode = TimerMode.trigger
+          ..timerDuration = const Duration(minutes: 5)
+          ..timerEndsAt = DateTime.now().subtract(const Duration(hours: 1))
+          ..timerActive = true
+          ..autoResumeEnabled = true
+          ..autoResumeHour = 9
+          ..stopAfterCurrentTrack = true;
+        final platform = _ControlledPowerPlatformService()
+          ..nativeRuntime.complete({'completedGeneration': 17})
+          ..expiryResult.complete(TimerExecutionResult.failed);
+        final timer = _createTimer(service, platform);
+        timer.setBackgroundMode(true);
+        await timer.saveSettings();
+        await timer.saveRuntime();
+        if (startup) {
+          await timer.resetPersistedState();
+          service.timerGeneration = 0;
+          await timer.loadPersistedState();
+          await timer.loadRuntimeFromSystem();
+        } else {
+          await timer.syncRuntimeFromNative();
+        }
+        timer.setBackgroundMode(false);
+        timer.retryOverdueAutoResume();
+        await Future<void>.delayed(Duration.zero);
+
+        expect(platform.expiryStarted.isCompleted, isFalse);
+        expect(platform.autoResumeExecutions, 0);
+        expect(timer.hasArmedRuntime, isFalse);
+        expect(service.timerMode, isNull);
+        expect(service.stopAfterCurrentTrack, isFalse);
+        expect(service.autoResumeEnabled, isFalse);
+        expect(service.autoResumeAt, isNull);
+        expect(service.timerDraftMode, TimerMode.manual);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getString('timer_runtime_v1'), isNull);
+        final settings = jsonDecode(prefs.getString('timer_settings_v1')!);
+        expect(settings['autoResumeEnabled'], isFalse);
+        expect(settings['autoResumeHour'], 7);
+      });
+    }
+
     test(
       'native completed generation prevents foreground timer fallback from re-pausing restarted playback',
       () async {
@@ -1656,6 +1706,8 @@ void main() {
         timer.retryOverdueAutoResume();
         await Future<void>.delayed(const Duration(milliseconds: 350));
 
+        expect(service.autoResumeEnabled, isFalse);
+        expect(timer.hasArmedRuntime, isFalse);
         expect(globalFades, isEmpty);
         expect(sessionFades['session-b'], isNull);
         expect(sessionFades['session-a'], isNotNull);

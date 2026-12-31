@@ -52,6 +52,32 @@ class DocumentPathResolverTest {
     }
 
     @Test
+    fun `archive rollback respects nested grants and preserves changed files and nonempty folders`() {
+        val context = RuntimeEnvironment.getApplication()
+        val storage = DocumentStorageOperations(context)
+        provider.allowDelete = true
+        val root = storage.createArchiveEntry(selected.toString(), true, "Work", null)
+        val folder = Uri.parse(root.getValue("uri"))
+        assertTrue(provider.queriedParents.contains("selected-child"))
+        assertFalse(provider.queriedParents.contains("authorized-root"))
+        val source = java.io.File.createTempFile("archive", ".mp3", context.cacheDir)
+        try {
+            source.writeText("original")
+            val created = storage.createArchiveEntry(folder.toString(), false, "track.mp3", source.path)
+            val uri = Uri.parse(created.getValue("uri"))
+            val crc = java.util.zip.CRC32().apply { update(source.readBytes()) }.value
+            assertFalse(storage.rollbackArchiveEntry(folder, null))
+            assertFalse(storage.rollbackArchiveEntry(uri, crc + 1))
+            assertTrue(provider.attemptedDeletes.isEmpty())
+            assertTrue(storage.rollbackArchiveEntry(uri, crc))
+            assertTrue(storage.rollbackArchiveEntry(folder, null))
+            assertEquals(listOf(uri, folder), provider.attemptedDeletes)
+        } finally {
+            source.delete()
+        }
+    }
+
+    @Test
     fun `LAN document ranges keep independent offsets and release handles`() {
         val streams = LanDocumentStreams(DocumentStorageOperations(RuntimeEnvironment.getApplication()))
         provider.addSubtitle("lan-test", "voice.srt", "0123456789")

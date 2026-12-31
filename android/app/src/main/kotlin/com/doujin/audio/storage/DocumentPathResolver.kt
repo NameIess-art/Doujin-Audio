@@ -42,7 +42,11 @@ internal fun parseStrictSyntheticChildPath(targetPath: String): Pair<Uri, List<S
     parseStrictSyntheticChildPathOrNull(targetPath)
         ?: throw IllegalArgumentException("Invalid synthetic document child path")
 
-internal fun listReadableDirectoryDocuments(context: Context, folder: Uri): List<DirectoryDocument> {
+internal fun listReadableDirectoryDocuments(
+    context: Context,
+    folder: Uri,
+    requireComplete: Boolean = false
+): List<DirectoryDocument> {
     val children = DocumentsContract.buildChildDocumentsUriUsingTree(
         folder, DocumentsContract.getDocumentId(folder)
     )
@@ -56,6 +60,10 @@ internal fun listReadableDirectoryDocuments(context: Context, folder: Uri): List
         DocumentsContract.Document.COLUMN_LAST_MODIFIED
     ), null, null, null) ?: throw IOException("Document provider query failed: $children")
     return cursor.use {
+        if (requireComplete && (it.extras?.getBoolean(DocumentsContract.EXTRA_LOADING) == true ||
+                !it.extras?.getString(DocumentsContract.EXTRA_ERROR).isNullOrBlank())) {
+            throw IOException("Incomplete archive directory listing")
+        }
         val idColumn = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
         val nameColumn = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
         val mimeColumn = it.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)

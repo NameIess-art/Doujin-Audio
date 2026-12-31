@@ -452,7 +452,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
             WebDavClient client,
             Uri fileUri,
             String destination,
-            bool exists,
+            bool verified,
           })
         >[];
     try {
@@ -496,17 +496,39 @@ class CrossPlatformSyncService extends ChangeNotifier {
           final fileUri = client.resolveRelativePath(
             '$devicesPath/$ownFileName',
           );
+          final destination = _webDavAccountScope(fileUri, username);
+          final own = entries
+              .where((e) => !e.isDirectory && e.name == ownFileName)
+              .firstOrNull;
+          var current = false;
+          if (own != null && own.contentLength != 0) {
+            try {
+              current = await _verifyPublication(
+                client,
+                fileUri,
+                own,
+                destination,
+                published,
+              );
+            } on Exception catch (error, stack) {
+              if (error is! WebDavException || !error.isNotFound) {
+                AppLogService.warning(
+                  'webdav_sync_verification_failed',
+                  error: error,
+                  stackTrace: stack,
+                );
+                failed.add(source.id);
+                changes.failures++;
+                continue;
+              }
+            }
+          }
           ready.add((
             sourceId: source.id,
             client: client,
             fileUri: fileUri,
-            destination: _webDavAccountScope(fileUri, username),
-            exists: entries.any(
-              (entry) =>
-                  !entry.isDirectory &&
-                  entry.name == ownFileName &&
-                  entry.contentLength != 0,
-            ),
+            destination: destination,
+            verified: current,
           ));
           final scope = _webDavAccountScope(devicesDir, username);
           final prefix = source.id.isEmpty ? '' : '${source.id}::';
@@ -591,7 +613,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
           lastSnapshot.$2 == extrasDigest &&
           ready.every(
             (remote) =>
-                remote.exists &&
+                remote.verified &&
                 published[remote.destination] == lastSnapshot.$3,
           );
       final (revision, snapshot) = await _repository.exportSnapshot(
@@ -603,7 +625,7 @@ class CrossPlatformSyncService extends ChangeNotifier {
       if (snapshot != null) {
         final knownDigests = <String?>{
           for (final remote in ready)
-            if (remote.exists) published[remote.destination] else null,
+            if (remote.verified) published[remote.destination] else null,
         };
         final (digest, bytes) = await _encodeExport(
           snapshot,
@@ -615,9 +637,10 @@ class CrossPlatformSyncService extends ChangeNotifier {
             : (revision, extrasDigest, digest);
         final visited = <String>{};
         var publicationChanged = false;
+        String? proof;
         for (final remote in ready) {
           if (visited.contains(remote.destination)) continue;
-          if (remote.exists && published[remote.destination] == digest) {
+          if (remote.verified && published[remote.destination] == digest) {
             visited.add(remote.destination);
             publishedOrCurrent = true;
             continue;
@@ -638,9 +661,14 @@ class CrossPlatformSyncService extends ChangeNotifier {
           if (uploaded) {
             visited.add(remote.destination);
             published[remote.destination] = digest;
+            proof ??= await _publicationProof(bytes!);
+            published['bytes:${remote.destination}'] = proof;
+            published.remove('version:${remote.destination}');
             publicationChanged = true;
             publishedOrCurrent = true;
-          } else if (!remote.exists) {
+          } else if (!remote.verified) {
+            published.remove('bytes:${remote.destination}');
+            published.remove('version:${remote.destination}');
             publicationChanged =
                 published.remove(remote.destination) != null ||
                 publicationChanged;
@@ -1445,6 +1473,48 @@ class CrossPlatformSyncService extends ChangeNotifier {
     }
     return <String, String>{};
   }
+
+  // The local snapshot digest ignores volatile export fields. Verify the
+  // uploaded bytes separately before trusting an observed remote version.
+  static Future<bool> _verifyPublication(
+    WebDavClient client,
+    Uri uri,
+    WebDavEntry entry,
+    String destination,
+    Map<String, String> published,
+  ) async {
+    final proof = published['bytes:$destination'];
+    if (proof == null ||
+        (entry.contentLength != null &&
+            !proof.startsWith('${entry.contentLength}:'))) {
+      return false;
+    }
+    final etag = entry.etag;
+    final marker = etag == null || etag.isEmpty || etag.startsWith('W/')
+        ? null
+        : jsonEncode([etag, entry.contentLength]);
+    if (marker != null && published['version:$destination'] == marker) {
+      return true;
+    }
+    final bytes = await client.getBytes(uri, maxBytes: _maxCompressedSyncBytes);
+    if (proof != await _publicationProof(bytes)) return false;
+    if (marker != null) {
+      published['version:$destination'] = marker;
+      await AppPreferences.setString(
+        _webDavPublishedPrefKey,
+        jsonEncode(published),
+      );
+    }
+    return true;
+  }
+
+  static Future<String> _publicationProof(Uint8List bytes) async =>
+      bytes.length < 256 * 1024
+      ? _digestBytes(bytes)
+      : compute(_digestBytes, bytes);
+
+  static String _digestBytes(Uint8List bytes) =>
+      '${bytes.length}:${sha256.convert(bytes)}';
 
   static String? _entryVersionMarker(WebDavEntry entry) {
     if (entry.etag != null && entry.etag!.isNotEmpty) return 'e:${entry.etag}';

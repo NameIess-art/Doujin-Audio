@@ -775,6 +775,9 @@ void main() {
       // Corrupt HTML payload replacing cached audio -> miss even without size.
       await File(cachedPath!).writeAsString('<html>error</html>');
       expect(await service.findCachedTrackPath(validTrack), isNull);
+      // A later commit must be visible without an unrelated cache eviction.
+      await File(cachedPath).writeAsBytes(_mp3Header);
+      expect(await service.findCachedTrackPath(validTrack), cachedPath);
     },
   );
 }

@@ -7,6 +7,7 @@ import 'package:path/path.dart' as path;
 
 import '../../../core/media/audio_detail.dart';
 import '../../../core/media/audio_detail_json_codec.dart';
+import '../../../core/media/cover_image_format.dart';
 import '../../../core/media/dlsite_metadata.dart';
 import '../../../core/media/media_file_support.dart';
 import '../../../core/media/natural_sort.dart';
@@ -414,10 +415,11 @@ class WebDavMediaSourceAdapter {
       throw StateError('Missing WebDAV directory URI');
     }
     final originalDir = WebDavClient.normalizeDirectoryUri(Uri.parse(rawDir));
-    final existingBytes = await client.getBytesOrNull(
+    final existing = await client.getFile(
       originalDir.resolve(audioDetailDocumentName),
       maxBytes: 2 * 1024 * 1024,
     );
+    final existingBytes = existing.bytes;
     var currentDirUri = originalDir;
     var currentWork = work;
 
@@ -437,11 +439,18 @@ class WebDavMediaSourceAdapter {
     }
 
     String? savedRelCover;
-    String? nextCoverUrl = currentWork.coverUrl;
-    if (coverBytes != null && coverBytes.isNotEmpty) {
-      final safeExt = coverExtension.replaceAll(RegExp(r'[^a-zA-Z0-9]'), '');
-      final fileName =
-          'cover.${safeExt.isEmpty ? 'jpg' : safeExt.toLowerCase()}';
+    String? nextCoverUrl = _movedCover(
+      work.coverUrl,
+      originalDir,
+      currentDirUri,
+    );
+    if (coverBytes != null) {
+      final mime = await validatedRemoteCoverMime(coverBytes);
+      if (mime == null) throw const FormatException('invalid_cover');
+      final extension = mime == 'image/jpeg' && coverExtension.toLowerCase() == 'jpeg'
+          ? 'jpeg'
+          : extensionForCoverMimeType(mime);
+      final fileName = 'cover-${sha256.convert(coverBytes)}.$extension';
       final coverUri = currentDirUri.resolve(Uri.encodeComponent(fileName));
       savedRelCover = fileName;
       nextCoverUrl = coverUri.toString();
@@ -487,13 +496,28 @@ class WebDavMediaSourceAdapter {
         throw const AudioDetailRenameException('renameFailed');
       }
     }
-    if (savedRelCover != null && coverBytes != null) {
+    try {
+      if (savedRelCover != null && coverBytes != null) {
+        await client.putBytesAtomic(
+          currentDirUri.resolve(savedRelCover),
+          coverBytes,
+        );
+      }
       await client.putBytesAtomic(
-        currentDirUri.resolve(savedRelCover),
-        coverBytes,
+        jsonUri,
+        encoded,
+        expectedEtag: existing.etag,
+        createOnly: existingBytes == null,
       );
+    } catch (_) {
+      if (originalDir != currentDirUri) {
+        await client.moveUri(
+          sourceUri: currentDirUri,
+          destinationUri: originalDir,
+        );
+      }
+      rethrow;
     }
-    await client.putBytesAtomic(jsonUri, encoded);
 
     return currentWork.copyWith(
       rjCode: nextDetail.rjCode,
@@ -504,7 +528,9 @@ class WebDavMediaSourceAdapter {
       voiceActors: nextDetail.voiceActors,
       tags: nextDetail.tags,
       releaseDateMs: nextDetail.releaseDate?.millisecondsSinceEpoch,
-      durationMs: nextDetail.duration?.inMilliseconds ?? currentWork.durationMs,
+      durationMs:
+          nextDetail.duration?.inMilliseconds ??
+          (preserveDuration ? currentWork.durationMs : 0),
       salesCount: nextDetail.salesCount,
       rating: nextDetail.rating,
       coverUrl: nextCoverUrl,
@@ -526,10 +552,8 @@ class WebDavMediaSourceAdapter {
     }
     final dirUri = WebDavClient.normalizeDirectoryUri(Uri.parse(rawDir));
     final jsonUri = dirUri.resolve(audioDetailDocumentName);
-    final existingBytes = await client.getBytesOrNull(
-      jsonUri,
-      maxBytes: 2 * 1024 * 1024,
-    );
+    final existing = await client.getFile(jsonUri, maxBytes: 2 * 1024 * 1024);
+    final existingBytes = existing.bytes;
     final target = AudioDetailTarget.libraryRootFolder(dirUri.path);
     final baseDetail = existingBytes == null
         ? _detailFromRemoteWork(work, target)
@@ -547,7 +571,12 @@ class WebDavMediaSourceAdapter {
     );
 
     final encoded = _encodeSidecar(existingBytes, nextDetail);
-    await client.putBytesAtomic(jsonUri, encoded);
+    await client.putBytesAtomic(
+      jsonUri,
+      encoded,
+      expectedEtag: existing.etag,
+      createOnly: existingBytes == null,
+    );
 
     return work.copyWith(
       listenStatus: listenStatus?.wireValue,
@@ -558,7 +587,24 @@ class WebDavMediaSourceAdapter {
     );
   }
 
-  Future<void> renameWorkEntry({
+  static String? _movedCover(String? cover, Uri source, Uri destination) {
+    if (cover == null || source == destination) return cover;
+    final uri = Uri.tryParse(cover);
+    if (uri == null ||
+        uri.scheme != source.scheme ||
+        uri.authority != source.authority ||
+        !(uri.path == source.path ||
+            source.path.endsWith('/') && uri.path.startsWith(source.path))) {
+      return cover;
+    }
+    return uri
+        .replace(
+          path: destination.path + uri.path.substring(source.path.length),
+        )
+        .toString();
+  }
+
+  Future<RemoteLibraryWork> renameWorkEntry({
     required RemoteLibraryWork work,
     required WebDavClient client,
     required String relativePath,
@@ -592,7 +638,31 @@ class WebDavMediaSourceAdapter {
     final destSegments = <String>[...parentSegments, newEntryName];
     final encodedDest = destSegments.map(Uri.encodeComponent).join('/');
     final destUri = dirUri.resolve(isDirectory ? '$encodedDest/' : encodedDest);
-    if (sourceUri == destUri) return;
+    if (sourceUri == destUri) return work;
+
+    final jsonUri = dirUri.resolve(audioDetailDocumentName);
+    final existing = await client.getFile(jsonUri, maxBytes: 2 * 1024 * 1024);
+    final bytes = existing.bytes;
+    final detail = bytes == null
+        ? null
+        : _jsonCodec.decode(
+            bytes,
+            AudioDetailTarget.libraryRootFolder(dirUri.path),
+          );
+    final old = detail?.cardCoverPath?.replaceAll('\\', '/');
+    final from = relSegments.join('/');
+    final changed =
+        old != null && (old == from || isDirectory && old.startsWith('$from/'));
+    final now = DateTime.now();
+    final replacement = changed
+        ? destSegments.join('/') + old.substring(from.length)
+        : null;
+    final encoded = replacement == null
+        ? null
+        : _encodeSidecar(
+            bytes,
+            detail!.copyWith(cardCoverPath: replacement, updatedAt: now),
+          );
 
     try {
       await client.moveUri(
@@ -605,6 +675,24 @@ class WebDavMediaSourceAdapter {
       }
       throw const AudioDetailRenameException('renameFailed');
     }
+    if (encoded != null) {
+      try {
+        await client.putBytesAtomic(
+          jsonUri,
+          encoded,
+          expectedEtag: existing.etag,
+        );
+      } catch (_) {
+        await client.moveUri(sourceUri: destUri, destinationUri: sourceUri);
+        rethrow;
+      }
+    }
+    return work.copyWith(
+      coverUrl: _movedCover(work.coverUrl, sourceUri, destUri),
+      detailUpdatedAtMs: changed
+          ? now.millisecondsSinceEpoch
+          : work.detailUpdatedAtMs,
+    );
   }
 
   Future<RemoteLibraryWork> setWorkCoverFromRelativePath({
@@ -629,10 +717,8 @@ class WebDavMediaSourceAdapter {
     );
 
     final jsonUri = dirUri.resolve(audioDetailDocumentName);
-    final existingBytes = await client.getBytesOrNull(
-      jsonUri,
-      maxBytes: 2 * 1024 * 1024,
-    );
+    final existing = await client.getFile(jsonUri, maxBytes: 2 * 1024 * 1024);
+    final existingBytes = existing.bytes;
     final target = AudioDetailTarget.libraryRootFolder(dirUri.path);
     final baseDetail = existingBytes == null
         ? _detailFromRemoteWork(work, target)
@@ -646,7 +732,12 @@ class WebDavMediaSourceAdapter {
       updatedAt: now,
     );
     final encoded = _encodeSidecar(existingBytes, nextDetail);
-    await client.putBytesAtomic(jsonUri, encoded);
+    await client.putBytesAtomic(
+      jsonUri,
+      encoded,
+      expectedEtag: existing.etag,
+      createOnly: existingBytes == null,
+    );
 
     return work.copyWith(
       coverUrl: coverUri.toString(),

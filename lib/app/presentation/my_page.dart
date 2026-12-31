@@ -931,6 +931,7 @@ class _MyPageState extends ConsumerState<MyPage>
                             child: voices
                                 ? VoiceActorLabel(
                                     name: tag.name,
+                                    catalogKey: tag.key,
                                     aliases: tag.aliases,
                                     child: label,
                                   )
@@ -957,6 +958,7 @@ class _MyPageState extends ConsumerState<MyPage>
                   labelBuilder: voices
                       ? (text) => VoiceActorLabel(
                           name: tag.name,
+                          catalogKey: tag.key,
                           aliases: tag.aliases,
                           size: VoiceActorLabel.chipSize,
                           child: text,
@@ -1286,6 +1288,7 @@ class _MyPageState extends ConsumerState<MyPage>
                         Flexible(
                           child: VoiceActorLabel(
                             name: tag.name,
+                            catalogKey: tag.key,
                             aliases: tag.aliases,
                             child: Text(
                               tag.name,

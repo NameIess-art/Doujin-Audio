@@ -7,6 +7,7 @@ import android.os.SystemClock
 import androidx.media3.common.PlaybackException
 import com.doujin.audio.player.notification.PlaybackTimerAlarmScheduler
 import com.doujin.audio.player.service.NativePlaybackService
+import com.doujin.audio.player.service.NativeTimerResumeResult
 import com.doujin.audio.player.session.NativePlaybackStatePersistenceCoordinator
 import com.doujin.audio.player.session.NativePlaybackStateStore
 import com.doujin.audio.player.session.NativePlaybackTimerExecution
@@ -33,6 +34,54 @@ class PlaybackTimerAlarmSchedulerTest {
         NativePlaybackStateStore.clearTimerRuntimeState(context)
         NativePlaybackStateStore.clearPausedSessionIds(context)
         NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
+    }
+
+    @Test
+    fun `successful automatic playback completes the countdown without scheduling tomorrow`() {
+        val state = timerState().copy(
+            timerEndsAtWallClockMs = null,
+            timerEndsElapsedRealtimeMs = null,
+            autoResumeAtMs = System.currentTimeMillis() - 1000
+        )
+        NativePlaybackStateStore.saveTimerRuntimeState(context, state)
+        NativePlaybackStateStore.storePausedSessionIds(context, state.pausedSessionIds)
+        NativePlaybackStateStore.storeTimerCandidateSessionIds(context, state.pausedSessionIds)
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            PlaybackTimerAlarmScheduler,
+            "persistAutoResumeOutcome",
+            ClassParameter.from(Context::class.java, context),
+            ClassParameter.from(StoredPlaybackTimerRuntimeState::class.java, state),
+            ClassParameter.from(Int::class.javaPrimitiveType, 0),
+            ClassParameter.from(List::class.java, state.pausedSessionIds),
+            ClassParameter.from(
+                NativeTimerResumeResult::class.java,
+                NativeTimerResumeResult(state.pausedSessionIds, audioFocusDenied = false)
+            )
+        )
+
+        assertEquals(state.generation, NativePlaybackStateStore.loadCompletedTimerGeneration(context))
+        assertNull(NativePlaybackStateStore.loadTimerRuntimeState(context))
+        assertTrue(NativePlaybackStateStore.loadPausedSessionIds(context).isEmpty())
+        assertTrue(NativePlaybackStateStore.loadTimerCandidateSessionIds(context).isEmpty())
+        assertTrue(shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
+    }
+
+    @Test
+    fun `completed auto resume leaves a generation marker for the sleeping Flutter countdown`() {
+        val deadline = System.currentTimeMillis() - 1000
+        val state = timerState().copy(
+            timerEndsAtWallClockMs = null,
+            timerEndsElapsedRealtimeMs = null,
+            autoResumeAtMs = deadline
+        )
+        NativePlaybackStateStore.saveTimerRuntimeState(context, state)
+        NativePlaybackStateStore.recordCompletedAutoResume(context, state.generation, deadline)
+
+        repeat(2) { PlaybackTimerAlarmScheduler.rescheduleFromStoredState(context) }
+
+        assertNull(NativePlaybackStateStore.loadTimerRuntimeState(context))
+        assertEquals(state.generation, NativePlaybackStateStore.loadCompletedTimerGeneration(context))
+        assertTrue(shadowOf(context.getSystemService(AlarmManager::class.java)).scheduledAlarms.isEmpty())
     }
 
     @Test

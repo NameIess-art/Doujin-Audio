@@ -493,6 +493,7 @@ class _MyTagManagementPageState extends ConsumerState<MyTagManagementPage> {
               final avatars = _avatars;
               Widget voiceLabel(String key, Text text) => VoiceActorLabel(
                 name: view.labels[key]!,
+                catalogKey: key,
                 aliases: view.lowerAliases[key]!,
                 size: VoiceActorLabel.catalogSize,
                 catalog: avatars,

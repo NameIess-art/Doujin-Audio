@@ -190,14 +190,9 @@ void main() {
         final theme = tester.widget<SessionDetailTheme>(
           find.descendant(of: carousel, matching: find.byType(SessionDetailTheme)),
         );
-        final blur = tester.widget<SessionDetailBlurredCoverBackground>(background);
-        expect(blur.initialCoverPath, coverFile.path);
-        expect(blur.coverPathFuture, same(theme.coverPathFuture));
-        expect(blur.requestKey, theme.requestKey);
-        expect(tester.getSize(background), tester.getSize(carousel));
-      } else {
-        expect(background, findsNothing);
+        expect(theme.initialCoverPath, coverFile.path);
       }
+      expect(background, findsNothing);
       final initialCoverSize = tester.getSize(cover.first);
       final fileImage = find.descendant(
         of: cover.first,

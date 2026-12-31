@@ -6,6 +6,22 @@ import 'package:doujin_audio/features/asmr/domain/asmr_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
+  test('evicted tree and error revisions expire without reusing versions', () {
+    final store = AsmrWorkContentStore(onChanged: () {});
+    for (var i = 0; i < 100; i++) {
+      store.storeTrackTree('w$i', []);
+      store.bumpTrackRevision('w$i');
+      store.setTrackTreeError('e$i', StateError('offline'));
+      store.bumpTrackRevision('e$i');
+    }
+    expect(store.trackTreeViewState('w0').revision, 0);
+    expect(store.trackTreeViewState('e0').revision, 0);
+    final latest = store.trackTreeViewState('w99').revision;
+    store.storeTrackTree('w0', []);
+    store.bumpTrackRevision('w0');
+    expect(store.trackTreeViewState('w0').revision, greaterThan(latest));
+  });
+
   const key = (
     workKey: 'code:RJ000001',
     contentEpoch: 0,

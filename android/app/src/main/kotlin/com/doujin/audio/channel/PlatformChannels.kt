@@ -109,6 +109,8 @@ internal object FileCacheMethods {
     const val DOCUMENT_PATH_EXISTS = "documentPathExists"
     const val RESOLVE_DOCUMENT_FILE_SYSTEM_PATH = "resolveDocumentFileSystemPath"
     const val GET_STORAGE_USAGE = "getStorageUsage"
+    const val CREATE_ARCHIVE_ENTRY = "createArchiveEntry"
+    const val ROLLBACK_ARCHIVE_ENTRY = "rollbackArchiveEntry"
     const val ENSURE_FOLDER_PATH = "ensureFolderPath"
     const val EXPORT_FILE = "exportFile"
     const val LIST_CHILD_FOLDERS = "listChildFolders"

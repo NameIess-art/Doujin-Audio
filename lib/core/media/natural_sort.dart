@@ -60,7 +60,7 @@ int? _compareNaturalAsciiFolded(String left, String right) {
 }
 
 int compareNatural(String left, String right, {bool caseSensitive = false}) {
-  if (identical(left, right)) return 0;
+  if (left == right) return 0;
 
   if (!caseSensitive) {
     final asciiResult = _compareNaturalAsciiFolded(left, right);
@@ -96,6 +96,23 @@ int compareNatural(String left, String right, {bool caseSensitive = false}) {
         leftIndex = leftEnd;
         rightIndex = rightEnd;
         continue;
+      }
+      // Shared chapter prefixes need no BigInt conversion. Only skip a
+      // complete run on both sides, since 十 and 十一 have different values.
+      if (leftCode == rightCode) {
+        final end = _consumeChineseNumerals(normalizedLeft, leftIndex);
+        final otherEnd = rightIndex + (end - leftIndex);
+        if (otherEnd <= normalizedRight.length &&
+            (otherEnd == normalizedRight.length ||
+                !_isChineseNumeralChar(normalizedRight.codeUnitAt(otherEnd))) &&
+            normalizedRight.startsWith(
+              normalizedLeft.substring(leftIndex, end),
+              rightIndex,
+            )) {
+          leftIndex = end;
+          rightIndex = otherEnd;
+          continue;
+        }
       }
       final leftToken = _consumeNumber(normalizedLeft, leftIndex);
       final rightToken = _consumeNumber(normalizedRight, rightIndex);

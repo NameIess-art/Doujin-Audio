@@ -10,6 +10,7 @@ import 'top_page_header.dart' show AppLoadingTitle;
 import 'app_entry_ink_well.dart';
 import 'app_search_filters.dart';
 import 'unified_popup_menu.dart';
+import 'voice_actor_label.dart';
 import '../media/search_query_utils.dart';
 import '../ui/ui_interaction_coordinator.dart';
 
@@ -30,6 +31,7 @@ class AppSearchSuggestionSection extends StatelessWidget {
     this.onRetry,
     this.retryLabel = 'Retry',
     this.maxExpandedItems,
+    this.voiceAvatars,
     this.onClear,
     this.clearLabel = 'Clear',
     this.buildItemMenu,
@@ -50,6 +52,7 @@ class AppSearchSuggestionSection extends StatelessWidget {
   final VoidCallback? onRetry;
   final String retryLabel;
   final int? maxExpandedItems;
+  final VoiceAvatarCatalog? voiceAvatars;
   final VoidCallback? onClear;
   final String clearLabel;
   final List<UnifiedMenuEntry<VoidCallback>> Function(String)? buildItemMenu;
@@ -75,6 +78,17 @@ class AppSearchSuggestionSection extends StatelessWidget {
         buildItemMenu: buildItemMenu,
         accentColor: accent,
         maxItems: maxExpandedItems,
+        leadingWidth: voiceAvatars == null
+            ? 0
+            : VoiceActorLabel.chipSize + VoiceActorLabel.gap,
+        labelBuilder: voiceAvatars == null
+            ? null
+            : (name, text) => VoiceActorLabel(
+                name: name,
+                size: VoiceActorLabel.chipSize,
+                catalog: voiceAvatars,
+                child: text,
+              ),
         collapsedRows: 3,
         headerBuilder: (context, canExpand, expanded, toggle) => Column(
           crossAxisAlignment: CrossAxisAlignment.start,

@@ -245,7 +245,107 @@ void main() {
     );
   });
 
+  test('verified portraits prefer UUID and ignore generic caches', () async {
+    const profile = VerifiedVoiceProfile.hazuki;
+    final calls = <String>[];
+    final service = VoiceAvatarService(
+      directory: () async => root,
+      fetch: (_) async => null,
+      fetchVerified: (id) async {
+        calls.add(id);
+        return png;
+      },
+    );
+    expect(
+      await service.lookup(profile.name, [], asmrOneId: 'unrelated'),
+      isNull,
+    );
+    expect(await service.lookup(profile.name, [], cacheOnly: true), isNull);
+    expect(calls, isEmpty);
+    expect(await service.lookup('安里', [], asmrOneId: profile.id), png);
+    expect(await service.lookup(profile.name, [], cacheOnly: true), png);
+    expect(await service.lookup('安里', [], cacheOnly: true), isNull);
+    expect(calls, [profile.id]);
+  });
+
+  test('安里 retries a transient failure and reuses the UUID cache', () async {
+    var attempts = 0;
+    final service = VoiceAvatarService(
+      directory: () async => root,
+      fetchVerified: (id) async {
+        expect(id, VerifiedVoiceProfile.anri.id);
+        if (++attempts == 1) throw const HttpException('HTTP 503');
+        return png;
+      },
+    );
+    expect(await service.load('安里'), png);
+    expect(await service.lookup('安里', [], cacheOnly: true), png);
+    expect(attempts, 2);
+  });
+
+  test(
+    'verified retries stop when scrolling starts and do not cache misses',
+    () async {
+      var allowed = true;
+      var attempts = 0;
+      final service = VoiceAvatarService(
+        directory: () async => root,
+        fetchVerified: (_) async {
+          attempts++;
+          allowed = false;
+          return null;
+        },
+      );
+      expect(await service.lookup('安里', [], canFetch: () => allowed), isNull);
+      expect(attempts, 1);
+      expect(await service.load('安里'), isNull);
+      expect(attempts, 3);
+      expect(root.listSync(recursive: true).whereType<File>(), isEmpty);
+    },
+  );
+
+  test('verified pages require the correct member and image host', () {
+    const html =
+        '<img alt="被談聲聆 安里 配音 網配 聲演 演員" srcset="https://img.portaly.cc/a/rs:fill:16/a 16w, https://img.portaly.cc/b/rs:fill:96/b 96w, https://img.portaly.cc/c/rs:fill:128/c 128w">';
+    expect(VerifiedVoiceProfile.hazuki.portrait(html), isNull);
+    expect(
+      VerifiedVoiceProfile.anri.portrait(html).toString(),
+      'https://img.portaly.cc/b/rs:fill:96/b',
+    );
+    expect(
+      VerifiedVoiceProfile.anri.portrait(html, alternate: true).toString(),
+      'https://img.portaly.cc/c/rs:fill:128/c',
+    );
+    expect(
+      VerifiedVoiceProfile.uzulim.portrait(
+        '<meta property="og:image" content="https://yt3.googleusercontent.com.invalid/img">',
+      ),
+      isNull,
+    );
+  });
+
   if (const bool.fromEnvironment('LIVE_VOICE_AVATAR')) {
+    test('verified ASMR.ONE portraits resolve by ID and name', () async {
+      final service = VoiceAvatarService(directory: () async => root);
+      final images = await Future.wait(
+        VerifiedVoiceProfile.values.map((profile) async {
+          final bytes = await service.lookup(
+            'alias',
+            [],
+            asmrOneId: profile.id,
+          );
+          expect(bytes, isNotNull, reason: profile.name);
+          expect(
+            await service.lookup(profile.name, [], cacheOnly: true),
+            bytes,
+          );
+          expect(await VoiceAvatarService.hasPortrait(bytes!), isTrue);
+          return base64Encode(bytes);
+        }),
+      );
+      expect(images.toSet(), hasLength(3));
+    });
+
     test(
       'all six directory portraits decode and survive a cache-only lookup',
       () async {

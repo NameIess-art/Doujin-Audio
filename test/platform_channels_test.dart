@@ -42,6 +42,8 @@ void main() {
       FileCacheMethod.writeFileBytesToFolder,
       FileCacheMethod.documentPathExists,
       FileCacheMethod.resolveDocumentFileSystemPath,
+      FileCacheMethod.createArchiveEntry,
+      FileCacheMethod.rollbackArchiveEntry,
       FileCacheMethod.ensureFolderPath,
       FileCacheMethod.copyFileToFolder,
       FileCacheMethod.exportFile,

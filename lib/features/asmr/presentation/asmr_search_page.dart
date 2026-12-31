@@ -550,6 +550,7 @@ class _AsmrSearchPageState extends ConsumerState<AsmrSearchPage>
                       key: const ValueKey('asmr_search_voice_actors'),
                       title: i18n.tr('search_hot_voice_actors'),
                       items: voiceActors,
+                      voiceAvatars: _draft.voiceAvatars,
                       maxExpandedItems: AsmrSearchSuggestions.displayLimit,
                       isLoading: isLoadingSuggestions,
                       isSelected: isSuggestionSelected,

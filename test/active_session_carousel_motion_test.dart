@@ -17,6 +17,7 @@ import 'package:doujin_audio/features/player/application/playback_subtitle_servi
 import 'package:doujin_audio/features/player/domain/playback_mode.dart';
 import 'package:doujin_audio/features/player/presentation/active_session_carousel.dart';
 import 'package:doujin_audio/features/player/presentation/playback_position_ui_gate.dart';
+import 'package:doujin_audio/features/player/presentation/playlist/session_detail_background.dart';
 import 'package:doujin_audio/features/player/presentation/playlist_tab.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart' show PointerDeviceKind;
@@ -118,6 +119,13 @@ void main() {
         final slider = find.byType(Slider).hitTestable();
         final bar = find.byType(ActiveSessionCarousel);
         final windows = platform == TargetPlatform.windows;
+        expect(
+          find.descendant(
+            of: bar,
+            matching: find.byType(SessionDetailBlurredCoverBackground),
+          ),
+          windows ? findsNothing : findsWidgets,
+        );
         expect(tester.getSize(bar).height, windows ? 60 : 68);
         final indicator = find.byKey(
           const ValueKey('active_session_indicator'),

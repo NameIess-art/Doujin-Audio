@@ -42,15 +42,11 @@ class AsmrPlaybackCacheService
   final Map<String, _PlaybackCacheTransfer> _inFlight = {};
   final Map<String, _PlaybackCacheTransfer> _owners = {};
   final Queue<_PlaybackCacheTransfer> _waitingTransfers = Queue();
-  Set<String>? _knownCachedFiles;
-  Future<Set<String>>? _knownCachedFilesFuture;
-  int _knownCachedEvictionGen = -1;
   int _activeTransfers = 0;
   bool _disposed = false;
 
-  /// Fast O(1) lookup against the lazily scanned disk index for an already
-  /// cached local playback file (across mirror-independent canonical keys and
-  /// legacy v2 URL-hash keys).
+  // Probe only the two possible names. A directory snapshot can miss a
+  // concurrent commit or outlive an eviction.
   @override
   Future<String?> findCachedTrackPath(
     MusicTrack track, {
@@ -63,68 +59,28 @@ class AsmrPlaybackCacheService
     final source = _cacheableSource(track, playedPath: playedPath);
     if (source == null) return null;
     final root = await _cacheRoot();
-    final known = await _ensureKnownCachedFiles(root);
-    final canonicalName = _fileNameFor(source, track);
-    final legacyName = _legacyV2FileNameFor(source, track);
-    final candidateName = known.contains(canonicalName)
-        ? canonicalName
-        : (legacyName != canonicalName && known.contains(legacyName))
-        ? legacyName
-        : null;
-    if (candidateName == null) return null;
-    final file = File(path.join(root.path, candidateName));
-    final expectedBytes = _expectedBytes(track, source);
-    try {
-      if (await file.exists()) {
-        final length = await file.length();
-        if (length > 0 && (expectedBytes == null || length == expectedBytes)) {
-          await validateAsmrAudioFile(file);
-          return file.path;
-        }
-      }
-    } on FormatException {
-      // Treat truncated or corrupt cache entries as a cache miss.
-    } on FileSystemException {
-      // Treat concurrent eviction or unreadable files as a cache miss.
-    }
-    known.remove(candidateName);
-    return null;
-  }
-
-  Future<Set<String>> _ensureKnownCachedFiles(Directory root) {
-    final currentGen = AppCacheService.evictionGeneration;
-    if (_knownCachedFiles != null && _knownCachedEvictionGen == currentGen) {
-      return Future<Set<String>>.value(_knownCachedFiles!);
-    }
-    final pending = _knownCachedFilesFuture;
-    if (pending != null && _knownCachedEvictionGen == currentGen) {
-      return pending;
-    }
-    _knownCachedEvictionGen = currentGen;
-    final load = (() async {
-      final names = <String>{};
+    final expected = _expectedBytes(track, source);
+    for (final name in {
+      _fileNameFor(source, track),
+      _legacyV2FileNameFor(source, track),
+    }) {
+      final file = File(path.join(root.path, name));
       try {
-        if (await root.exists()) {
-          await for (final entity in root.list(followLinks: false)) {
-            if (entity is File && !entity.path.endsWith('.part')) {
-              names.add(path.basename(entity.path));
-            }
-          }
+        final stat = await file.stat();
+        if (stat.type != FileSystemEntityType.file ||
+            stat.size <= 0 ||
+            (expected != null && stat.size != expected)) {
+          continue;
         }
+        await validateAsmrAudioFile(file);
+        return file.path;
+      } on FormatException {
+        // A corrupt canonical file does not invalidate the legacy copy.
       } on FileSystemException {
-        // Ignore transient directory listing failures.
+        // Concurrent eviction is a cache miss.
       }
-      if (_knownCachedEvictionGen == currentGen) {
-        _knownCachedFiles = names;
-      }
-      return names;
-    })();
-    _knownCachedFilesFuture = load;
-    return load.whenComplete(() {
-      if (identical(_knownCachedFilesFuture, load)) {
-        _knownCachedFilesFuture = null;
-      }
-    });
+    }
+    return null;
   }
 
   @override
@@ -251,7 +207,6 @@ class AsmrPlaybackCacheService
           try {
             await validateAsmrAudioFile(target);
             await target.setLastModified(DateTime.now());
-            _knownCachedFiles?.add(path.basename(target.path));
             return target.path;
           } on FormatException {
             // Older cache entries may contain a CDN error page.
@@ -266,8 +221,6 @@ class AsmrPlaybackCacheService
             await validateAsmrAudioFile(legacyV2Target);
             await legacyV2Target.rename(target.path);
             await target.setLastModified(DateTime.now());
-            _knownCachedFiles?.remove(path.basename(legacyV2Target.path));
-            _knownCachedFiles?.add(path.basename(target.path));
             return target.path;
           } on FormatException {
             await _deleteBestEffort(legacyV2Target);
@@ -306,7 +259,6 @@ class AsmrPlaybackCacheService
       }
       if (transfer.cancelled) return null;
       await temp.rename(target.path);
-      _knownCachedFiles?.add(path.basename(target.path));
       AppCacheService.scheduleEnforce();
       return target.path;
     } catch (error, stackTrace) {

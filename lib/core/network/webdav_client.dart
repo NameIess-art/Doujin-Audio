@@ -333,26 +333,67 @@ class WebDavClient {
     }
   }
 
-  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async {
-    final tempUri = fileUri.replace(path: '${fileUri.path}.tmp');
-    await _putRaw(tempUri, bytes);
-    final moveResponse = await _sendWithDigestRetry(
-      'MOVE',
-      tempUri,
-      configure: (request) {
-        request.headers.set('Destination', fileUri.toString());
-        request.headers.set('Overwrite', 'T');
-        request.contentLength = 0;
-      },
-    );
-    await moveResponse.listen(null).cancel();
-    if (moveResponse.statusCode >= 200 && moveResponse.statusCode < 300) {
-      return;
+  // Different controllers can open independent clients for the same URI.
+  static final _writes = <Uri, Future<void>>{};
+
+  Future<void> putBytesAtomic(
+    Uri fileUri,
+    Uint8List bytes, {
+    String? expectedEtag,
+    bool createOnly = false,
+  }) async {
+    final previous = _writes[fileUri];
+    final done = Completer<void>();
+    _writes[fileUri] = done.future;
+    try {
+      await previous;
+      final random = Random.secure();
+      final suffix = base64Url.encode(
+        List.generate(15, (_) => random.nextInt(256)),
+      );
+      final tempUri = fileUri.replace(path: '${fileUri.path}.$suffix.tmp');
+      await _putRaw(tempUri, bytes, createOnly: true);
+      var moved = false;
+      try {
+        final response = await _sendWithDigestRetry(
+          'MOVE',
+          tempUri,
+          configure: (request) {
+            request.headers.set('Destination', fileUri.toString());
+            request.headers.set('Overwrite', createOnly ? 'F' : 'T');
+            if (expectedEtag != null) {
+              request.headers.set('If', '<$fileUri> ([$expectedEtag])');
+            }
+            request.contentLength = 0;
+          },
+        );
+        final status = response.statusCode;
+        moved = status >= 200 && status < 300;
+        await response.listen(null).cancel();
+        if (moved) return;
+        if (status != HttpStatus.methodNotAllowed &&
+            status != HttpStatus.notImplemented) {
+          throw WebDavException(
+            'MOVE failed',
+            statusCode: status,
+            uri: fileUri,
+          );
+        }
+        await _putRaw(
+          fileUri,
+          bytes,
+          expectedEtag: expectedEtag,
+          createOnly: createOnly,
+        );
+      } finally {
+        if (!moved) await _deleteIgnoreNotFound(tempUri);
+      }
+    } finally {
+      done.complete();
+      if (identical(_writes[fileUri], done.future)) {
+        unawaited(_writes.remove(fileUri));
+      }
     }
-    // Some minimalist WebDAV backends disable MOVE; fall back to direct PUT and
-    // best-effort cleanup of the staged file.
-    await _deleteIgnoreNotFound(tempUri);
-    await _putRaw(fileUri, bytes);
   }
 
   Future<void> delete(Uri resourceUri) async {
@@ -401,7 +442,12 @@ class WebDavClient {
     );
   }
 
-  Future<void> _putRaw(Uri uri, Uint8List bytes) async {
+  Future<void> _putRaw(
+    Uri uri,
+    Uint8List bytes, {
+    String? expectedEtag,
+    bool createOnly = false,
+  }) async {
     final response = await _sendWithDigestRetry(
       'PUT',
       uri,
@@ -410,6 +456,10 @@ class WebDavClient {
           HttpHeaders.contentTypeHeader,
           'application/octet-stream',
         );
+        if (createOnly) request.headers.set(HttpHeaders.ifNoneMatchHeader, '*');
+        if (expectedEtag != null) {
+          request.headers.set(HttpHeaders.ifMatchHeader, expectedEtag);
+        }
         request.contentLength = bytes.length;
         request.add(bytes);
       },

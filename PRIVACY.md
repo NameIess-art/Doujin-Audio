@@ -30,7 +30,7 @@ Doujin Audio 不集成分析、广告、远程遥测或崩溃上报 SDK。用户
 
 ## 网络请求
 
-“我的”（含声优选择页）、收听统计报告和作品详情页会按需向 Bangumi（api.bgm.tv）查询声优名称及已有别名，并从 lain.bgm.tv 下载匹配的头像。未获得可用头像时，应用会依次用这些名称查询 VTuber Ranking（www.vtuberranking.com）、iikoe（iikoe.org）和 TwitCasting（search.twitcasting.tv），从对应的头像服务器（yt3.ggpht.com、yt3.googleusercontent.com、iikoe.s3.ap-northeast-1.amazonaws.com 或 imagegw*.twitcasting.tv）下载头像。查询不发送作品列表或收听记录。头像在本地缓存 30 天，未匹配结果缓存 24 小时。
+热门声优、“我的”（含声优选择页）、收听统计报告和作品详情页会按需加载声优头像。应用在本地按 ASMR.ONE 声优 ID 匹配已核实的档案，仅有名称时按完整名称匹配。命中档案时从被談聲聆官网（bedtimestoryasmr.com、img.portaly.cc）或 YouTube（www.youtube.com、yt3.googleusercontent.com）获取头像。其他声优会按需向 Bangumi（api.bgm.tv）查询声优名称及已有别名，并从 lain.bgm.tv 下载匹配的头像。未获得可用头像时，应用会依次用这些名称查询 VTuber Ranking（www.vtuberranking.com）、iikoe（iikoe.org）和 TwitCasting（search.twitcasting.tv），从对应的头像服务器（yt3.ggpht.com、yt3.googleusercontent.com、iikoe.s3.ap-northeast-1.amazonaws.com 或 imagegw*.twitcasting.tv）下载头像。查询不发送作品列表或收听记录。头像在本地缓存 30 天，未匹配结果缓存 24 小时。
 
 应用在使用以下功能时发送对应的网络请求。Android 与 Windows 局域网共享使用 HTTP。WebDAV 和自定义翻译可使用用户配置的 HTTP 或 HTTPS 地址。
 

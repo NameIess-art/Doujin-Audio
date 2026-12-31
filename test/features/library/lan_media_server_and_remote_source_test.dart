@@ -112,6 +112,8 @@ class _CatalogWebDav extends WebDavClient {
   int moves = 0;
   Uri? lastMoveDestination;
   bool failSidecarRead = false;
+  bool failWrite = false;
+  String? lastEtag;
   String sidecar =
       '{"schemaVersion":1,"type":"audio-detail",'
       '"workTitle":"Saved title","tags":["Saved tag"]}';
@@ -166,8 +168,16 @@ class _CatalogWebDav extends WebDavClient {
   }
 
   @override
-  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async {
+  Future<void> putBytesAtomic(
+    Uri fileUri,
+    Uint8List bytes, {
+    String? expectedEtag,
+    bool createOnly = false,
+  }) async {
     writes++;
+    if (failWrite) throw const WebDavException('failed', statusCode: 503);
+    lastEtag = expectedEtag;
+    if (fileUri.path.endsWith('.json')) sidecar = utf8.decode(bytes);
   }
 
   @override
@@ -1078,6 +1088,83 @@ void main() {
     expect(TimeSegmentLabel.trackKeyFor(unrelated), isNot(key));
   });
 
+  test(
+    'WebDAV renames retarget covers, clear duration and undo failed writes',
+    () async {
+      final client = _CatalogWebDav()
+        ..sidecarEtag = '"v1"'
+        ..sidecar = jsonEncode({
+          'schemaVersion': 1,
+          'type': 'audio-detail',
+          'cardCoverPath': 'Disc/one.png',
+          'cardCoverSelected': true,
+          'durationMs': 3600,
+        });
+      addTearDown(client.close);
+      final dir = client.baseUri.resolve('Work/');
+      final work = RemoteLibraryWork(
+        sourceId: 'dav',
+        workId: 'one',
+        rjCode: 'RJ100000',
+        title: 'Work',
+        folderName: 'Work',
+        circleName: '',
+        durationMs: 3600,
+        directoryUri: dir.toString(),
+        coverUrl: dir.resolve('Disc/one.png').toString(),
+      );
+      const adapter = WebDavMediaSourceAdapter();
+      final metadata = DlsiteMetadata(
+        rjCode: work.rjCode,
+        workTitle: work.title,
+        circleName: '',
+        voiceActors: [],
+        tags: [],
+      );
+      await expectLater(
+        adapter.saveWorkDetail(
+          work: work,
+          client: client,
+          metadata: metadata,
+          newFolderName: 'NeverMoved',
+          coverBytes: Uint8List.fromList([0xff, 0xd8, 0xff, 0xd9]),
+        ),
+        throwsFormatException,
+      );
+      expect(client.moves, 0);
+      expect(client.writes, 0);
+      final moved = await adapter.renameWorkEntry(
+        work: work,
+        client: client,
+        relativePath: 'Disc',
+        newName: 'Art',
+        isDirectory: true,
+      );
+      expect(moved.coverUrl, endsWith('/Work/Art/one.png'));
+      expect(jsonDecode(client.sidecar)['cardCoverPath'], 'Art/one.png');
+      expect(client.lastEtag, '"v1"');
+      final edited = await adapter.saveWorkDetail(
+        work: moved,
+        client: client,
+        metadata: metadata,
+        newFolderName: 'New',
+      );
+      expect(edited.durationMs, 0);
+      expect(edited.coverUrl, endsWith('/New/Art/one.png'));
+      client.failWrite = true;
+      await expectLater(
+        adapter.saveWorkDetail(
+          work: edited,
+          client: client,
+          metadata: metadata,
+          newFolderName: 'Fail',
+        ),
+        throwsA(isA<WebDavException>()),
+      );
+      expect(client.lastMoveDestination.toString(), edited.directoryUri);
+    },
+  );
+
   test('WebDAV file rename preserves the original extension', () async {
     final client = _CatalogWebDav();
     addTearDown(client.close);
@@ -1274,9 +1361,27 @@ void main() {
     final images = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => images.close(force: true));
     images.listen((request) async {
-      request.response.add(png);
+      request.response.add(
+        request.uri.path == '/broken' ? utf8.encode('<html>error</html>') : png,
+      );
       await request.response.close();
     });
+    await expectLater(
+      client.saveWorkDetail(
+        work,
+        metadata: DlsiteMetadata(
+          rjCode: 'RJ123456',
+          workTitle: 'Must not save',
+          circleName: '',
+          tags: [],
+          voiceActors: [],
+          coverUrl: 'http://127.0.0.1:${images.port}/broken',
+        ),
+        saveCover: true,
+      ),
+      throwsA(isA<HttpException>()),
+    );
+    expect(await savedImage.exists(), isFalse);
     final updated = await client.saveWorkDetail(
       work,
       metadata: DlsiteMetadata(

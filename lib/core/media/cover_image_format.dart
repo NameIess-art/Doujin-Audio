@@ -1,3 +1,6 @@
+import 'dart:typed_data';
+import 'dart:ui' as ui;
+
 import 'package:mime/mime.dart';
 
 const int maxCoverFileBytes = 8 * 1024 * 1024;
@@ -62,4 +65,27 @@ String extensionForCoverMimeType(String mimeType) {
     'image/heic' || 'image/heif' => 'heic',
     _ => 'image',
   };
+}
+
+/// A remote response may be an error page or a truncated image with valid magic.
+Future<String?> validatedRemoteCoverMime(Uint8List bytes) async {
+  final mime = detectCoverMimeType('', bytes);
+  if (!const {'image/jpeg', 'image/png', 'image/webp'}.contains(mime)) {
+    return null;
+  }
+  try {
+    final codec = await ui.instantiateImageCodec(
+      bytes,
+      targetWidth: 1,
+      targetHeight: 1,
+    );
+    try {
+      (await codec.getNextFrame()).image.dispose();
+      return mime;
+    } finally {
+      codec.dispose();
+    }
+  } on Exception {
+    return null;
+  }
 }

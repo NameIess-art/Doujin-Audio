@@ -45,6 +45,7 @@ final class AsmrWorkContentStore {
     })
   >
   _trackTreeTasks = {};
+  int _revision = 0;
   final Map<String, int> _trackRevisions = <String, int>{};
 
   static bool _playableWorkMetadataMatches(AsmrWork a, AsmrWork b) {
@@ -110,8 +111,8 @@ final class AsmrWorkContentStore {
     _playableTrackTasks.clear();
     if (clearErrors) {
       _trackTreeErrors.clear();
-      _trackRevisions.clear();
     }
+    _trackRevisions.removeWhere((key, _) => !_retained(key));
   }
 
   void cancelRequests() {
@@ -125,7 +126,9 @@ final class AsmrWorkContentStore {
     _trackTreeErrors.remove(workKey);
     _trackTreeErrors[workKey] = error;
     while (_trackTreeErrors.length > _trackTreeErrorLimit) {
-      _trackTreeErrors.remove(_trackTreeErrors.keys.first);
+      final key = _trackTreeErrors.keys.first;
+      _trackTreeErrors.remove(key);
+      if (!_retained(key)) _trackRevisions.remove(key);
     }
   }
 
@@ -176,8 +179,17 @@ final class AsmrWorkContentStore {
     return task;
   }
 
+  bool _retained(String key) =>
+      _trackCache.containsKey(key) ||
+      _loadingTrackWorkIds.contains(key) ||
+      _trackTreeErrors.containsKey(key);
+
   void bumpTrackRevision(String workKey) {
-    _trackRevisions[workKey] = (_trackRevisions[workKey] ?? 0) + 1;
+    if (_retained(workKey)) {
+      _trackRevisions[workKey] = ++_revision;
+    } else {
+      _trackRevisions.remove(workKey);
+    }
   }
 
   void bumpAllTrackRevisions() {
@@ -210,6 +222,7 @@ final class AsmrWorkContentStore {
       );
       if (evictedWorkId.isEmpty) return;
       _trackCache.remove(evictedWorkId);
+      if (!_retained(evictedWorkId)) _trackRevisions.remove(evictedWorkId);
       _visibleTrackCache.remove(evictedWorkId);
       _playableTrackCache.remove(evictedWorkId);
     }

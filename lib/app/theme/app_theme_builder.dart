@@ -45,6 +45,7 @@ ThemeData buildAppTheme({
   final tokens = baseTokens.copyWith(
     barGlassEnabled: barGlassEnabled,
     shapeSettings: shapeSettings,
+    menuBarStyle: isWindows ? AppBarStyle.classic : null,
     pureBlack: effectivePureBlack,
   );
   final floatingSurface = appFloatingSurfaceColor(scheme);

@@ -22,6 +22,7 @@ import 'page_header_inset.dart';
 import 'scroll_activity_gate.dart';
 import 'top_page_header.dart';
 import 'unified_popup_menu.dart';
+import 'voice_actor_label.dart';
 
 export 'app_search_suggestions.dart';
 
@@ -1170,6 +1171,7 @@ final class AppSearchDraftController {
 
   final TextEditingController textController = TextEditingController();
   final FocusNode focusNode = FocusNode();
+  final voiceAvatars = VoiceAvatarCatalog();
   final ValueNotifier<String> draftQuery = ValueNotifier<String>('');
   final ValueNotifier<AppSearchSuggestionSelection> suggestionSelection =
       ValueNotifier<AppSearchSuggestionSelection>(
@@ -1319,6 +1321,7 @@ final class AppSearchDraftController {
     focusNode.dispose();
     draftQuery.dispose();
     suggestionSelection.dispose();
+    voiceAvatars.dispose();
   }
 }
 
@@ -1475,12 +1478,14 @@ class AppSearchSuggestionsView extends StatelessWidget {
               List<String> items,
               String emptyText, {
               bool metadata = false,
+              VoiceAvatarCatalog? voiceAvatars,
               bool isHistory = false,
               VoidCallback? onClear,
             }) => AppSearchSuggestionSection(
               key: ValueKey('${keyPrefix}_$suffix'),
               title: title,
               items: items,
+              voiceAvatars: voiceAvatars,
               isSelected: isHistory
                   ? (item) => item == canonicalDraft
                   : isSelected,
@@ -1514,6 +1519,7 @@ class AppSearchSuggestionsView extends StatelessWidget {
                   translate('library_category_voice_actors'),
                   voiceTerms,
                   translate('library_category_no_voice_actors'),
+                  voiceAvatars: draft.voiceAvatars,
                   metadata: true,
                 ),
                 section(

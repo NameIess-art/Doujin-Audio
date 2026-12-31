@@ -230,6 +230,8 @@ void main() {
       final storage = <String, Uint8List>{};
       final directories = <String>{'/', '/sync/'};
       var rejectMove = false;
+      var conflict = false;
+      final staging = <String>{};
 
       final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
       addTearDown(() => server.close(force: true));
@@ -257,6 +259,12 @@ void main() {
             req.response.statusCode = HttpStatus.created;
             await req.response.close();
           case 'MOVE':
+            staging.add(decodedPath);
+            if (conflict) {
+              req.response.statusCode = HttpStatus.preconditionFailed;
+              await req.response.close();
+              return;
+            }
             if (rejectMove) {
               req.response.statusCode = HttpStatus.notImplemented;
               await req.response.close();
@@ -337,6 +345,22 @@ void main() {
       await client.putBytesAtomic(shardUri, Uint8List.fromList(<int>[1, 2, 3, 4]));
       expect(storage['/sync/devices/dev-a.dasync'], <int>[1, 2, 3, 4]);
       expect(storage.keys.any((k) => k.endsWith('.part')), isFalse);
+
+      const reserved = '/sync/devices/dev-a.dasync.tmp';
+      storage[reserved] = Uint8List.fromList([42]);
+      await Future.wait([
+        for (final byte in [5, 6])
+          client.putBytesAtomic(shardUri, Uint8List.fromList([byte])),
+      ]);
+      expect(staging.length, 3);
+      expect(storage.remove(reserved), [42]);
+      conflict = true;
+      await expectLater(
+        client.putBytesAtomic(shardUri, Uint8List.fromList([8]), expectedEtag: '"v0"'),
+        throwsA(isA<WebDavException>()),
+      );
+      expect(storage.values.single, [6]);
+      conflict = false;
 
       // Verify fallback direct PUT when server does not implement MOVE.
       rejectMove = true;

@@ -288,9 +288,7 @@ object PlaybackTimerAlarmScheduler {
         ) {
             cancelAlarm(context, actionTimerExpired, timerRequestCode)
             cancelAlarm(context, actionAutoResume, autoResumeRequestCode)
-            NativePlaybackStateStore.clearTimerRuntimeState(context)
-            NativePlaybackStateStore.clearPausedSessionIds(context)
-            NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
+            finishTimer(context, runtimeState)
             return
         }
 
@@ -438,13 +436,7 @@ object PlaybackTimerAlarmScheduler {
                 )
                 NativePlaybackStateStore.saveTimerRuntimeState(context, nextState)
             } else {
-                NativePlaybackStateStore.recordCompletedTimerGeneration(
-                    context,
-                    runtimeState.generation
-                )
-                NativePlaybackStateStore.clearTimerRuntimeState(context)
-                NativePlaybackStateStore.clearPausedSessionIds(context)
-                NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
+                finishTimer(context, runtimeState)
             }
         }
         rescheduleFromStoredState(context)
@@ -700,10 +692,19 @@ object PlaybackTimerAlarmScheduler {
         } else {
             logInfo(context, "auto_resume_skip no_paused_sessions")
         }
-        NativePlaybackStateStore.clearPausedSessionIds(context)
-        NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
-        NativePlaybackStateStore.clearTimerRuntimeState(context)
+        finishTimer(context, runtimeState)
         rescheduleFromStoredState(context)
+    }
+
+    private fun finishTimer(context: Context, state: StoredPlaybackTimerRuntimeState) {
+        NativePlaybackStateStore.withTimerState {
+            if (NativePlaybackStateStore.loadTimerRuntimeState(context) != state) return
+            // Flutter may still hold the countdown from before both background alarms.
+            NativePlaybackStateStore.recordCompletedTimerGeneration(context, state.generation)
+            NativePlaybackStateStore.clearTimerRuntimeState(context)
+            NativePlaybackStateStore.clearPausedSessionIds(context)
+            NativePlaybackStateStore.clearTimerCandidateSessionIds(context)
+        }
     }
 
     private fun syncAutoResumeAlarm(

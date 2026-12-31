@@ -1448,12 +1448,20 @@ void main() {
         );
         final tokens = AppDesignTokens.of(ctx);
         expect(tokens.isClassicHeaderBarStyle, isTrue);
-        expect(tokens.isClassicMenuBarStyle, isFalse);
+        final windows = defaultTargetPlatform == TargetPlatform.windows;
+        expect(tokens.isClassicMenuBarStyle, windows);
         expect(
           find.byKey(const ValueKey<String>('classic_page_header_surface')),
           findsOneWidget,
         );
-        expect(theme.navigationRailTheme.indicatorShape, const CircleBorder());
+        expect(
+          theme.navigationRailTheme.indicatorShape,
+          windows
+              ? RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(tokens.radiusCard),
+                )
+              : const CircleBorder(),
+        );
         expect(LibraryLikeCardMetrics.cardRadiusOf(ctx), 16.0);
         expect(LibraryLikeCardMetrics.coverRadiusOf(ctx), 4.0);
         expect(tokens.radiusControl, 16.0);

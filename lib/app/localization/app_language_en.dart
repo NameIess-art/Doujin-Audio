@@ -599,6 +599,7 @@ const Map<String, String> appLanguageEn = {
   'theme_dark': 'Dark',
   'black_theme': 'Pure black theme',
   'bar_glass_enabled': 'Frosted menu bars',
+  'appearance_preview_track': 'Night Rain',
   'appearance_shape_settings': 'Corners & bar style',
   'appearance_shape_preset_capsule': 'Floating',
   'appearance_shape_preset_classic_soft': 'Soft classic',

@@ -2237,7 +2237,18 @@ void main() {
 
       expect(_byKey('appearance_shape_preview_card'), findsOneWidget);
       expect(_byKey('appearance_header_bar_slider'), findsOneWidget);
-      expect(_byKey('appearance_menu_bar_slider'), findsOneWidget);
+      final windows = defaultTargetPlatform == TargetPlatform.windows;
+      final menuPreview = windows
+          ? 'appearance_preview_menu_classic'
+          : 'appearance_preview_menu_capsule';
+      expect(
+        _byKey('appearance_menu_bar_slider'),
+        windows ? findsNothing : findsOneWidget,
+      );
+      expect(
+        find.text(i18n.tr('appearance_shape_menu_bar')),
+        windows ? findsNothing : findsOneWidget,
+      );
       expect(_byKey('appearance_button_radius_slider'), findsOneWidget);
       expect(_byKey('appearance_icon_button_radius_slider'), findsOneWidget);
       expect(_byKey('appearance_badge_radius_slider'), findsOneWidget);
@@ -2247,6 +2258,14 @@ void main() {
       expect(_byKey('appearance_overlay_radius_slider'), findsOneWidget);
       expect(_byKey('appearance_toast_radius_slider'), findsOneWidget);
       final preview = _byKey('appearance_shape_preview_card');
+      for (final key in ['appearance_preview_track', 'play', 'search', 'queue_added_audio']) {
+        expect(
+          find.descendant(of: preview, matching: find.text(i18n.tr(key))),
+          findsOneWidget,
+        );
+      }
+      bool highlighted(String key) =>
+          tester.widget<AnimatedContainer>(_byKey(key)).foregroundDecoration != null;
       final initialRect = tester.getRect(preview);
       final lastSlider = _byKey('appearance_toast_radius_slider');
       final scrollView = find.ancestor(
@@ -2259,9 +2278,9 @@ void main() {
       expect(lastSlider.hitTestable(), findsOneWidget);
       expect(tester.getRect(preview), initialRect);
 
-      // Switch header bar to classic (0) while keeping menu bar capsule (1).
+      // Switching the header must leave the menu unchanged.
       expect(_byKey('appearance_preview_header_capsule'), findsOneWidget);
-      expect(_byKey('appearance_preview_menu_capsule'), findsOneWidget);
+      expect(_byKey(menuPreview), findsOneWidget);
       final headerSlider = tester.widget<Slider>(
         _byKey('appearance_header_bar_slider'),
       );
@@ -2272,7 +2291,9 @@ void main() {
       expect(themeProvider.headerBarStyle, AppBarStyle.classic);
       expect(themeProvider.menuBarStyle, AppBarStyle.capsule);
       expect(_byKey('appearance_preview_header_classic'), findsOneWidget);
-      expect(_byKey('appearance_preview_menu_capsule'), findsOneWidget);
+      expect(highlighted('appearance_preview_header_classic'), isTrue);
+      expect(highlighted(menuPreview), isFalse);
+      expect(_byKey(menuPreview), findsOneWidget);
 
       // Adjust every remaining module slider independently.
       tester.widget<Slider>(_byKey('appearance_button_radius_slider')).onChanged!(
@@ -2309,6 +2330,8 @@ void main() {
       expect(themeProvider.coverRadiusLevel, 3);
       expect(themeProvider.overlayRadiusLevel, 1);
       expect(themeProvider.toastRadiusLevel, 2);
+      expect(highlighted('appearance_preview_toast'), isTrue);
+      expect(highlighted('appearance_preview_header_classic'), isFalse);
 
       BorderRadius? previewRadius(String key) =>
           (tester.widget<AnimatedContainer>(_byKey(key)).decoration
@@ -2364,9 +2387,19 @@ void main() {
       await Scrollable.ensureVisible(tester.element(preset), alignment: 1);
       await tester.pumpAndSettle();
       await _tapAndSettle(tester, preset);
-      expect(themeProvider.shapeSettings, AppShapeSettings.classicSoft);
+      expect(
+        themeProvider.shapeSettings,
+        windows
+            ? AppShapeSettings.classicSoft.copyWith(menuBarStyle: AppBarStyle.capsule)
+            : AppShapeSettings.classicSoft,
+      );
+      expect(_byKey('appearance_preview_menu_classic'), findsOneWidget);
+      if (windows) expect(preferences.containsKey('menuBarStyle'), isFalse);
+      expect(highlighted('appearance_preview_toast'), isFalse);
 
       await _tapAndSettle(tester, _byKey('appearance_shape_reset_button'));
+      expect(_byKey(menuPreview), findsOneWidget);
+      if (windows) expect(preferences.containsKey('menuBarStyle'), isFalse);
       expect(themeProvider.shapeSettings, AppShapeSettings.defaults);
     },
     variant: kBothPlatforms,
@@ -3222,7 +3255,12 @@ class _SettingsWebDavClient extends WebDavClient {
   Future<void> ensureDirectory(Uri directoryUri) async {}
 
   @override
-  Future<void> putBytesAtomic(Uri fileUri, Uint8List bytes) async => onUpload?.call(fileUri);
+  Future<void> putBytesAtomic(
+    Uri fileUri,
+    Uint8List bytes, {
+    String? expectedEtag,
+    bool createOnly = false,
+  }) async => onUpload?.call(fileUri);
 }
 
 class _UnavailableStorageGateway extends FileCachePlatformGateway {

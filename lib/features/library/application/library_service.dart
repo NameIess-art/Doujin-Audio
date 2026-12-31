@@ -1422,16 +1422,16 @@ class LibraryService {
 
     for (final track in tracks) {
       final existing = libraryByPath[track.path];
+      if (existing != null &&
+          mergeExistingState &&
+          !mergedLibraryTrackHasChanges(existing, track)) {
+        continue;
+      }
       var nextTrack = existing == null || !mergeExistingState
           ? track
           : mergeLibraryTrackState(existing, track);
       if (existing != null && nextTrack.path != existing.path) {
         nextTrack = _copyTrackForRetarget(nextTrack, path: existing.path);
-      }
-      if (existing != null &&
-          mergeExistingState &&
-          !mergedLibraryTrackHasChanges(existing, track)) {
-        continue;
       }
       rememberStagedTrack(nextTrack.path, existing);
       if (existing != null) {

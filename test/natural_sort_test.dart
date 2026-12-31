@@ -2,6 +2,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:doujin_audio/core/media/natural_sort.dart';
 
 void main() {
+  test('shared Chinese numbers only skip complete matching runs', () {
+    expect(compareNatural('第二十一话10', '第二十一话2'), greaterThan(0));
+    expect(compareNatural('第十话9', '第十一话1'), lessThan(0));
+    expect(compareNatural('第十二话1', '第十一话9'), greaterThan(0));
+    expect(compareNatural('第十', '第十话'), lessThan(0));
+  });
+
   test('compareNatural sorts numeric suffixes naturally', () {
     final values = <String>['10', '1', '2', '01', '11']..sort(compareNatural);
 

@@ -597,12 +597,14 @@ class _CoverProgressRingPainter extends CustomPainter {
       path.lineTo(cx, top);
       path.close();
 
-      final metrics = path.computeMetrics();
+      final metricsIterator = path.computeMetrics().iterator;
       geometryCache
         ..key = cacheKey
         ..rrect = rrect
         ..basePath = path
-        ..firstMetric = metrics.isEmpty ? null : metrics.first;
+        ..firstMetric = metricsIterator.moveNext()
+            ? metricsIterator.current
+            : null;
     }
 
     final rrect = geometryCache.rrect!;
